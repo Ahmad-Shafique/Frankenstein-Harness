@@ -62,7 +62,11 @@ internal static class FixtureServer
         CancellationToken cancellationToken, CancellationToken serverToken)
     {
         var existing = journal.Snapshot();
-        if (existing is null) journal.StartCoding();
+        if (existing is null)
+        {
+            journal.StartCoding();
+            if (hold == "--budget-fixture") journal.ConfigureBudget(new TokenBudget(37, 10));
+        }
         if (existing?.Steps != 20)
         {
             try
@@ -70,6 +74,10 @@ internal static class FixtureServer
                 var result = await CsvCodingFixture.RunAsync(repository, scratch, false, journal, cancellationToken,
                     resume: existing != null, hold: hold);
                 if (result != 4) journal.RecordCodingEvent(result == 0 ? "completed" : "rejected", terminal: true);
+            }
+            catch (TokenBudgetExceededException)
+            {
+                journal.RecordCodingEvent("budget exhausted", terminal: true);
             }
             catch (ToolApprovalDeniedException)
             {

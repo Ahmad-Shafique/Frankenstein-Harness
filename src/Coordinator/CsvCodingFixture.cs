@@ -234,7 +234,7 @@ internal static class CsvCodingFixture
                     journal!.SettleAction(interrupted.Id, Convert.ToHexString(SHA256.HashData(bytes)));
                     Report($"recovered draft {interrupted.Id} {(exists ? "observed" : "written")}");
                 }
-                else if (journal != null && task.Id == "import")
+                else if (journal != null && task.Id == "import" && hold != "--budget-fixture")
                 {
                     var first = JsonSerializer.Serialize(new { task, format, direction });
                     var (initial, initialTurn) = await turns.TurnAsync(new(worker.Id, "shared"), first, "worker",
@@ -243,7 +243,7 @@ internal static class CsvCodingFixture
                     Report($"draft {task.Id} {initial.ConnectionId} {initial.ModelId} {initialTurn.RequestId}");
                 }
                 var messages = journal?.Pending(target) ?? [];
-                while (journal != null && task.Id == "import" && messages.Length == 0)
+                while (journal != null && task.Id == "import" && hold != "--budget-fixture" && messages.Length == 0)
                 {
                     await WaitForDirectionAsync(target);
                     messages = journal.Pending(target);

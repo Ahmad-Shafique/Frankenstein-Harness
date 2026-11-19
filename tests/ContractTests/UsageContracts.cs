@@ -69,6 +69,31 @@ internal static class UsageContracts
         Throws(() => resumed.FinishAttempt(previous.Id, AttemptOutcome.Succeeded, success), "Stale model turn");
         Throws(() => resumed.SettleAction(action.Id, action.ExpectedSha256), "Stale tool action");
         check(true, "stale response is rejected after the successor claims the binding");
+
+        var budgeted = new FixtureJournal(Path.Combine(directory, "budget"), coding: true);
+        budgeted.StartCoding();
+        budgeted.ConfigureBudget(new(12, 10));
+        budgeted.SetCatalog([initial]);
+        var claims = new System.Collections.Concurrent.ConcurrentBag<ModelAttempt>();
+        Parallel.ForEach(new[] { "export", "import" }, task =>
+        {
+            try { claims.Add(budgeted.BeginBoundAttempt(initial, "worker", task)); }
+            catch (TokenBudgetExceededException) { }
+        });
+        var claimed = claims.Single();
+        var pending = budgeted.Execute(new(Guid.NewGuid(), "/budget")).Budget;
+        check(pending is { Limit: 12, Reserved: 10, Settled: 0, Remaining: 2 },
+            "concurrent workers cannot double-reserve budget");
+        budgeted.MarkInvoked(claimed.Id);
+        budgeted.FinishAttempt(claimed.Id, AttemptOutcome.Succeeded,
+            new ModelTurn("fixture", "measured", new(1, 1, "synthetic fixture")));
+        var next = budgeted.BeginBoundAttempt(initial, "worker", "format");
+        budgeted.MarkInvoked(next.Id);
+        budgeted.FinishAttempt(next.Id, AttemptOutcome.Unknown);
+        var afterCrash = new FixtureJournal(Path.Combine(directory, "budget"), coding: true)
+            .Execute(new(Guid.NewGuid(), "/budget")).Budget;
+        check(afterCrash is { Settled: 2, Reserved: 10, Remaining: 0 },
+            "settlement releases unused capacity while unknown usage survives restart");
     }
 
     private static void Throws(Action action, string message)

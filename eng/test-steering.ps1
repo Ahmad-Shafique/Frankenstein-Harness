@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string] $Evidence, [ValidateSet("none","before","after","ref-before","ref-after","ref-diverged","pause","cancel","approve","deny","cancel-child")][string] $Recovery = "none")
+param([Parameter(Mandatory)][string] $Evidence, [ValidateSet("none","before","after","ref-before","ref-after","ref-diverged","pause","cancel","approve","deny","cancel-child","budget")][string] $Recovery = "none")
 $ErrorActionPreference = 'Stop'
 $coordinator = (Resolve-Path "$PSScriptRoot/../src/Coordinator/bin/Debug/net9.0/Coordinator.dll").ProviderPath
 $dotnet = (Get-Command dotnet).Source
@@ -20,6 +20,7 @@ $hold = switch ($Recovery) {
     'approve' { '--approve-draft' }
     'deny' { '--approve-draft' }
     'cancel-child' { '--hold-child-process' }
+    'budget' { '--budget-fixture' }
     'ref-before' { '--hold-before-ref' }
     'ref-after' { '--hold-after-ref' }
     'ref-diverged' { '--hold-before-ref' }
@@ -56,6 +57,21 @@ try {
     $reviewSwitch = Send '/model reviewer fixture-review-alt/shared'
     if ($reviewSwitch.Run.Events[-1].Kind -ne 'Model switch queued') { throw 'Reviewer binding was not queued.' }
     $plannerDirection = Send 'Preserve quoted fields.'
+    if ($Recovery -eq 'budget') {
+        $blocked = Wait-Snapshot { param($events) $events.Text -contains 'budget exhausted' }
+        $budget = (Send '/budget').Budget
+        $usage = (Send '/usage').Usage
+        $accepted = git -C $repository rev-parse refs/heads/harness/csv-fixture
+        $acceptedBeforeBlock = @($blocked.Run.Events.Text -match '^integrated ')[-1] -replace '^integrated \S+ ', ''
+        if (@($blocked.Run.Events.Text -match '^started (export|import) ').Count -ne 2 -or
+            @($blocked.Run.Events.Text -match '^model (export|import) ').Count -ne 1 -or
+            $budget.Limit -ne 37 -or $budget.Remaining -ge 10 -or $usage.Attempts -ne 4 -or
+            $accepted -ne $acceptedBeforeBlock -or @(git -C $repository worktree list).Count -ne 1) {
+            throw 'Budget stop did not preserve capacity, accepted Git state, or worker isolation.'
+        }
+        Write-Output "PASS two worker slots competed, four turns ran, budget settled $($budget.Settled) reserved $($budget.Reserved)"
+        return
+    }
     $parallel = Wait-Snapshot { param($events) @($events.Text -match '^integrated export ').Count -eq 1 -and ($events.Text -contains 'write draft schema') }
     if (@($parallel.Run.Events.Text -match '^started import ').Count -ne 1 -or
         @($parallel.Run.Events.Text -match '^model import ').Count -ne 0) {

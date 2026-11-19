@@ -6,7 +6,7 @@ namespace Harness.Infrastructure;
 public sealed class FixtureJournal
 {
     public sealed record State(FixtureRun? Run, Dictionary<Guid, Reply> Receipts, ModelAttempt[]? Attempts = null,
-        Dictionary<string, ModelBinding>? Bindings = null, ToolAction[]? Actions = null, PlannedTask[]? Plan = null, VerifiedIntegration? FinalIntegration = null, bool FinalPublished = false);
+        Dictionary<string, ModelBinding>? Bindings = null, ToolAction[]? Actions = null, PlannedTask[]? Plan = null, VerifiedIntegration? FinalIntegration = null, bool FinalPublished = false, TokenBudget? TokenBudget = null);
 
     private readonly string path;
     private State state;
@@ -34,7 +34,14 @@ public sealed class FixtureJournal
             if (state.Receipts.TryGetValue(command.Id, out var saved))
                 return saved;
             if (text == "/help")
-                return new("/goal <text>, /status, /usage, /models, /model, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /help, /steer planner|task:<id> <message>. Plain text adds direction.", run);
+                return new("/goal <text>, /status, /usage, /budget, /models, /model, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /help, /steer planner|task:<id> <message>. Plain text adds direction.", run);
+            if (text == "/budget")
+            {
+                var budget = SummarizeBudget();
+                return new(budget == null ? "No token limit configured." :
+                    $"Token limit {budget.Limit}. Settled {budget.Settled}, reserved {budget.Reserved}, remaining {budget.Remaining}.",
+                    run, Budget: budget);
+            }
             if (text == "/usage")
             {
                 var usage = UsageSummary.From((state.Attempts ?? []).Where(attempt => attempt.RunId == run?.Id));
@@ -307,6 +314,43 @@ public sealed class FixtureJournal
         return reply;
     }
 
+    public void ConfigureBudget(TokenBudget budget)
+    {
+        if (budget.Limit <= 0 || budget.ReservePerAttempt <= 0 || budget.ReservePerAttempt > budget.Limit)
+            throw new ArgumentOutOfRangeException(nameof(budget));
+        lock (gate)
+        {
+            if (state.Run is not { Steps: < 20, Lifecycle: RunLifecycle.Running } ||
+                state.TokenBudget != null || (state.Attempts ?? []).Length > 0)
+                throw new InvalidOperationException("Set the token budget before the first attempt.");
+            Save(state with { TokenBudget = budget });
+        }
+    }
+
+    private BudgetSummary? SummarizeBudget()
+    {
+        if (state.TokenBudget is not { } budget) return null;
+        long settled = 0;
+        long reserved = 0;
+        foreach (var attempt in state.Attempts ?? [])
+        {
+            if (attempt.RunId != state.Run?.Id || attempt.ReservedTokens == 0) continue;
+            var used = attempt.Tokens?.ProviderTotal ??
+                (attempt.Tokens is { Input: { } input, Output: { } output } ? checked(input + output) : (long?)null);
+            if (used == null) reserved = checked(reserved + attempt.ReservedTokens);
+            else settled = checked(settled + used.Value);
+        }
+        return new(budget.Limit, settled, reserved, Math.Max(0, budget.Limit - settled - reserved));
+    }
+
+    private long ReserveTokens()
+    {
+        if (state.TokenBudget is not { } budget) return 0;
+        if (SummarizeBudget()!.Remaining < budget.ReservePerAttempt)
+            throw new TokenBudgetExceededException();
+        return budget.ReservePerAttempt;
+    }
+
     public ModelAttempt BeginBoundAttempt(ModelRoute defaultRoute, string role, string? taskId)
     {
         lock (gate)
@@ -330,7 +374,7 @@ public sealed class FixtureJournal
             if (binding.Pending != null)
                 run = Append(run, "Model switch applied", $"{selected.ConnectionId}/{selected.ModelId}", target);
             var attempt = new ModelAttempt(Guid.NewGuid(), Guid.NewGuid(), run.Id, role, taskId, selected,
-                DateTimeOffset.UtcNow, BindingTarget: target, BindingGeneration: generation);
+                DateTimeOffset.UtcNow, BindingTarget: target, BindingGeneration: generation, ReservedTokens: ReserveTokens());
             Save(state with { Run = run, Bindings = bindings, Attempts = [.. state.Attempts ?? [], attempt] });
             return attempt;
         }
@@ -399,7 +443,7 @@ public sealed class FixtureJournal
         {
             var run = state.Run ?? throw new InvalidOperationException("No active coding run.");
             var attempt = new ModelAttempt(Guid.NewGuid(), operationId, run.Id, role, taskId, route,
-                DateTimeOffset.UtcNow);
+                DateTimeOffset.UtcNow, ReservedTokens: ReserveTokens());
             Save(state with { Attempts = [.. state.Attempts ?? [], attempt] });
             return attempt.Id;
         }
@@ -414,7 +458,7 @@ public sealed class FixtureJournal
             (outcome == AttemptOutcome.Succeeded) != (result != null))
             throw new ArgumentException("Expected a terminal observation.", nameof(outcome));
         if (result?.Usage is { } usage &&
-            (usage.Input < 0 || usage.Output < 0 || string.IsNullOrWhiteSpace(usage.Source)))
+            (usage.Input < 0 || usage.Output < 0 || usage.ProviderTotal < 0 || string.IsNullOrWhiteSpace(usage.Source)))
             throw new ArgumentException("Invalid token observation.", nameof(result));
 
         UpdateAttempt(id, attempt =>
@@ -479,3 +523,4 @@ public sealed class FixtureJournal
 
 public sealed class RunCancelledException : OperationCanceledException { }
 public sealed class ToolApprovalDeniedException : InvalidOperationException { }
+public sealed class TokenBudgetExceededException : InvalidOperationException { }
