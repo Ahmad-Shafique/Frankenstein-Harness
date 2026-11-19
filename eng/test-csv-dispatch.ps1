@@ -12,6 +12,14 @@ foreach ($mode in 'normal','regression') {
     $events | Write-Output
     $expectedExit = if ($mode -eq 'normal') { 0 } else { 3 }
     if ($code -ne $expectedExit) { throw "Unexpected $mode exit code $code." }
+    $plannerTurns = @($events -match '^model planner fixture-planner shared [a-f0-9]{32}$')
+    if ($plannerTurns.Count -ne 2 -or @($events -match '^plan-invalid 1$').Count -ne 1 -or
+        @($events -match '^model export fixture-export shared [a-f0-9]{32}$').Count -ne 1 -or
+        @($events -match '^model import fixture-import shared [a-f0-9]{32}$').Count -ne 1 -or
+        [array]::IndexOf($events, $plannerTurns[0]) -ge [array]::IndexOf($events, 'plan-invalid 1') -or
+        [array]::IndexOf($events, 'plan-invalid 1') -ge [array]::IndexOf($events, $plannerTurns[1])) {
+        throw 'Planner repair or exact model attribution failed.'
+    }
     $format = @($events -match '^integrated format ')
     $started = @($events -match '^started (export|import) ')
     $integrated = @($events -match '^integrated (export|import) ')
