@@ -3,13 +3,14 @@ using Harness.Infrastructure;
 
 internal sealed class TrackedModelTurns(ModelRouter router, FixtureJournal? journal)
 {
-    public async Task<ModelTurn> TurnAsync(ModelRoute route, string input, string role, string? taskId = null,
+    public async Task<(ModelRoute Route, ModelTurn Turn)> TurnAsync(ModelRoute route, string input, string role, string? taskId = null,
         CancellationToken cancellationToken = default)
     {
-        var dispatch = router.Bind(route);
         cancellationToken.ThrowIfCancellationRequested();
-        if (journal == null) return await dispatch(input, cancellationToken);
-        var id = journal.BeginAttempt(Guid.NewGuid(), route, role, taskId);
+        if (journal == null) return (route, await router.Bind(route)(input, cancellationToken));
+        var attempt = journal.BeginBoundAttempt(route, role, taskId);
+        var dispatch = router.Bind(attempt.Route);
+        var id = attempt.Id;
         journal.MarkInvoked(id);
         ModelTurn result;
         try
@@ -32,6 +33,6 @@ internal sealed class TrackedModelTurns(ModelRouter router, FixtureJournal? jour
             throw;
         }
         journal.FinishAttempt(id, AttemptOutcome.Succeeded, result);
-        return result;
+        return (attempt.Route, result);
     }
 }

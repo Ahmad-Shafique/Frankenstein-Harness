@@ -43,9 +43,19 @@ internal static class CsvCodingFixture
                 throw new InvalidDataException("Importer did not receive the accepted format and its direction.");
             return regress ? "name,id" : header;
         });
-        IModelConnection[] connections = [planner, exportWorker, importWorker];
+        var successor = new ScriptedConnection("fixture-successor", "shared", input =>
+        {
+            using var json = JsonDocument.Parse(input);
+            var context = json.RootElement;
+            if (context.GetProperty("draft").GetString() != header ||
+                context.GetProperty("direction").GetString() != "Keep the column order.")
+                throw new InvalidDataException("Successor did not receive the draft and pending direction.");
+            return header;
+        });
+        IModelConnection[] connections = [planner, exportWorker, importWorker, successor];
         var catalog = new ModelCatalog();
-        await Task.WhenAll(connections.Select(connection => catalog.RefreshAsync(connection)));
+        var snapshots = await Task.WhenAll(connections.Select(connection => catalog.RefreshAsync(connection)));
+        journal?.SetCatalog(snapshots.SelectMany(snapshot => snapshot.Models).Select(model => model.Route));
         var turns = new TrackedModelTurns(new ModelRouter(catalog, connections), journal);
         var planned = await ModelPlanner.PlanAsync(turns, new(planner.Id, "shared"), "Verify a CSV round trip",
             proposed =>
@@ -70,20 +80,31 @@ internal static class CsvCodingFixture
                 var formatPath = Path.Combine(tree, "format.schema");
                 var format = File.Exists(formatPath) ? await File.ReadAllTextAsync(formatPath) : null;
                 var target = $"task:{task.Id}";
+                var outputPath = Path.Combine(tree, task.Id + ".schema");
+                string? draft = null;
+                if (journal != null && task.Id == "import")
+                {
+                    var first = JsonSerializer.Serialize(new { task, format, direction });
+                    var (initial, initialTurn) = await turns.TurnAsync(new(worker.Id, "shared"), first, "worker",
+                        task.Id, cancellationToken);
+                    await File.WriteAllTextAsync(outputPath, initialTurn.Text, cancellationToken);
+                    Report($"draft {task.Id} {initial.ConnectionId} {initial.ModelId} {initialTurn.RequestId}");
+                }
                 var messages = journal?.Pending(target) ?? [];
                 while (journal != null && task.Id == "import" && messages.Length == 0)
                 {
                     await Task.Delay(100, cancellationToken);
                     messages = journal.Pending(target);
                 }
+                if (File.Exists(outputPath)) draft = await File.ReadAllTextAsync(outputPath, cancellationToken);
                 var input = JsonSerializer.Serialize(new
                 {
-                    task, format, direction = messages.Length == 0 ? direction : string.Join("\n", messages.Select(message => message.Text))
+                    task, format, draft, direction = messages.Length == 0 ? direction : string.Join("\n", messages.Select(message => message.Text))
                 });
-                var turn = await turns.TurnAsync(new(worker.Id, "shared"), input, "worker", task.Id, cancellationToken);
+                var (actual, turn) = await turns.TurnAsync(new(worker.Id, "shared"), input, "worker", task.Id, cancellationToken);
                 journal?.MarkDelivered(messages, turn.RequestId);
-                Report($"model {task.Id} {worker.Id} shared {turn.RequestId}");
-                await File.WriteAllTextAsync(Path.Combine(tree, task.Id + ".schema"), turn.Text);
+                Report($"model {task.Id} {actual.ConnectionId} {actual.ModelId} {turn.RequestId}");
+                await File.WriteAllTextAsync(outputPath, turn.Text, cancellationToken);
             }, check);
 
         Task<bool> HasFormat(string tree) =>

@@ -8,7 +8,7 @@ public enum AttemptOutcome { Pending, Invoked, Succeeded, Cancelled, RateLimited
 public sealed record ModelAttempt(Guid Id, Guid OperationId, Guid RunId, string Role, string? TaskId,
     ModelRoute Route, DateTimeOffset CreatedAt, AttemptOutcome Outcome = AttemptOutcome.Pending,
     string? RequestId = null, TokenUsage? Tokens = null, DateTimeOffset? FinishedAt = null,
-    string? ResolvedModel = null);
+    string? ResolvedModel = null, string? BindingTarget = null, long BindingGeneration = 0);
 
 public sealed record UsageSummary(int Operations, int Attempts, int Retries, int UnknownUsage,
     int Unresolved, int RateLimited, long? Input, long? Output, string[] Sources)

@@ -12,9 +12,9 @@ internal static class ModelPlanner
         {
             var direction = pending?.Invoke() ?? [];
             var input = JsonSerializer.Serialize(new { goal, validationError = error, direction });
-            var reply = await turns.TurnAsync(route, input, "planner");
+            var (actual, reply) = await turns.TurnAsync(route, input, "planner");
             delivered?.Invoke(direction, reply.RequestId);
-            report($"model planner {route.ConnectionId} {route.ModelId} {reply.RequestId}");
+            report($"model planner {actual.ConnectionId} {actual.ModelId} {reply.RequestId}");
             try
             {
                 var plan = JsonSerializer.Deserialize<PlannedTask[]>(reply.Text)

@@ -9,3 +9,5 @@ Use the shared catalog to validate explicit role or task binding changes. Persis
 The DeepSeek adapter passed offline HTTP contract tests. Live discovery and a text completion require a configured Windows credential and provider entitlement. The README documents the standalone probe.
 
 No verification process is in flight. Run & ./eng/verify.ps1 -Scope Quick -Milestone M2 from regular same-user Windows PowerShell to exercise the current-user pipe.
+
+Active branch build/m3-switch. Persist explicit route bindings and verify the importer changes routes between turns.

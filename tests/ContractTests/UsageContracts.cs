@@ -37,5 +37,32 @@ internal static class UsageContracts
         var recovered = new FixtureJournal(directory, coding: true).Execute(new(Guid.NewGuid(), "/usage")).Usage!;
         check(recovered.Unresolved == 1 && recovered.UnknownUsage == 2 && recovered.Input == 150,
             "recovery preserves uncertainty without inventing tokens");
+
+        var switching = new FixtureJournal(directory, coding: true);
+        switching.SetCatalog([initial, fallback]);
+        var previous = switching.BeginBoundAttempt(initial, "worker", "import");
+        switching.MarkInvoked(previous.Id);
+        var queued = switching.Execute(new(Guid.NewGuid(), "/model task:import two/model"));
+        check(queued.Run!.Events[^1].Kind == "Model switch queued", "persist a pending binding during an active turn");
+        Throws(() => switching.BeginBoundAttempt(initial, "worker", "import"), "previous model turn is unresolved");
+        switching.FinishAttempt(previous.Id, AttemptOutcome.Succeeded, success);
+
+        var resumed = new FixtureJournal(directory, coding: true);
+        resumed.SetCatalog([initial, fallback]);
+        var successor = resumed.BeginBoundAttempt(initial, "worker", "import");
+        check(successor.Route == fallback && successor.BindingGeneration == previous.BindingGeneration + 1,
+            "reopened journal applies the pending binding at the next turn");
+        Throws(() => resumed.FinishAttempt(previous.Id, AttemptOutcome.Succeeded, success), "Stale model turn");
+        check(true, "stale response is rejected after the successor claims the binding");
+    }
+
+    private static void Throws(Action action, string message)
+    {
+        try { action(); }
+        catch (InvalidOperationException error) when (error.Message.Contains(message, StringComparison.Ordinal))
+        {
+            return;
+        }
+        throw new InvalidOperationException($"Expected {message}.");
     }
 }

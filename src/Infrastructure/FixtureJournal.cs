@@ -5,13 +5,15 @@ namespace Harness.Infrastructure;
 
 public sealed class FixtureJournal
 {
-    public sealed record State(FixtureRun? Run, Dictionary<Guid, Reply> Receipts, ModelAttempt[]? Attempts = null);
+    public sealed record State(FixtureRun? Run, Dictionary<Guid, Reply> Receipts, ModelAttempt[]? Attempts = null,
+        Dictionary<string, ModelBinding>? Bindings = null);
 
     private readonly string path;
     private State state;
     private readonly object gate = new();
 
     private readonly bool coding;
+    private ModelRoute[] routes = [];
     public FixtureJournal(string directory, bool coding = false)
     {
         this.coding = coding;
@@ -32,7 +34,7 @@ public sealed class FixtureJournal
             if (state.Receipts.TryGetValue(command.Id, out var saved))
                 return saved;
             if (text == "/help")
-                return new("/goal <text>, /status, /usage, /help, /steer planner|task:<id> <message>. Plain text adds direction.", run);
+                return new("/goal <text>, /status, /usage, /models, /model, /help, /steer planner|task:<id> <message>. Plain text adds direction.", run);
             if (text == "/usage")
             {
                 var usage = UsageSummary.From((state.Attempts ?? []).Where(attempt => attempt.RunId == run?.Id));
@@ -44,6 +46,10 @@ public sealed class FixtureJournal
                     $"Sources: {(usage.Sources.Length == 0 ? "unavailable" : string.Join(", ", usage.Sources))}.",
                     run, usage);
             }
+            if (text == "/models")
+                return new(string.Join("\n", routes.Select(route => $"{route.ConnectionId}/{route.ModelId}")), run);
+            if (text.StartsWith("/model ", StringComparison.Ordinal))
+                return SwitchModel(command.Id, text, run);
             if (text == "/status")
                 return new(run == null ? "No fixture run." : coding ? run.Events[^1].Text : $"Checkpoint {run.Steps}/20", run);
             if (text.StartsWith("/steer ", StringComparison.Ordinal))
@@ -141,6 +147,54 @@ public sealed class FixtureJournal
         }
     }
 
+    public void SetCatalog(IEnumerable<ModelRoute> entries)
+    {
+        lock (gate) routes = entries.Distinct().ToArray();
+    }
+
+    private Reply SwitchModel(Guid id, string text, FixtureRun? run)
+    {
+        if (!coding || run is null || run.Steps == 20) return new("No active coding run.", run);
+        var parts = text.Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length != 3 || parts[1] is not ("planner" or "task:format" or "task:export" or "task:import"))
+            return new("Use /model planner|task:<id> <connection>/<model>.", run);
+        var route = routes.FirstOrDefault(route => $"{route.ConnectionId}/{route.ModelId}" == parts[2]);
+        if (route == null) return new("Model route is unavailable. Use /models.", run);
+
+        var bindings = new Dictionary<string, ModelBinding>(state.Bindings ?? [], StringComparer.Ordinal);
+        var binding = bindings.GetValueOrDefault(parts[1]) ?? new(null, null, 0);
+        bindings[parts[1]] = binding with { Pending = route };
+        run = Append(run, "Model switch queued", parts[2], parts[1]);
+        var reply = new Reply("Model switch queued for the next turn.", run);
+        Save(state with { Run = run, Bindings = bindings, Receipts = new(state.Receipts) { [id] = reply } });
+        return reply;
+    }
+
+    public ModelAttempt BeginBoundAttempt(ModelRoute defaultRoute, string role, string? taskId)
+    {
+        lock (gate)
+        {
+            var target = taskId == null ? role : $"task:{taskId}";
+            var run = state.Run ?? throw new InvalidOperationException("No coding run.");
+            var bindings = new Dictionary<string, ModelBinding>(state.Bindings ?? [], StringComparer.Ordinal);
+            var binding = bindings.GetValueOrDefault(target) ?? new(null, null, 0);
+            if ((state.Attempts ?? []).Any(attempt => attempt.RunId == run.Id && attempt.BindingTarget == target &&
+                attempt.Outcome is AttemptOutcome.Pending or AttemptOutcome.Invoked or AttemptOutcome.Unknown))
+                throw new InvalidOperationException("The previous model turn is unresolved.");
+
+            var selected = binding.Pending ?? binding.Effective ?? defaultRoute;
+            if (!routes.Contains(selected)) throw new InvalidOperationException("Selected model route is unavailable.");
+            var generation = checked(binding.Generation + 1);
+            bindings[target] = new(selected, null, generation);
+            if (binding.Pending != null)
+                run = Append(run, "Model switch applied", $"{selected.ConnectionId}/{selected.ModelId}", target);
+            var attempt = new ModelAttempt(Guid.NewGuid(), Guid.NewGuid(), run.Id, role, taskId, selected,
+                DateTimeOffset.UtcNow, BindingTarget: target, BindingGeneration: generation);
+            Save(state with { Run = run, Bindings = bindings, Attempts = [.. state.Attempts ?? [], attempt] });
+            return attempt;
+        }
+    }
+
     public Guid BeginAttempt(Guid operationId, ModelRoute route, string role, string? taskId)
     {
         lock (gate)
@@ -186,7 +240,12 @@ public sealed class FixtureJournal
             var attempts = (state.Attempts ?? []).ToArray();
             var index = Array.FindIndex(attempts, attempt => attempt.Id == id);
             if (index < 0) throw new InvalidOperationException("Unknown attempt.");
-            var next = update(attempts[index]);
+            var previous = attempts[index];
+            if (previous.BindingTarget is { } target &&
+                (previous.RunId != state.Run?.Id ||
+                    state.Bindings?.GetValueOrDefault(target)?.Generation != previous.BindingGeneration))
+                throw new InvalidOperationException("Stale model turn.");
+            var next = update(previous);
             if (next == attempts[index]) return;
             attempts[index] = next;
             Save(state with { Attempts = attempts });
