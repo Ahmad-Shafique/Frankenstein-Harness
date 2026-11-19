@@ -1,5 +1,5 @@
 # Build state
 
-M1 / M1-PIPE is active on build/m1 in the custom-harness implementation repository. M0 Quick was exercised on ef5b4f4. Full milestone evidence is open.
+M2 / M2-ADMISSION is active on build/m2 at C:/Users/User/Desktop/Harnesses/custom-harness. The latest candidate for Quick M1 is 1e69086. Full M0 and M1 remain open.
 
-Acceptance: start a fixture run through a current-user named pipe, disconnect, reconnect to its stable ID, and observe checkpoint progress. Start with the transport and durable fixture records. Next verify with a fresh client process, then connect the Windows dashboard.
+Acceptance: reject invalid dependency graphs, admit only ready tasks, and drain when live concurrency falls. Keep admission independent of transport, provider, and Git. Run eng/verify.ps1 -Scope Quick -Milestone M2 in a regular Windows PowerShell process.

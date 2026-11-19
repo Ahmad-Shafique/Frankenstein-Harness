@@ -5,6 +5,12 @@
       "core": {
         "type": "Project"
       },
+      "infrastructure": {
+        "type": "Project",
+        "dependencies": {
+          "Core": "[1.0.0, )"
+        }
+      },
       "providers": {
         "type": "Project",
         "dependencies": {

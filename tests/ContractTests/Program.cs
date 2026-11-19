@@ -23,6 +23,9 @@ catch (IOException)
     Check(ReferenceEquals(snapshots[1], catalog.Get(right.Id)), "failed refresh preserves snapshot");
 }
 
+QueueContracts.Run(Check);
+if (args is [var fixture]) await GitContracts.RunAsync(fixture, Check);
+
 static void Check(bool passed, string name)
 {
     if (!passed) throw new Exception(name);
