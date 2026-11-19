@@ -5,7 +5,7 @@ using Harness.Infrastructure;
 
 internal static class FixtureServer
 {
-    public static async Task<int> RunAsync(string directory, string pipeName, string? csvRepository = null, string? scratch = null, bool holdAfterDraft = false)
+    public static async Task<int> RunAsync(string directory, string pipeName, string? csvRepository = null, string? scratch = null, string? hold = null)
     {
         Directory.CreateDirectory(directory);
         using var singleton = new FileStream(
@@ -14,7 +14,7 @@ internal static class FixtureServer
         using var stop = new CancellationTokenSource();
         var progress = csvRepository == null
             ? TickAsync(journal, stop.Token)
-            : RunCodingAsync(journal, csvRepository, scratch!, holdAfterDraft, stop.Token);
+            : RunCodingAsync(journal, csvRepository, scratch!, hold, stop.Token);
         try
         {
             while (true)
@@ -52,7 +52,7 @@ internal static class FixtureServer
         }
     }
 
-    private static async Task RunCodingAsync(FixtureJournal journal, string repository, string scratch, bool holdAfterDraft,
+    private static async Task RunCodingAsync(FixtureJournal journal, string repository, string scratch, string? hold,
         CancellationToken cancellationToken)
     {
         var existing = journal.Snapshot();
@@ -60,8 +60,8 @@ internal static class FixtureServer
         if (existing?.Steps != 20)
         {
             var result = await CsvCodingFixture.RunAsync(repository, scratch, false, journal, cancellationToken,
-                resume: existing != null, holdAfterDraft: holdAfterDraft);
-            journal.RecordCodingEvent(result == 0 ? "completed" : "rejected", terminal: true);
+                resume: existing != null, hold: hold);
+            if (result != 4) journal.RecordCodingEvent(result == 0 ? "completed" : "rejected", terminal: true);
         }
         await Task.Delay(Timeout.Infinite, cancellationToken);
     }

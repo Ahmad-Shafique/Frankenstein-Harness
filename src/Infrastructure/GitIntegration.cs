@@ -11,10 +11,13 @@ public sealed record GitResult(int ExitCode, string Output, string Error)
     }
 }
 
+public sealed record VerifiedIntegration(string Ref, string Previous, string Candidate, string Worktree);
+
 public sealed class GitIntegration(string repository, string scratch)
 {
     public async Task<string?> VerifyAsync(
-        string integrationRef, string candidateCommit, Func<string, Task<bool>> check)
+        string integrationRef, string candidateCommit, Func<string, Task<bool>> check,
+        Func<VerifiedIntegration, Task>? beforePublish = null, Func<VerifiedIntegration, Task>? afterPublish = null)
     {
         if (!integrationRef.StartsWith("refs/heads/harness/", StringComparison.Ordinal))
             throw new ArgumentException("Expected a harness integration branch.", nameof(integrationRef));
@@ -39,16 +42,37 @@ public sealed class GitIntegration(string repository, string scratch)
                 throw new IOException("Verification changed the candidate commit.");
             var dirty = (await RunAsync(tree, "status", "--porcelain")).RequireSuccess();
             if (dirty.Length != 0) throw new IOException("Verification changed the candidate worktree.");
-            var worktrees = (await RunAsync(repository, "worktree", "list", "--porcelain")).RequireSuccess();
-            if (worktrees.Split('\n').Any(line => line.TrimEnd() == $"branch {integrationRef}"))
-                throw new IOException("The integration branch is checked out.");
-            (await RunAsync(repository, "update-ref", integrationRef, result, head)).RequireSuccess();
+            var verified = new VerifiedIntegration(integrationRef, head, result, tree);
+            if (beforePublish != null) await beforePublish(verified);
+            await PublishAsync(verified);
+            if (afterPublish != null) await afterPublish(verified);
             return result;
         }
         finally
         {
             (await RunAsync(repository, "worktree", "remove", "--force", "--", tree)).RequireSuccess();
         }
+    }
+
+    public async Task PublishAsync(VerifiedIntegration intent)
+    {
+        if (!intent.Ref.StartsWith("refs/heads/harness/", StringComparison.Ordinal))
+            throw new ArgumentException("Expected a harness integration branch.", nameof(intent));
+        var worktrees = (await RunAsync(repository, "worktree", "list", "--porcelain")).RequireSuccess();
+        if (worktrees.Split('\n').Any(line => line.TrimEnd() == $"branch {intent.Ref}"))
+            throw new IOException("The integration branch is checked out.");
+        (await RunAsync(repository, "update-ref", intent.Ref, intent.Candidate, intent.Previous)).RequireSuccess();
+    }
+
+    public async Task<string> ReconcileAsync(VerifiedIntegration intent)
+    {
+        var actual = (await RunAsync(repository, "rev-parse", "--verify", "--end-of-options",
+            intent.Ref + "^{commit}")).RequireSuccess();
+        if (actual == intent.Candidate) return "observed";
+        if (actual != intent.Previous)
+            throw new IOException($"Integration ref diverged (observed {actual}).");
+        await PublishAsync(intent);
+        return "published";
     }
 
     public static async Task<GitResult> RunAsync(string directory, params string[] arguments)

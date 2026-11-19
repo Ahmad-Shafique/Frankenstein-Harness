@@ -47,6 +47,9 @@ try {
         Invoke-EvidenceCommand 'steering' './eng/test-steering.ps1' @($evidence)
         Invoke-EvidenceCommand 'recovery-before' './eng/test-steering.ps1' @($evidence,'before')
         Invoke-EvidenceCommand 'recovery-after' './eng/test-steering.ps1' @($evidence,'after')
+        Invoke-EvidenceCommand 'ref-before' './eng/test-steering.ps1' @($evidence,'ref-before')
+        Invoke-EvidenceCommand 'ref-after' './eng/test-steering.ps1' @($evidence,'ref-after')
+        Invoke-EvidenceCommand 'ref-diverged' './eng/test-steering.ps1' @($evidence,'ref-diverged')
         $manifest.status = 'passed'
     } catch {
         $manifest.status = 'failed'

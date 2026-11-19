@@ -7,7 +7,8 @@ internal sealed record CodingTask(
 internal sealed class CodingRun(string repository, string scratch, string integrationRef, int limit)
 {
     public async Task<bool> ExecuteAsync(IReadOnlyList<CodingTask> plan, Action<string> report, string? resumedTask = null,
-        string? resumedTree = null)
+        string? resumedTree = null, Func<VerifiedIntegration, Task>? beforeFinalPublish = null,
+        Func<VerifiedIntegration, Task>? afterFinalPublish = null)
     {
         var queue = new WorkQueue(plan.Select(task => task.Plan), limit);
         var tasks = plan.ToDictionary(task => task.Plan.Id);
@@ -43,7 +44,7 @@ internal sealed class CodingRun(string repository, string scratch, string integr
                         var revision = await Git(tree, "rev-parse", "HEAD");
                         held = queue.TransferToReview(completed, revision);
                         return await task.Review(tree, revision);
-                    });
+                    }, remaining == 1 ? beforeFinalPublish : null, remaining == 1 ? afterFinalPublish : null);
                 }
                 finally
                 {

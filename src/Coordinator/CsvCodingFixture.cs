@@ -10,7 +10,7 @@ internal static class CsvCodingFixture
 {
     public static async Task<int> RunAsync(string repository, string scratch, bool regress,
         FixtureJournal? journal = null, CancellationToken cancellationToken = default, bool rejectReview = false,
-        bool resume = false, bool holdAfterDraft = false)
+        bool resume = false, string? hold = null)
     {
         const string header = "id,name";
         const string integrationRef = "refs/heads/harness/csv-fixture";
@@ -19,6 +19,41 @@ internal static class CsvCodingFixture
             Console.WriteLine(message);
             journal?.RecordCodingEvent(message);
         }
+        if (resume && journal!.IntegrationCheckpoint() is { Intent: { } intent } finalCheckpoint)
+        {
+            if (intent.Ref != integrationRef || !string.Equals(Path.GetDirectoryName(intent.Worktree),
+                    Path.TrimEndingDirectorySeparator(scratch), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Integration checkpoint does not belong to the fixture.");
+            try
+            {
+                var git = new GitIntegration(repository, scratch);
+                var mode = finalCheckpoint.Published
+                    ? await CodingRun.Git(repository, "rev-parse", "--verify", integrationRef) == intent.Candidate
+                        ? "observed" : throw new IOException("Published integration ref diverged.")
+                    : await git.ReconcileAsync(intent);
+                journal.MarkIntegrationPublished(intent.Candidate);
+                if (Directory.Exists(intent.Worktree))
+                {
+                    if (await CodingRun.Git(intent.Worktree, "rev-parse", "HEAD") != intent.Candidate ||
+                        await CodingRun.Git(intent.Worktree, "rev-parse", "--path-format=absolute", "--git-common-dir") !=
+                        await CodingRun.Git(repository, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+                        throw new IOException("Integration worktree changed.");
+                    await CodingRun.Git(repository, "worktree", "remove", "--", intent.Worktree);
+                }
+                Report($"recovered integration {intent.Candidate} {mode}");
+                if (!journal.Snapshot()!.Events.Any(entry => entry.Text == $"integrated roundtrip {intent.Candidate}"))
+                    Report($"integrated roundtrip {intent.Candidate}");
+                if (!journal.Snapshot()!.Events.Any(entry => entry.Text == $"accepted {intent.Candidate}"))
+                    Report($"accepted {intent.Candidate}");
+                return 0;
+            }
+            catch (IOException error)
+            {
+                Report($"recovery blocked: {error.Message}");
+                return 4;
+            }
+        }
+
         var expected = new PlannedTask[]
         {
             new("format", "Write the shared CSV format", [], "Verify the format schema"),
@@ -153,17 +188,17 @@ internal static class CsvCodingFixture
                 var target = $"task:{task.Id}";
                 var outputPath = Path.Combine(tree, task.Id + ".schema");
                 string? draft = null;
-                async Task WriteActionAsync(ModelTurn turn, string operation, bool hold = false)
+                async Task WriteActionAsync(ModelTurn turn, string operation, bool holdDraft = false)
                 {
                     var expectedHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(turn.Text)));
                     var action = journal?.BeginAction(target, turn.RequestId, operation, expectedHash);
-                    if (journal != null && hold)
+                    if (journal != null && holdDraft)
                     {
                         while (journal.Pending(target).Length == 0)
                             await Task.Delay(100, cancellationToken);
                     }
                     await File.WriteAllTextAsync(outputPath, turn.Text, cancellationToken);
-                    if (hold && holdAfterDraft)
+                    if (holdDraft && hold == "--hold-after-draft")
                     {
                         Report("draft effect written");
                         await Task.Delay(Timeout.Infinite, cancellationToken);
@@ -195,7 +230,7 @@ internal static class CsvCodingFixture
                     var first = JsonSerializer.Serialize(new { task, format, direction });
                     var (initial, initialTurn) = await turns.TurnAsync(new(worker.Id, "shared"), first, "worker",
                         task.Id, cancellationToken);
-                    await WriteActionAsync(initialTurn, "write draft schema", hold: true);
+                    await WriteActionAsync(initialTurn, "write draft schema", holdDraft: true);
                     Report($"draft {task.Id} {initial.ConnectionId} {initial.ModelId} {initialTurn.RequestId}");
                 }
                 var messages = journal?.Pending(target) ?? [];
@@ -255,7 +290,21 @@ internal static class CsvCodingFixture
         }).ToArray();
 
         var runner = new CodingRun(repository, scratch, integrationRef, 2);
-        var passed = await runner.ExecuteAsync(plan, Report, resume ? "import" : null, resumedTree);
+        var passed = await runner.ExecuteAsync(plan, Report, resume ? "import" : null, resumedTree,
+            journal == null ? null : async intent =>
+            {
+                journal.RecordIntegrationIntent(intent);
+                if (hold == "--hold-before-ref") await Task.Delay(Timeout.Infinite, cancellationToken);
+            },
+            journal == null ? null : async intent =>
+            {
+                if (hold == "--hold-after-ref")
+                {
+                    Report("integration ref updated");
+                    await Task.Delay(Timeout.Infinite, cancellationToken);
+                }
+                journal.MarkIntegrationPublished(intent.Candidate);
+            });
         var accepted = await CodingRun.Git(repository, "rev-parse", integrationRef);
         Report($"accepted {accepted}");
         return passed ? 0 : 3;

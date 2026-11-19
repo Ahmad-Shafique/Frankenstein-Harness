@@ -6,7 +6,7 @@ namespace Harness.Infrastructure;
 public sealed class FixtureJournal
 {
     public sealed record State(FixtureRun? Run, Dictionary<Guid, Reply> Receipts, ModelAttempt[]? Attempts = null,
-        Dictionary<string, ModelBinding>? Bindings = null, ToolAction[]? Actions = null, PlannedTask[]? Plan = null);
+        Dictionary<string, ModelBinding>? Bindings = null, ToolAction[]? Actions = null, PlannedTask[]? Plan = null, VerifiedIntegration? FinalIntegration = null, bool FinalPublished = false);
 
     private readonly string path;
     private State state;
@@ -103,6 +103,37 @@ public sealed class FixtureJournal
         var reply = new Reply($"Direction recorded for {target}.", run);
         Save(state with { Run = run, Receipts = new(state.Receipts) { [id] = reply } });
         return reply;
+    }
+
+    public (VerifiedIntegration? Intent, bool Published) IntegrationCheckpoint()
+    {
+        lock (gate) return (state.FinalIntegration, state.FinalPublished);
+    }
+
+    public void RecordIntegrationIntent(VerifiedIntegration intent)
+    {
+        lock (gate)
+        {
+            var run = state.Run ?? throw new InvalidOperationException("No coding run.");
+            if (state.FinalIntegration != null) throw new InvalidOperationException("Final integration already prepared.");
+            Save(state with
+            {
+                FinalIntegration = intent,
+                Run = Append(run, "Integration intent", intent.Candidate)
+            });
+        }
+    }
+
+    public void MarkIntegrationPublished(string revision)
+    {
+        lock (gate)
+        {
+            var run = state.Run ?? throw new InvalidOperationException("No coding run.");
+            if (state.FinalIntegration?.Candidate != revision)
+                throw new InvalidOperationException("Publication does not match integration intent.");
+            if (state.FinalPublished) return;
+            Save(state with { FinalPublished = true, Run = Append(run, "Integration published", revision) });
+        }
     }
 
     public FixtureRun? Snapshot()

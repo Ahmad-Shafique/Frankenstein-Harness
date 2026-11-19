@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string] $Evidence, [ValidateSet("none","before","after")][string] $Recovery = "none")
+param([Parameter(Mandatory)][string] $Evidence, [ValidateSet("none","before","after","ref-before","ref-after","ref-diverged")][string] $Recovery = "none")
 $ErrorActionPreference = 'Stop'
 $coordinator = (Resolve-Path "$PSScriptRoot/../src/Coordinator/bin/Debug/net9.0/Coordinator.dll").ProviderPath
 $dotnet = (Get-Command dotnet).Source
@@ -7,15 +7,21 @@ $repository = Join-Path $Evidence "steering-project-$Recovery"
 $state = Join-Path $Evidence "steering-state-$Recovery"
 $scratch = Join-Path $Evidence "steering-worktrees-$Recovery"
 $pipe = 'HarnessSteering.' + [guid]::NewGuid().ToString('N')
-function Start-Coordinator([bool] $HoldAfter) {
+function Start-Coordinator([string] $Hold) {
     $arguments = @(
         ('"' + $coordinator + '"'), 'serve-csv', ('"' + $state + '"'), $pipe,
         ('"' + $repository + '"'), ('"' + $scratch + '"')
     )
-    if ($HoldAfter) { $arguments += '--hold-after-draft' }
+    if ($Hold) { $arguments += $Hold }
     Start-Process $dotnet -ArgumentList $arguments -PassThru -WindowStyle Hidden
 }
-$server = Start-Coordinator ($Recovery -eq 'after')
+$hold = switch ($Recovery) {
+    'after' { '--hold-after-draft' }
+    'ref-before' { '--hold-before-ref' }
+    'ref-after' { '--hold-after-ref' }
+    'ref-diverged' { '--hold-before-ref' }
+}
+$server = Start-Coordinator $hold
 function Send([string] $Command, [guid] $Id = [guid]::NewGuid()) {
     $raw = & $dotnet $coordinator send $pipe $Id $Command
     if ($LASTEXITCODE) { throw "Client exited with $LASTEXITCODE." }
@@ -72,7 +78,7 @@ try {
     if ($Recovery -eq 'before') {
         Stop-Process -Id $server.Id
         $server.WaitForExit()
-        $server = Start-Coordinator $false
+        $server = Start-Coordinator
     }
     $id = [guid]::NewGuid()
     $message = '/steer task:import Keep the column order.'
@@ -89,7 +95,46 @@ try {
         }).Count -ne 0) { throw 'Draft was already settled before the crash.' }
         Stop-Process -Id $server.Id
         $server.WaitForExit()
-        $server = Start-Coordinator $false
+        $server = Start-Coordinator
+    }
+    if ($Recovery -like 'ref-*') {
+        $paused = Wait-Snapshot {
+            param($events)
+            if ($Recovery -eq 'ref-after') { $events.Text -contains 'integration ref updated' }
+            else { @($events | Where-Object Kind -eq 'Integration intent').Count -eq 1 }
+        }
+        $candidate = @($paused.Run.Events | Where-Object Kind -eq 'Integration intent')[0].Text
+        $branch = 'refs/heads/harness/csv-fixture'
+        $old = git -C $repository rev-parse $branch
+        if (($old -eq $candidate) -ne ($Recovery -eq 'ref-after')) {
+            throw 'Observed ref did not match the requested crash boundary.'
+        }
+        Stop-Process -Id $server.Id
+        $server.WaitForExit()
+        if ($Recovery -eq 'ref-diverged') {
+            $different = git -C $repository rev-parse HEAD
+            git -C $repository update-ref $branch $different $old
+            if ($LASTEXITCODE) { throw 'Could not set divergent fixture ref.' }
+        }
+        $server = Start-Coordinator
+        if ($Recovery -eq 'ref-diverged') {
+            $blocked = Wait-Snapshot { param($events) @($events.Text -match '^recovery blocked: Integration ref diverged').Count -eq 1 }
+            if ((git -C $repository rev-parse $branch) -ne $different -or
+                @($blocked.Run.Events | Where-Object Kind -eq 'Integration published').Count -ne 0) {
+                throw 'Divergent ref was overwritten.'
+            }
+            Write-Output 'PASS integration recovery refused a divergent ref'
+            return
+        }
+        $settlement = Wait-Snapshot { param($events) $events.Text -contains 'completed' }
+        $mode = if ($Recovery -eq 'ref-after') { 'observed' } else { 'published' }
+        if ((git -C $repository rev-parse $branch) -ne $candidate -or
+            @($settlement.Run.Events.Text -eq "recovered integration $candidate $mode").Count -ne 1 -or
+            @($settlement.Run.Events | Where-Object Kind -eq 'Integration published').Count -ne 1 -or
+            @(git -C $repository worktree list).Count -ne 1) {
+            throw 'Integration recovery did not settle exactly once.'
+        }
+        Write-Output "PASS integration crash $Recovery recovered candidate $candidate as $mode"
     }
     $done = Wait-Snapshot { param($events) $events.Text -contains 'completed' }
     $recorded = @($done.Run.Events | Where-Object { $_.Kind -eq 'Direction recorded' -and $_.MessageId -eq $id })
@@ -118,7 +163,7 @@ try {
         $applied[0].Number -ge $delivered[0].Number) {
         throw 'Switch did not apply at the successor turn boundary.'
     }
-    if ($Recovery -ne 'none') {
+    if ($Recovery -in 'before','after') {
         $mode = if ($Recovery -eq 'before') { 'written' } else { 'observed' }
         if (@($done.Run.Events.Text -eq "recovered draft $($intent[0].ActionId) $mode").Count -ne 1 -or
             @($done.Run.Events.Text -match '^started import ').Count -ne 1) {
