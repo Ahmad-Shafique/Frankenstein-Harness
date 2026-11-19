@@ -45,6 +45,8 @@ try {
         Invoke-EvidenceCommand 'csv-dispatch' './eng/test-csv-dispatch.ps1' @($evidence)
         Invoke-EvidenceCommand 'pipe' './eng/test-pipe.ps1' @((Join-Path $evidence 'pipe-data'))
         Invoke-EvidenceCommand 'steering' './eng/test-steering.ps1' @($evidence)
+        Invoke-EvidenceCommand 'recovery-before' './eng/test-steering.ps1' @($evidence,'before')
+        Invoke-EvidenceCommand 'recovery-after' './eng/test-steering.ps1' @($evidence,'after')
         $manifest.status = 'passed'
     } catch {
         $manifest.status = 'failed'

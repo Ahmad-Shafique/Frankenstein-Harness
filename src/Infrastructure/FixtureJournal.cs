@@ -6,7 +6,7 @@ namespace Harness.Infrastructure;
 public sealed class FixtureJournal
 {
     public sealed record State(FixtureRun? Run, Dictionary<Guid, Reply> Receipts, ModelAttempt[]? Attempts = null,
-        Dictionary<string, ModelBinding>? Bindings = null, ToolAction[]? Actions = null);
+        Dictionary<string, ModelBinding>? Bindings = null, ToolAction[]? Actions = null, PlannedTask[]? Plan = null);
 
     private readonly string path;
     private State state;
@@ -103,6 +103,21 @@ public sealed class FixtureJournal
         var reply = new Reply($"Direction recorded for {target}.", run);
         Save(state with { Run = run, Receipts = new(state.Receipts) { [id] = reply } });
         return reply;
+    }
+
+    public FixtureRun? Snapshot()
+    {
+        lock (gate) return state.Run;
+    }
+
+    public PlannedTask[]? SavedPlan()
+    {
+        lock (gate) return state.Plan;
+    }
+
+    public void SavePlan(PlannedTask[] plan)
+    {
+        lock (gate) Save(state with { Plan = plan });
     }
 
     public void StartCoding()

@@ -1,16 +1,21 @@
-param([Parameter(Mandatory)][string] $Evidence)
+param([Parameter(Mandatory)][string] $Evidence, [ValidateSet("none","before","after")][string] $Recovery = "none")
 $ErrorActionPreference = 'Stop'
 $coordinator = (Resolve-Path "$PSScriptRoot/../src/Coordinator/bin/Debug/net9.0/Coordinator.dll").ProviderPath
 $dotnet = (Get-Command dotnet).Source
-$repository = Join-Path $Evidence 'steering-project'
+$repository = Join-Path $Evidence "steering-project-$Recovery"
 & "$PSScriptRoot/new-csv-fixture.ps1" $repository | Out-Host
-$state = Join-Path $Evidence 'steering-state'
-$scratch = Join-Path $Evidence 'steering-worktrees'
+$state = Join-Path $Evidence "steering-state-$Recovery"
+$scratch = Join-Path $Evidence "steering-worktrees-$Recovery"
 $pipe = 'HarnessSteering.' + [guid]::NewGuid().ToString('N')
-$server = Start-Process $dotnet -ArgumentList @(
-    ('"' + $coordinator + '"'), 'serve-csv', ('"' + $state + '"'), $pipe,
-    ('"' + $repository + '"'), ('"' + $scratch + '"')
-) -PassThru -WindowStyle Hidden
+function Start-Coordinator([bool] $HoldAfter) {
+    $arguments = @(
+        ('"' + $coordinator + '"'), 'serve-csv', ('"' + $state + '"'), $pipe,
+        ('"' + $repository + '"'), ('"' + $scratch + '"')
+    )
+    if ($HoldAfter) { $arguments += '--hold-after-draft' }
+    Start-Process $dotnet -ArgumentList $arguments -PassThru -WindowStyle Hidden
+}
+$server = Start-Coordinator ($Recovery -eq 'after')
 function Send([string] $Command, [guid] $Id = [guid]::NewGuid()) {
     $raw = & $dotnet $coordinator send $pipe $Id $Command
     if ($LASTEXITCODE) { throw "Client exited with $LASTEXITCODE." }
@@ -64,6 +69,11 @@ try {
         $switchReplay.Run.Events[-1].Number -ne $switch.Run.Events[-1].Number) {
         throw 'Switch did not return a durable idempotent receipt.'
     }
+    if ($Recovery -eq 'before') {
+        Stop-Process -Id $server.Id
+        $server.WaitForExit()
+        $server = Start-Coordinator $false
+    }
     $id = [guid]::NewGuid()
     $message = '/steer task:import Keep the column order.'
     $ack = Send $message $id
@@ -71,6 +81,15 @@ try {
     if ($ack.Run.Events[-1].MessageId -ne $id -or $ack.Run.Events[-1].Target -ne 'task:import' -or
         $replay.Run.Events[-1].Number -ne $ack.Run.Events[-1].Number) {
         throw 'Missing durable acknowledgement or idempotent receipt.'
+    }
+    if ($Recovery -eq 'after') {
+        $effect = Wait-Snapshot { param($events) $events.Text -contains 'draft effect written' }
+        if (@($effect.Run.Events | Where-Object {
+            $_.Kind -eq 'Tool settled' -and $_.ActionId -eq $intent[0].ActionId
+        }).Count -ne 0) { throw 'Draft was already settled before the crash.' }
+        Stop-Process -Id $server.Id
+        $server.WaitForExit()
+        $server = Start-Coordinator $false
     }
     $done = Wait-Snapshot { param($events) $events.Text -contains 'completed' }
     $recorded = @($done.Run.Events | Where-Object { $_.Kind -eq 'Direction recorded' -and $_.MessageId -eq $id })
@@ -98,6 +117,14 @@ try {
         $applied[0].Number -le $switch.Run.Events[-1].Number -or
         $applied[0].Number -ge $delivered[0].Number) {
         throw 'Switch did not apply at the successor turn boundary.'
+    }
+    if ($Recovery -ne 'none') {
+        $mode = if ($Recovery -eq 'before') { 'written' } else { 'observed' }
+        if (@($done.Run.Events.Text -eq "recovered draft $($intent[0].ActionId) $mode").Count -ne 1 -or
+            @($done.Run.Events.Text -match '^started import ').Count -ne 1) {
+            throw 'Recovery did not preserve the original worktree and action.'
+        }
+        Write-Output "PASS crash $Recovery effect recovered original action $($intent[0].ActionId) as $mode"
     }
     $settled = @($done.Run.Events | Where-Object { $_.Kind -eq 'Tool settled' -and $_.ActionId -eq $intent[0].ActionId })
     $draftIntents = @($done.Run.Events | Where-Object { $_.Kind -eq 'Tool intent' -and $_.Text -eq 'write draft schema' })

@@ -9,7 +9,8 @@ using Microsoft.VisualBasic.FileIO;
 internal static class CsvCodingFixture
 {
     public static async Task<int> RunAsync(string repository, string scratch, bool regress,
-        FixtureJournal? journal = null, CancellationToken cancellationToken = default, bool rejectReview = false)
+        FixtureJournal? journal = null, CancellationToken cancellationToken = default, bool rejectReview = false,
+        bool resume = false, bool holdAfterDraft = false)
     {
         const string header = "id,name";
         const string integrationRef = "refs/heads/harness/csv-fixture";
@@ -92,7 +93,9 @@ internal static class CsvCodingFixture
         var snapshots = await Task.WhenAll(connections.Select(connection => catalog.RefreshAsync(connection)));
         journal?.SetCatalog(snapshots.SelectMany(snapshot => snapshot.Models).Select(model => model.Route));
         var turns = new TrackedModelTurns(new ModelRouter(catalog, connections), journal);
-        var planned = await ModelPlanner.PlanAsync(turns, new(planner.Id, "shared"), "Verify a CSV round trip",
+        var planned = resume
+            ? journal!.SavedPlan() ?? throw new InvalidOperationException("No durable CSV plan.")
+            : await ModelPlanner.PlanAsync(turns, new(planner.Id, "shared"), "Verify a CSV round trip",
             proposed =>
             {
                 if (proposed.Length != expected.Length || expected.Any(required =>
@@ -107,17 +110,44 @@ internal static class CsvCodingFixture
                     await Task.Delay(100, cancellationToken);
             }, cancellationToken);
 
-        // The command owns this fixture branch and requires a new one on every invocation.
-        var head = await CodingRun.Git(repository, "rev-parse", "HEAD");
-        await CodingRun.Git(repository, "update-ref", integrationRef, head, new string('0', head.Length));
-        Directory.CreateDirectory(scratch);
+        string? resumedTree = null;
+        ToolAction? interrupted = null;
+        if (resume)
+        {
+            var events = journal!.Snapshot()!.Events;
+            var checkpoint = events.LastOrDefault(entry => entry.Text.StartsWith("integrated ", StringComparison.Ordinal));
+            var started = events.SingleOrDefault(entry => entry.Text.StartsWith("started import ", StringComparison.Ordinal));
+            var parts = started?.Text.Split(' ', 4);
+            var actions = journal.ActionsFor("task:import");
+            if (checkpoint == null || !checkpoint.Text.StartsWith("integrated export ", StringComparison.Ordinal) ||
+                parts?.Length != 4 || actions is not [{ Operation: "write draft schema", VerifiedSha256: null }])
+                throw new InvalidOperationException("Recovery requires an accepted export and interrupted import draft.");
+            interrupted = actions[0];
+            resumedTree = Path.GetFullPath(parts[3]);
+            if (!string.Equals(Path.GetDirectoryName(resumedTree), Path.TrimEndingDirectorySeparator(scratch),
+                    StringComparison.OrdinalIgnoreCase) ||
+                await CodingRun.Git(repository, "rev-parse", "--verify", integrationRef) != checkpoint.Text.Split(' ')[2] ||
+                await CodingRun.Git(resumedTree, "rev-parse", "HEAD") != parts[2] ||
+                await CodingRun.Git(resumedTree, "rev-parse", "--path-format=absolute", "--git-common-dir") !=
+                    await CodingRun.Git(repository, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+                throw new InvalidOperationException("Recovered worktree or integration revision changed.");
+            planned = planned.Where(task => task.Id is "import" or "roundtrip")
+                .Select(task => task with { Prerequisites = task.Id == "import" ? [] : ["import"] }).ToArray();
+        }
+        else
+        {
+            journal?.SavePlan(planned);
+            var head = await CodingRun.Git(repository, "rev-parse", "HEAD");
+            await CodingRun.Git(repository, "update-ref", integrationRef, head, new string('0', head.Length));
+            Directory.CreateDirectory(scratch);
+        }
         var exporter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var importer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         CodingTask Write(PlannedTask task, ScriptedConnection worker, Func<string, Task<bool>> check,
             Func<Task>? synchronize = null, string? direction = null) =>
             new(task, async tree =>
             {
-                if (synchronize != null) await synchronize();
+                if (!resume && synchronize != null) await synchronize();
                 var formatPath = Path.Combine(tree, "format.schema");
                 var format = File.Exists(formatPath) ? await File.ReadAllTextAsync(formatPath) : null;
                 var target = $"task:{task.Id}";
@@ -133,13 +163,34 @@ internal static class CsvCodingFixture
                             await Task.Delay(100, cancellationToken);
                     }
                     await File.WriteAllTextAsync(outputPath, turn.Text, cancellationToken);
+                    if (hold && holdAfterDraft)
+                    {
+                        Report("draft effect written");
+                        await Task.Delay(Timeout.Infinite, cancellationToken);
+                    }
                     if (action != null)
                     {
                         var bytes = await File.ReadAllBytesAsync(outputPath, cancellationToken);
                         journal!.SettleAction(action.Id, Convert.ToHexString(SHA256.HashData(bytes)));
                     }
                 }
-                if (journal != null && task.Id == "import")
+                if (task.Id == "import" && interrupted != null)
+                {
+                    var expected = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(header)));
+                    if (expected != interrupted.ExpectedSha256)
+                        throw new InvalidOperationException("Recorded draft does not match the fixture schema.");
+                    var exists = File.Exists(outputPath);
+                    if (!exists)
+                    {
+                        while (journal!.Pending(target).Length == 0)
+                            await Task.Delay(100, cancellationToken);
+                        await File.WriteAllTextAsync(outputPath, header, cancellationToken);
+                    }
+                    var bytes = await File.ReadAllBytesAsync(outputPath, cancellationToken);
+                    journal!.SettleAction(interrupted.Id, Convert.ToHexString(SHA256.HashData(bytes)));
+                    Report($"recovered draft {interrupted.Id} {(exists ? "observed" : "written")}");
+                }
+                else if (journal != null && task.Id == "import")
                 {
                     var first = JsonSerializer.Serialize(new { task, format, direction });
                     var (initial, initialTurn) = await turns.TurnAsync(new(worker.Id, "shared"), first, "worker",
@@ -204,7 +255,7 @@ internal static class CsvCodingFixture
         }).ToArray();
 
         var runner = new CodingRun(repository, scratch, integrationRef, 2);
-        var passed = await runner.ExecuteAsync(plan, Report);
+        var passed = await runner.ExecuteAsync(plan, Report, resume ? "import" : null, resumedTree);
         var accepted = await CodingRun.Git(repository, "rev-parse", integrationRef);
         Report($"accepted {accepted}");
         return passed ? 0 : 3;

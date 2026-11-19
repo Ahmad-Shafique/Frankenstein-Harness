@@ -6,7 +6,8 @@ internal sealed record CodingTask(
 
 internal sealed class CodingRun(string repository, string scratch, string integrationRef, int limit)
 {
-    public async Task<bool> ExecuteAsync(IReadOnlyList<CodingTask> plan, Action<string> report)
+    public async Task<bool> ExecuteAsync(IReadOnlyList<CodingTask> plan, Action<string> report, string? resumedTask = null,
+        string? resumedTree = null)
     {
         var queue = new WorkQueue(plan.Select(task => task.Plan), limit);
         var tasks = plan.ToDictionary(task => task.Plan.Id);
@@ -20,8 +21,9 @@ internal sealed class CodingRun(string repository, string scratch, string integr
                 while (queue.ClaimTask() is { } lease)
                 {
                     var head = await Git(repository, "rev-parse", "--verify", integrationRef);
-                    var tree = Path.Combine(scratch, Guid.NewGuid().ToString("N"));
-                    workers.Add(WorkAsync(tasks[lease.AssignmentId], tree, head), lease);
+                    var resumed = lease.AssignmentId == resumedTask;
+                    var tree = resumed ? resumedTree! : Path.Combine(scratch, Guid.NewGuid().ToString("N"));
+                    workers.Add(WorkAsync(tasks[lease.AssignmentId], tree, head, resumed), lease);
                 }
 
                 if (workers.Count == 0) throw new InvalidOperationException("No eligible tasks remain.");
@@ -63,21 +65,24 @@ internal sealed class CodingRun(string repository, string scratch, string integr
             await Task.WhenAll(workers.Keys);
         }
 
-        async Task<string> WorkAsync(CodingTask task, string tree, string head)
+        async Task<string> WorkAsync(CodingTask task, string tree, string head, bool resumed)
         {
-            await Git(repository, "worktree", "add", "--detach", "--", tree, head);
+            if (!resumed) await Git(repository, "worktree", "add", "--detach", "--", tree, head);
+            var committed = false;
             try
             {
-                report($"started {task.Plan.Id} {head} {tree}");
+                if (!resumed) report($"started {task.Plan.Id} {head} {tree}");
                 await task.Work(tree);
                 await Git(tree, "add", "--all");
                 await Git(tree, "-c", "user.name=Harness", "-c", "user.email=harness@example.invalid",
                     "commit", "--allow-empty", "-m", task.Plan.Outcome);
-                return await Git(tree, "rev-parse", "HEAD");
+                var revision = await Git(tree, "rev-parse", "HEAD");
+                committed = true;
+                return revision;
             }
             finally
             {
-                await Git(repository, "worktree", "remove", "--force", "--", tree);
+                if (committed || !resumed) await Git(repository, "worktree", "remove", "--force", "--", tree);
             }
         }
     }
