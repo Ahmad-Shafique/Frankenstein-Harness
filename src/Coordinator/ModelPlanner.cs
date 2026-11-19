@@ -3,7 +3,7 @@ using Harness.Core;
 
 internal static class ModelPlanner
 {
-    public static async Task<PlannedTask[]> PlanAsync(ModelRouter router, ModelRoute route, string goal,
+    public static async Task<PlannedTask[]> PlanAsync(TrackedModelTurns turns, ModelRoute route, string goal,
         Action<PlannedTask[]> validate, Action<string> report, Func<RunEvent[]>? pending = null,
         Action<RunEvent[], string>? delivered = null)
     {
@@ -12,7 +12,7 @@ internal static class ModelPlanner
         {
             var direction = pending?.Invoke() ?? [];
             var input = JsonSerializer.Serialize(new { goal, validationError = error, direction });
-            var reply = await router.TurnAsync(route, input);
+            var reply = await turns.TurnAsync(route, input, "planner");
             delivered?.Invoke(direction, reply.RequestId);
             report($"model planner {route.ConnectionId} {route.ModelId} {reply.RequestId}");
             try

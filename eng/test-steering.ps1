@@ -48,6 +48,15 @@ try {
         $delivered[0].Number -le $recorded[0].Number -or $done.Run.Id -ne $parallel.Run.Id) {
         throw 'Direction was not delivered to the selected model turn exactly once.'
     }
+    $usage = (Send '/usage').Usage
+    $again = (Send '/usage').Usage
+    if ($usage.Attempts -ne 5 -or $usage.Operations -ne 5 -or $usage.Retries -ne 0 -or
+        $usage.Input -ne 10 -or $usage.Output -ne 4 -or $usage.UnknownUsage -ne 3 -or
+        $usage.Unresolved -ne 0 -or $usage.Sources[0] -ne 'synthetic fixture' -or
+        ($usage | ConvertTo-Json -Compress) -ne ($again | ConvertTo-Json -Compress)) {
+        throw 'Offline usage failed to reconcile model attempts.'
+    }
+    Write-Output 'PASS offline usage reports fixture tokens and missing usage without new model turns'
     Write-Output "PASS durable steering for $id on $($delivered[0].RequestId) while exporter progressed"
 } finally {
     if (!$server.HasExited) { Stop-Process -Id $server.Id }

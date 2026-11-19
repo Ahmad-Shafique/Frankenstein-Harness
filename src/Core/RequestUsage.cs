@@ -1,0 +1,33 @@
+namespace Harness.Core;
+
+public sealed record TokenUsage(long? Input, long? Output, string Source);
+public enum AttemptOutcome { Pending, Invoked, Succeeded, Cancelled, RateLimited, Unknown }
+
+public sealed record ModelAttempt(Guid Id, Guid OperationId, Guid RunId, string Role, string? TaskId,
+    ModelRoute Route, DateTimeOffset CreatedAt, AttemptOutcome Outcome = AttemptOutcome.Pending,
+    string? RequestId = null, TokenUsage? Tokens = null, DateTimeOffset? FinishedAt = null);
+
+public sealed record UsageSummary(int Operations, int Attempts, int Retries, int UnknownUsage,
+    int Unresolved, int RateLimited, long? Input, long? Output, string[] Sources)
+{
+    public long? KnownTotal => Input == null && Output == null ? null : checked((Input ?? 0) + (Output ?? 0));
+
+    public static UsageSummary From(IEnumerable<ModelAttempt> records)
+    {
+        var attempts = records.Where(record => record.Outcome != AttemptOutcome.Pending).ToArray();
+        var operations = attempts.Select(record => record.OperationId).Distinct().Count();
+        return new(operations, attempts.Length, attempts.Length - operations,
+            attempts.Count(record => record.Tokens?.Input == null || record.Tokens?.Output == null),
+            attempts.Count(record => record.Outcome is AttemptOutcome.Invoked or AttemptOutcome.Unknown),
+            attempts.Count(record => record.Outcome == AttemptOutcome.RateLimited),
+            Sum(attempts.Select(record => record.Tokens?.Input)),
+            Sum(attempts.Select(record => record.Tokens?.Output)),
+            attempts.Select(record => record.Tokens?.Source).OfType<string>().Distinct().Order().ToArray());
+    }
+
+    private static long? Sum(IEnumerable<long?> values)
+    {
+        var known = values.OfType<long>().ToArray();
+        return known.Length == 0 ? null : known.Sum();
+    }
+}

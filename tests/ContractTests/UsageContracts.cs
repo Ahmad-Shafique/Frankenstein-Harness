@@ -1,0 +1,41 @@
+using Harness.Core;
+using Harness.Infrastructure;
+
+internal static class UsageContracts
+{
+    public static void Run(string directory, Action<bool, string> check)
+    {
+        var journal = new FixtureJournal(directory, coding: true);
+        journal.StartCoding();
+        var initial = new ModelRoute("one", "model");
+        var fallback = new ModelRoute("two", "model");
+        var first = journal.BeginAttempt(Guid.NewGuid(), initial, "planner", null);
+        journal.MarkInvoked(first);
+        var success = new ModelTurn("fixture", "request-a", new(100, 40, "synthetic fixture"));
+        journal.FinishAttempt(first, AttemptOutcome.Succeeded, success);
+        journal.FinishAttempt(first, AttemptOutcome.Succeeded, success);
+
+        var operation = Guid.NewGuid();
+        var throttled = journal.BeginAttempt(operation, initial, "worker", "import");
+        journal.MarkInvoked(throttled);
+        journal.FinishAttempt(throttled, AttemptOutcome.RateLimited);
+        var retry = journal.BeginAttempt(operation, fallback, "worker", "import");
+        journal.MarkInvoked(retry);
+        journal.FinishAttempt(retry, AttemptOutcome.Succeeded,
+            new ModelTurn("fixture", "request-b", new(50, 20, "synthetic fixture")));
+        _ = journal.BeginAttempt(Guid.NewGuid(), initial, "worker", "export");
+
+        var reopened = new FixtureJournal(directory, coding: true);
+        var usage = reopened.Execute(new(Guid.NewGuid(), "/usage")).Usage!;
+        check(usage.Operations == 2 && usage.Attempts == 3 && usage.Retries == 1 &&
+            usage.Input == 150 && usage.Output == 60 && usage.RateLimited == 1 &&
+            usage.UnknownUsage == 1 && usage.Unresolved == 0,
+            "durable usage deduplicates completion and groups retries");
+
+        var unresolved = reopened.BeginAttempt(Guid.NewGuid(), initial, "worker", "export");
+        reopened.MarkInvoked(unresolved);
+        var recovered = new FixtureJournal(directory, coding: true).Execute(new(Guid.NewGuid(), "/usage")).Usage!;
+        check(recovered.Unresolved == 1 && recovered.UnknownUsage == 2 && recovered.Input == 150,
+            "recovery preserves uncertainty without inventing tokens");
+    }
+}

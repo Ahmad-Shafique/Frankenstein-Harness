@@ -33,7 +33,7 @@ internal static class CsvCodingFixture
                 throw new InvalidDataException("Planner did not receive the validation feedback.");
             return JsonSerializer.Serialize(expected);
         });
-        var exportWorker = new ScriptedConnection("fixture-export", "shared", _ => header);
+        var exportWorker = new ScriptedConnection("fixture-export", "shared", _ => header, new(5, 2, "synthetic fixture"));
         var importWorker = new ScriptedConnection("fixture-import", "shared", input =>
         {
             using var json = JsonDocument.Parse(input);
@@ -46,8 +46,8 @@ internal static class CsvCodingFixture
         IModelConnection[] connections = [planner, exportWorker, importWorker];
         var catalog = new ModelCatalog();
         await Task.WhenAll(connections.Select(connection => catalog.RefreshAsync(connection)));
-        var router = new ModelRouter(catalog, connections);
-        var planned = await ModelPlanner.PlanAsync(router, new(planner.Id, "shared"), "Verify a CSV round trip",
+        var turns = new TrackedModelTurns(new ModelRouter(catalog, connections), journal);
+        var planned = await ModelPlanner.PlanAsync(turns, new(planner.Id, "shared"), "Verify a CSV round trip",
             proposed =>
             {
                 if (proposed.Length != expected.Length || expected.Any(required =>
@@ -80,7 +80,7 @@ internal static class CsvCodingFixture
                 {
                     task, format, direction = messages.Length == 0 ? direction : string.Join("\n", messages.Select(message => message.Text))
                 });
-                var turn = await router.TurnAsync(new(worker.Id, "shared"), input);
+                var turn = await turns.TurnAsync(new(worker.Id, "shared"), input, "worker", task.Id, cancellationToken);
                 journal?.MarkDelivered(messages, turn.RequestId);
                 Report($"model {task.Id} {worker.Id} shared {turn.RequestId}");
                 await File.WriteAllTextAsync(Path.Combine(tree, task.Id + ".schema"), turn.Text);

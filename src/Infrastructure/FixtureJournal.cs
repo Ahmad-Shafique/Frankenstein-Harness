@@ -5,7 +5,7 @@ namespace Harness.Infrastructure;
 
 public sealed class FixtureJournal
 {
-    public sealed record State(FixtureRun? Run, Dictionary<Guid, Reply> Receipts);
+    public sealed record State(FixtureRun? Run, Dictionary<Guid, Reply> Receipts, ModelAttempt[]? Attempts = null);
 
     private readonly string path;
     private State state;
@@ -32,7 +32,18 @@ public sealed class FixtureJournal
             if (state.Receipts.TryGetValue(command.Id, out var saved))
                 return saved;
             if (text == "/help")
-                return new("/goal <text>, /status, /help, /steer planner|task:<id> <message>. Plain text adds direction.", run);
+                return new("/goal <text>, /status, /usage, /help, /steer planner|task:<id> <message>. Plain text adds direction.", run);
+            if (text == "/usage")
+            {
+                var usage = UsageSummary.From((state.Attempts ?? []).Where(attempt => attempt.RunId == run?.Id));
+                return new(
+                    $"Run usage: {usage.Attempts} model attempts, {usage.Retries} retries, " +
+                    $"input {usage.Input?.ToString() ?? "unavailable"}, output {usage.Output?.ToString() ?? "unavailable"}, " +
+                    $"known total {usage.KnownTotal?.ToString() ?? "unavailable"}, {usage.RateLimited} rate-limited. " +
+                    $"{usage.UnknownUsage} with missing token counts, {usage.Unresolved} unresolved. " +
+                    $"Sources: {(usage.Sources.Length == 0 ? "unavailable" : string.Join(", ", usage.Sources))}.",
+                    run, usage);
+            }
             if (text == "/status")
                 return new(run == null ? "No fixture run." : coding ? run.Events[^1].Text : $"Checkpoint {run.Steps}/20", run);
             if (text.StartsWith("/steer ", StringComparison.Ordinal))
@@ -73,7 +84,7 @@ public sealed class FixtureJournal
             run = Append(run, kind, detail);
             var reply = new Reply(kind, run);
             var receipts = new Dictionary<Guid, Reply>(state.Receipts) { [command.Id] = reply };
-            Save(new(run, receipts));
+            Save(state with { Run = run, Receipts = receipts });
             return reply;
         }
     }
@@ -83,7 +94,7 @@ public sealed class FixtureJournal
         if (run is null || run.Steps == 20) return new("No active run.", run);
         run = Append(run, "Direction recorded", text, target, id);
         var reply = new Reply($"Direction recorded for {target}.", run);
-        Save(new(run, new(state.Receipts) { [id] = reply }));
+        Save(state with { Run = run, Receipts = new(state.Receipts) { [id] = reply } });
         return reply;
     }
 
@@ -127,6 +138,57 @@ public sealed class FixtureJournal
             foreach (var message in messages)
                 run = Append(run, "Direction delivered", message.Text, message.Target, message.MessageId, requestId);
             Save(state with { Run = run });
+        }
+    }
+
+    public Guid BeginAttempt(Guid operationId, ModelRoute route, string role, string? taskId)
+    {
+        lock (gate)
+        {
+            var run = state.Run ?? throw new InvalidOperationException("No active coding run.");
+            var attempt = new ModelAttempt(Guid.NewGuid(), operationId, run.Id, role, taskId, route,
+                DateTimeOffset.UtcNow);
+            Save(state with { Attempts = [.. state.Attempts ?? [], attempt] });
+            return attempt.Id;
+        }
+    }
+
+    public void MarkInvoked(Guid id) => UpdateAttempt(id, attempt =>
+        attempt.Outcome == AttemptOutcome.Pending ? attempt with { Outcome = AttemptOutcome.Invoked } : attempt);
+
+    public void FinishAttempt(Guid id, AttemptOutcome outcome, ModelTurn? result = null)
+    {
+        if (outcome is AttemptOutcome.Pending or AttemptOutcome.Invoked ||
+            (outcome == AttemptOutcome.Succeeded) != (result != null))
+            throw new ArgumentException("Expected a terminal observation.", nameof(outcome));
+        if (result?.Usage is { } usage &&
+            (usage.Input < 0 || usage.Output < 0 || string.IsNullOrWhiteSpace(usage.Source)))
+            throw new ArgumentException("Invalid token observation.", nameof(result));
+
+        UpdateAttempt(id, attempt =>
+        {
+            if (attempt.Outcome == outcome && attempt.RequestId == result?.RequestId && attempt.Tokens == result?.Usage)
+                return attempt;
+            if (attempt.Outcome is not (AttemptOutcome.Invoked or AttemptOutcome.Unknown))
+                throw new InvalidOperationException("Cannot replace a finalized or unsent attempt.");
+            return attempt with
+            {
+                Outcome = outcome, RequestId = result?.RequestId, Tokens = result?.Usage, FinishedAt = DateTimeOffset.UtcNow
+            };
+        });
+    }
+
+    private void UpdateAttempt(Guid id, Func<ModelAttempt, ModelAttempt> update)
+    {
+        lock (gate)
+        {
+            var attempts = (state.Attempts ?? []).ToArray();
+            var index = Array.FindIndex(attempts, attempt => attempt.Id == id);
+            if (index < 0) throw new InvalidOperationException("Unknown attempt.");
+            var next = update(attempts[index]);
+            if (next == attempts[index]) return;
+            attempts[index] = next;
+            Save(state with { Attempts = attempts });
         }
     }
 

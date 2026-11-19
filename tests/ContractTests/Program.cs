@@ -24,7 +24,11 @@ catch (IOException)
 }
 
 QueueContracts.Run(Check);
-if (args is [var fixture]) await GitContracts.RunAsync(fixture, Check);
+if (args is [var fixture])
+{
+    await GitContracts.RunAsync(fixture, Check);
+    UsageContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "usage-contract"), Check);
+}
 
 static void Check(bool passed, string name)
 {

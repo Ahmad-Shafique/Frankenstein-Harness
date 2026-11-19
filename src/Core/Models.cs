@@ -4,7 +4,7 @@ public sealed record ModelRoute(string ConnectionId, string ModelId);
 public sealed record ModelEntry(ModelRoute Route, string DisplayName);
 public sealed record ModelPage(IReadOnlyList<ModelEntry> Models, string? NextCursor);
 public sealed record CatalogSnapshot(DateTimeOffset RefreshedAt, IReadOnlyList<ModelEntry> Models);
-public sealed record ModelTurn(string Text, string RequestId);
+public sealed record ModelTurn(string Text, string RequestId, TokenUsage? Usage = null);
 
 public interface IModelConnection
 {
