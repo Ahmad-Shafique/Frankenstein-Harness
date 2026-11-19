@@ -1,14 +1,21 @@
 using Harness.Core;
 using Harness.Providers;
+using Harness.Infrastructure;
 using System.Text.Json;
 using Microsoft.VisualBasic.FileIO;
 
 internal static class CsvCodingFixture
 {
-    public static async Task<int> RunAsync(string repository, string scratch, bool regress)
+    public static async Task<int> RunAsync(string repository, string scratch, bool regress,
+        FixtureJournal? journal = null, CancellationToken cancellationToken = default)
     {
         const string header = "id,name";
         const string integrationRef = "refs/heads/harness/csv-fixture";
+        void Report(string message)
+        {
+            Console.WriteLine(message);
+            journal?.RecordCodingEvent(message);
+        }
         var expected = new PlannedTask[]
         {
             new("format", "Write the shared CSV format", [], "Verify the format schema"),
@@ -47,7 +54,7 @@ internal static class CsvCodingFixture
                     !proposed.Any(task => task.Id == required.Id &&
                         task.Prerequisites.ToHashSet(StringComparer.Ordinal).SetEquals(required.Prerequisites))))
                     throw new ArgumentException("The CSV plan must preserve the format and round-trip dependencies.");
-            }, Console.WriteLine);
+            }, Report, () => journal?.Pending("planner") ?? [], (messages, request) => journal?.MarkDelivered(messages, request));
 
         // The command owns this fixture branch and requires a new one on every invocation.
         var head = await CodingRun.Git(repository, "rev-parse", "HEAD");
@@ -62,9 +69,20 @@ internal static class CsvCodingFixture
                 if (synchronize != null) await synchronize();
                 var formatPath = Path.Combine(tree, "format.schema");
                 var format = File.Exists(formatPath) ? await File.ReadAllTextAsync(formatPath) : null;
-                var input = JsonSerializer.Serialize(new { task, format, direction });
+                var target = $"task:{task.Id}";
+                var messages = journal?.Pending(target) ?? [];
+                while (journal != null && task.Id == "import" && messages.Length == 0)
+                {
+                    await Task.Delay(100, cancellationToken);
+                    messages = journal.Pending(target);
+                }
+                var input = JsonSerializer.Serialize(new
+                {
+                    task, format, direction = messages.Length == 0 ? direction : string.Join("\n", messages.Select(message => message.Text))
+                });
                 var turn = await router.TurnAsync(new(worker.Id, "shared"), input);
-                Console.WriteLine($"model {task.Id} {worker.Id} shared {turn.RequestId}");
+                journal?.MarkDelivered(messages, turn.RequestId);
+                Report($"model {task.Id} {worker.Id} shared {turn.RequestId}");
                 await File.WriteAllTextAsync(Path.Combine(tree, task.Id + ".schema"), turn.Text);
             }, check);
 
@@ -91,9 +109,9 @@ internal static class CsvCodingFixture
         }).ToArray();
 
         var runner = new CodingRun(repository, scratch, integrationRef, 2);
-        var passed = await runner.ExecuteAsync(plan, Console.WriteLine);
+        var passed = await runner.ExecuteAsync(plan, Report);
         var accepted = await CodingRun.Git(repository, "rev-parse", integrationRef);
-        Console.WriteLine($"accepted {accepted}");
+        Report($"accepted {accepted}");
         return passed ? 0 : 3;
     }
 

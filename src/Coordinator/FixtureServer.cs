@@ -5,14 +5,16 @@ using Harness.Infrastructure;
 
 internal static class FixtureServer
 {
-    public static async Task<int> RunAsync(string directory, string pipeName)
+    public static async Task<int> RunAsync(string directory, string pipeName, string? csvRepository = null, string? scratch = null)
     {
         Directory.CreateDirectory(directory);
         using var singleton = new FileStream(
             Path.Combine(directory, "coordinator.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-        var journal = new FixtureJournal(directory);
+        var journal = new FixtureJournal(directory, csvRepository != null);
         using var stop = new CancellationTokenSource();
-        var progress = TickAsync(journal, stop.Token);
+        var progress = csvRepository == null
+            ? TickAsync(journal, stop.Token)
+            : RunCodingAsync(journal, csvRepository, scratch!, stop.Token);
         try
         {
             while (true)
@@ -48,6 +50,15 @@ internal static class FixtureServer
             try { await progress; }
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
         }
+    }
+
+    private static async Task RunCodingAsync(FixtureJournal journal, string repository, string scratch,
+        CancellationToken cancellationToken)
+    {
+        journal.StartCoding();
+        var result = await CsvCodingFixture.RunAsync(repository, scratch, false, journal, cancellationToken);
+        journal.RecordCodingEvent(result == 0 ? "completed" : "rejected", terminal: true);
+        await Task.Delay(Timeout.Infinite, cancellationToken);
     }
 
     private static async Task TickAsync(FixtureJournal journal, CancellationToken cancellationToken)

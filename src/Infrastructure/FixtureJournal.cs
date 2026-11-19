@@ -11,8 +11,10 @@ public sealed class FixtureJournal
     private State state;
     private readonly object gate = new();
 
-    public FixtureJournal(string directory)
+    private readonly bool coding;
+    public FixtureJournal(string directory, bool coding = false)
     {
+        this.coding = coding;
         Directory.CreateDirectory(directory);
         path = Path.Combine(directory, "fixture.json");
         state = File.Exists(path)
@@ -30,11 +32,24 @@ public sealed class FixtureJournal
             if (state.Receipts.TryGetValue(command.Id, out var saved))
                 return saved;
             if (text == "/help")
-                return new("/goal <text>, /status, /help. Plain text adds direction.", run);
+                return new("/goal <text>, /status, /help, /steer planner|task:<id> <message>. Plain text adds direction.", run);
             if (text == "/status")
-                return new(run == null ? "No fixture run." : $"Checkpoint {run.Steps}/20", run);
+                return new(run == null ? "No fixture run." : coding ? run.Events[^1].Text : $"Checkpoint {run.Steps}/20", run);
+            if (text.StartsWith("/steer ", StringComparison.Ordinal))
+            {
+                var parts = text.Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length != 3 || (parts[1] != "planner" && parts[1] is not
+                    ("task:format" or "task:export" or "task:import")))
+                    return new("Use /steer planner|task:<id> <message>.", run);
+                return RecordDirection(command.Id, run, parts[1], parts[2]);
+            }
             if (text.Length == 0 || (text.StartsWith('/') && !text.StartsWith("/goal ", StringComparison.Ordinal)))
                 return new("Use /help for available commands.", run);
+
+            if (coding && text.StartsWith("/goal ", StringComparison.Ordinal))
+                return new("The CSV fixture goal is set when the coordinator starts.", run);
+            if (coding && !text.StartsWith('/'))
+                return RecordDirection(command.Id, run, "planner", text);
 
             string kind;
             string detail;
@@ -63,6 +78,58 @@ public sealed class FixtureJournal
         }
     }
 
+    private Reply RecordDirection(Guid id, FixtureRun? run, string target, string text)
+    {
+        if (run is null || run.Steps == 20) return new("No active run.", run);
+        run = Append(run, "Direction recorded", text, target, id);
+        var reply = new Reply($"Direction recorded for {target}.", run);
+        Save(new(run, new(state.Receipts) { [id] = reply }));
+        return reply;
+    }
+
+    public void StartCoding()
+    {
+        lock (gate)
+        {
+            if (state.Run != null) throw new InvalidOperationException("CSV fixture requires a new journal.");
+            var run = new FixtureRun(Guid.NewGuid(), "Verify a CSV round trip", 0, []);
+            Save(state with { Run = Append(run, "Goal", run.Goal) });
+        }
+    }
+
+    public void RecordCodingEvent(string text, bool terminal = false)
+    {
+        lock (gate)
+        {
+            var run = state.Run ?? throw new InvalidOperationException("No coding run.");
+            if (terminal) run = run with { Steps = 20 };
+            Save(state with { Run = Append(run, "Coding", text) });
+        }
+    }
+
+    public RunEvent[] Pending(string target)
+    {
+        lock (gate)
+        {
+            var events = state.Run?.Events ?? [];
+            var delivered = events.Where(e => e.Kind == "Direction delivered").Select(e => e.MessageId).ToHashSet();
+            return events.Where(e => e.Kind == "Direction recorded" && e.Target == target &&
+                !delivered.Contains(e.MessageId)).ToArray();
+        }
+    }
+
+    public void MarkDelivered(RunEvent[] messages, string requestId)
+    {
+        if (messages.Length == 0) return;
+        lock (gate)
+        {
+            var run = state.Run ?? throw new InvalidOperationException("No coding run.");
+            foreach (var message in messages)
+                run = Append(run, "Direction delivered", message.Text, message.Target, message.MessageId, requestId);
+            Save(state with { Run = run });
+        }
+    }
+
     public void Advance()
     {
         lock (gate)
@@ -73,8 +140,9 @@ public sealed class FixtureJournal
         }
     }
 
-    private static FixtureRun Append(FixtureRun run, string kind, string text) =>
-        run with { Events = [.. run.Events, new(run.Events.Length + 1, kind, text)] };
+    private static FixtureRun Append(FixtureRun run, string kind, string text,
+        string? target = null, Guid? messageId = null, string? requestId = null) =>
+        run with { Events = [.. run.Events, new(run.Events.Length + 1, kind, text, target, messageId, requestId)] };
 
     private void Save(State next)
     {

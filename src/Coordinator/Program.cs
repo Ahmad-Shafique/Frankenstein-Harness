@@ -6,6 +6,9 @@ using Harness.Providers;
 if (args is ["serve", var directory, var serverPipe])
     return await FixtureServer.RunAsync(directory, serverPipe);
 
+if (args is ["serve-csv", var csvState, var csvPipe, var repo, var csvScratch])
+    return await FixtureServer.RunAsync(csvState, csvPipe, Path.GetFullPath(repo), Path.GetFullPath(csvScratch));
+
 if (args is ["send", var clientPipe, var id, var command])
 {
     var reply = await FixtureClient.SendAsync(clientPipe, new Command(Guid.Parse(id), command), default);
@@ -18,7 +21,7 @@ if (args is ["csv-fixture", _, _] or ["csv-fixture", _, _, "--regression"])
 
 if (args is not ["fixture"])
 {
-    Console.Error.WriteLine("Usage: Coordinator fixture | csv-fixture <repository> <scratch> [--regression] | serve <directory> <pipe> | send <pipe> <id> <command>");
+    Console.Error.WriteLine("Usage: Coordinator fixture | csv-fixture <repository> <scratch> [--regression] | serve <directory> <pipe> | serve-csv <state> <pipe> <repository> <scratch> | send <pipe> <id> <command>");
     return 2;
 }
 

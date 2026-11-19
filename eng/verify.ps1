@@ -44,6 +44,7 @@ try {
         Invoke-EvidenceCommand 'fixture' 'dotnet' @('run','--project','src/Coordinator','--no-build','--','fixture')
         Invoke-EvidenceCommand 'csv-dispatch' './eng/test-csv-dispatch.ps1' @($evidence)
         Invoke-EvidenceCommand 'pipe' './eng/test-pipe.ps1' @((Join-Path $evidence 'pipe-data'))
+        Invoke-EvidenceCommand 'steering' './eng/test-steering.ps1' @($evidence)
         $manifest.status = 'passed'
     } catch {
         $manifest.status = 'failed'
