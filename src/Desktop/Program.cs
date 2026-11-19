@@ -15,6 +15,21 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args is ["--smoke", var testPipe, var runId])
+        {
+            try
+            {
+                var reply = FixtureClient.SendAsync(testPipe, new Command(Guid.NewGuid(), "/status"),
+                    CancellationToken.None).GetAwaiter().GetResult();
+                Environment.ExitCode = reply.Run?.Id == Guid.Parse(runId) ? 0 : 3;
+            }
+            catch (Exception error) when (error is IOException or OperationCanceledException or UnauthorizedAccessException)
+            {
+                Environment.ExitCode = 3;
+            }
+            return;
+        }
+
         var pipe = args.Length == 1 ? args[0] : FixtureProtocol.PipeName;
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         var window = new Window { Title = "Harness", Width = 760, Height = 530, MinWidth = 420, MinHeight = 320 };

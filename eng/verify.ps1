@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('Quick','Milestone','Release')][string] $Scope = 'Quick',
+    [ValidateSet('Quick','Milestone','Release','Package')][string] $Scope = 'Quick',
     [ValidateSet('M0','M1','M2','M3','M4','M5')][string] $Milestone = 'M0'
 )
 $ErrorActionPreference = 'Stop'
@@ -33,29 +33,33 @@ try {
         if ($code -ne 0) { throw "$Name exited with code $code." }
     }
     try {
-        if ($Scope -ne 'Quick') { throw 'Milestone and release verification are pending.' }
+        if ($Scope -in 'Milestone','Release') { throw 'Milestone and release verification are pending.' }
         Invoke-EvidenceCommand 'tree' './eng/verify-tree.ps1' @()
         Invoke-EvidenceCommand 'negative-tree' './eng/test-tree.ps1' @()
         Invoke-EvidenceCommand 'csv-fixture' './eng/new-csv-fixture.ps1' @((Join-Path $evidence 'csv-project'))
         Invoke-EvidenceCommand 'sdk' 'dotnet' @('--version')
         Invoke-EvidenceCommand 'restore' 'dotnet' @('restore','Harness.sln','--locked-mode','-m:1')
-        Invoke-EvidenceCommand 'build' 'dotnet' @('build','Harness.sln','--no-restore','-m:1','-p:UseSharedCompilation=false')
-        Invoke-EvidenceCommand 'contracts' 'dotnet' @('run','--project','tests/ContractTests','--no-build','--',(Join-Path $evidence 'csv-project'))
-        Invoke-EvidenceCommand 'fixture' 'dotnet' @('run','--project','src/Coordinator','--no-build','--','fixture')
-        Invoke-EvidenceCommand 'csv-dispatch' './eng/test-csv-dispatch.ps1' @($evidence)
-        Invoke-EvidenceCommand 'pipe' './eng/test-pipe.ps1' @((Join-Path $evidence 'pipe-data'))
-        Invoke-EvidenceCommand 'steering' './eng/test-steering.ps1' @($evidence)
-        Invoke-EvidenceCommand 'recovery-before' './eng/test-steering.ps1' @($evidence,'before')
-        Invoke-EvidenceCommand 'recovery-after' './eng/test-steering.ps1' @($evidence,'after')
-        Invoke-EvidenceCommand 'ref-before' './eng/test-steering.ps1' @($evidence,'ref-before')
-        Invoke-EvidenceCommand 'ref-after' './eng/test-steering.ps1' @($evidence,'ref-after')
-        Invoke-EvidenceCommand 'ref-diverged' './eng/test-steering.ps1' @($evidence,'ref-diverged')
-        Invoke-EvidenceCommand 'pause-resume' './eng/test-steering.ps1' @($evidence,'pause')
-        Invoke-EvidenceCommand 'cancellation' './eng/test-steering.ps1' @($evidence,'cancel')
-        Invoke-EvidenceCommand 'approval-restart' './eng/test-steering.ps1' @($evidence,'approve')
-        Invoke-EvidenceCommand 'approval-denial' './eng/test-steering.ps1' @($evidence,'deny')
-        Invoke-EvidenceCommand 'process-cancellation' './eng/test-steering.ps1' @($evidence,'cancel-child')
-        Invoke-EvidenceCommand 'budget' './eng/test-steering.ps1' @($evidence,'budget')
+        if ($Scope -eq 'Package') {
+            Invoke-EvidenceCommand 'package' './eng/package.ps1' @($evidence)
+        } else {
+            Invoke-EvidenceCommand 'build' 'dotnet' @('build','Harness.sln','--no-restore','-m:1','-p:UseSharedCompilation=false')
+            Invoke-EvidenceCommand 'contracts' 'dotnet' @('run','--project','tests/ContractTests','--no-build','--',(Join-Path $evidence 'csv-project'))
+            Invoke-EvidenceCommand 'fixture' 'dotnet' @('run','--project','src/Coordinator','--no-build','--','fixture')
+            Invoke-EvidenceCommand 'csv-dispatch' './eng/test-csv-dispatch.ps1' @($evidence)
+            Invoke-EvidenceCommand 'pipe' './eng/test-pipe.ps1' @((Join-Path $evidence 'pipe-data'))
+            Invoke-EvidenceCommand 'steering' './eng/test-steering.ps1' @($evidence)
+            Invoke-EvidenceCommand 'recovery-before' './eng/test-steering.ps1' @($evidence,'before')
+            Invoke-EvidenceCommand 'recovery-after' './eng/test-steering.ps1' @($evidence,'after')
+            Invoke-EvidenceCommand 'ref-before' './eng/test-steering.ps1' @($evidence,'ref-before')
+            Invoke-EvidenceCommand 'ref-after' './eng/test-steering.ps1' @($evidence,'ref-after')
+            Invoke-EvidenceCommand 'ref-diverged' './eng/test-steering.ps1' @($evidence,'ref-diverged')
+            Invoke-EvidenceCommand 'pause-resume' './eng/test-steering.ps1' @($evidence,'pause')
+            Invoke-EvidenceCommand 'cancellation' './eng/test-steering.ps1' @($evidence,'cancel')
+            Invoke-EvidenceCommand 'approval-restart' './eng/test-steering.ps1' @($evidence,'approve')
+            Invoke-EvidenceCommand 'approval-denial' './eng/test-steering.ps1' @($evidence,'deny')
+            Invoke-EvidenceCommand 'process-cancellation' './eng/test-steering.ps1' @($evidence,'cancel-child')
+            Invoke-EvidenceCommand 'budget' './eng/test-steering.ps1' @($evidence,'budget')
+        }
         $manifest.status = 'passed'
     } catch {
         $manifest.status = 'failed'
