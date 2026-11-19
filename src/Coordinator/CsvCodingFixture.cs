@@ -33,6 +33,25 @@ internal static class CsvCodingFixture
                 throw new InvalidDataException("Planner did not receive the validation feedback.");
             return JsonSerializer.Serialize(expected);
         });
+        var repairPlanner = new ScriptedConnection("fixture-repair", "shared", input =>
+        {
+            using var json = JsonDocument.Parse(input);
+            var context = json.RootElement;
+            if (context.GetProperty("goal").GetString() != "Verify a CSV round trip" ||
+                context.GetProperty("validationError").GetString()?.Contains("Unknown prerequisite missing",
+                    StringComparison.Ordinal) != true ||
+                !context.GetProperty("direction").EnumerateArray().Any(message =>
+                    message.GetProperty("Text").GetString() == "Preserve quoted fields."))
+                throw new InvalidDataException("Replacement planner did not receive the goal, feedback, and direction.");
+            return JsonSerializer.Serialize(expected);
+        });
+        var formatWorker = new ScriptedConnection("fixture-format", "shared", input =>
+        {
+            using var json = JsonDocument.Parse(input);
+            if (json.RootElement.GetProperty("task").GetProperty("Id").GetString() != "format")
+                throw new InvalidDataException("Queued worker assignment lost the format task.");
+            return header;
+        }, new(5, 2, "synthetic fixture"));
         var exportWorker = new ScriptedConnection("fixture-export", "shared", _ => header, new(5, 2, "synthetic fixture"));
         var importWorker = new ScriptedConnection("fixture-import", "shared", input =>
         {
@@ -52,7 +71,7 @@ internal static class CsvCodingFixture
                 throw new InvalidDataException("Successor did not receive the draft and pending direction.");
             return header;
         });
-        IModelConnection[] connections = [planner, exportWorker, importWorker, successor];
+        IModelConnection[] connections = [planner, repairPlanner, formatWorker, exportWorker, importWorker, successor];
         var catalog = new ModelCatalog();
         var snapshots = await Task.WhenAll(connections.Select(connection => catalog.RefreshAsync(connection)));
         journal?.SetCatalog(snapshots.SelectMany(snapshot => snapshot.Models).Select(model => model.Route));
@@ -64,7 +83,13 @@ internal static class CsvCodingFixture
                     !proposed.Any(task => task.Id == required.Id &&
                         task.Prerequisites.ToHashSet(StringComparer.Ordinal).SetEquals(required.Prerequisites))))
                     throw new ArgumentException("The CSV plan must preserve the format and round-trip dependencies.");
-            }, Report, () => journal?.Pending("planner") ?? [], (messages, request) => journal?.MarkDelivered(messages, request));
+            }, Report, () => journal?.Pending("planner") ?? [],
+            (messages, request) => journal?.MarkDelivered(messages, request),
+            journal == null ? null : async () =>
+            {
+                while (journal.Pending("planner").Length == 0)
+                    await Task.Delay(100, cancellationToken);
+            }, cancellationToken);
 
         // The command owns this fixture branch and requires a new one on every invocation.
         var head = await CodingRun.Git(repository, "rev-parse", "HEAD");

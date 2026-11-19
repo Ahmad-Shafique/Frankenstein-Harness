@@ -46,7 +46,8 @@ public sealed class FixtureJournal
                     $"Sources: {(usage.Sources.Length == 0 ? "unavailable" : string.Join(", ", usage.Sources))}.",
                     run, usage);
             }
-            if (text == "/models")
+            if (text == "/models" || (text.StartsWith("/models ", StringComparison.Ordinal) &&
+                IsBindingTarget(text[8..])))
                 return new(string.Join("\n", routes.Select(route => $"{route.ConnectionId}/{route.ModelId}")), run);
             if (text.StartsWith("/model ", StringComparison.Ordinal))
                 return SwitchModel(command.Id, text, run);
@@ -152,11 +153,14 @@ public sealed class FixtureJournal
         lock (gate) routes = entries.Distinct().ToArray();
     }
 
+    private static bool IsBindingTarget(string target) =>
+        target is "planner" or "task:format" or "task:export" or "task:import";
+
     private Reply SwitchModel(Guid id, string text, FixtureRun? run)
     {
         if (!coding || run is null || run.Steps == 20) return new("No active coding run.", run);
         var parts = text.Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length != 3 || parts[1] is not ("planner" or "task:format" or "task:export" or "task:import"))
+        if (parts.Length != 3 || !IsBindingTarget(parts[1]))
             return new("Use /model planner|task:<id> <connection>/<model>.", run);
         var route = routes.FirstOrDefault(route => $"{route.ConnectionId}/{route.ModelId}" == parts[2]);
         if (route == null) return new("Model route is unavailable. Use /models.", run);

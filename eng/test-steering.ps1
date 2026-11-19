@@ -26,6 +26,20 @@ function Wait-Snapshot([scriptblock] $Predicate) {
     throw 'Timed out waiting for the steering checkpoint.'
 }
 try {
+    $planning = Wait-Snapshot { param($events) $events.Text -contains 'plan-invalid 1' }
+    $catalog = (Send '/models').Message
+    if (($catalog -split '\r?\n').Count -ne 6) { throw 'Incomplete shared catalog.' }
+    foreach ($target in 'planner','task:format','task:export','task:import') {
+        if ((Send "/models $target").Message -ne $catalog) { throw "Catalog differs for $target." }
+    }
+    $plannerSwitch = Send '/model planner fixture-repair/shared'
+    $formatSwitch = Send '/model task:format fixture-format/shared'
+    if ($plannerSwitch.Run.Events[-1].Kind -ne 'Model switch queued' -or
+        $formatSwitch.Run.Events[-1].Kind -ne 'Model switch queued' -or
+        @($formatSwitch.Run.Events.Text -match '^started ').Count -ne 0) {
+        throw 'Planner and worker changes were not queued before repair and dispatch.'
+    }
+    $plannerDirection = Send 'Preserve quoted fields.'
     $parallel = Wait-Snapshot { param($events) @($events.Text -match '^integrated export ').Count -eq 1 -and @($events.Text -match '^draft import ').Count -eq 1 }
     if (@($parallel.Run.Events.Text -match '^started import ').Count -ne 1 -or
         @($parallel.Run.Events.Text -match '^model import ').Count -ne 0) {
@@ -59,7 +73,19 @@ try {
         $delivered[0].Number -le $recorded[0].Number -or $done.Run.Id -ne $parallel.Run.Id) {
         throw 'Direction was not delivered to the selected model turn exactly once.'
     }
-    $applied = @($done.Run.Events | Where-Object Kind -eq 'Model switch applied')
+    $repair = @($done.Run.Events | Where-Object { $_.Text -match '^model planner fixture-repair shared ' })
+    $plannerDelivery = @($done.Run.Events | Where-Object {
+        $_.Kind -eq 'Direction delivered' -and $_.MessageId -eq $plannerDirection.Run.Events[-1].MessageId
+    })
+    $format = @($done.Run.Events | Where-Object { $_.Text -match '^model format fixture-format shared ' })
+    if ($repair.Count -ne 1 -or $format.Count -ne 1 -or $plannerDelivery.Count -ne 1 -or
+        $plannerDelivery[0].RequestId -ne ($repair[0].Text -split ' ')[-1] -or
+        $repair[0].Number -le $plannerSwitch.Run.Events[-1].Number -or
+        $format[0].Number -le $formatSwitch.Run.Events[-1].Number -or $planning.Run.Id -ne $done.Run.Id) {
+        throw 'Planner or queued format binding did not reach its intended turn.'
+    }
+    Write-Output 'PASS planner repair and queued worker used the selected routes and shared catalog'
+    $applied = @($done.Run.Events | Where-Object { $_.Kind -eq 'Model switch applied' -and $_.Target -eq 'task:import' })
     if ($applied.Count -ne 1 -or $applied[0].Target -ne 'task:import' -or
         $applied[0].Number -le $switch.Run.Events[-1].Number -or
         $applied[0].Number -ge $delivered[0].Number) {

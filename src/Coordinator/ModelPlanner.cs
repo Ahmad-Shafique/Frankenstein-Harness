@@ -5,14 +5,16 @@ internal static class ModelPlanner
 {
     public static async Task<PlannedTask[]> PlanAsync(TrackedModelTurns turns, ModelRoute route, string goal,
         Action<PlannedTask[]> validate, Action<string> report, Func<RunEvent[]>? pending = null,
-        Action<RunEvent[], string>? delivered = null)
+        Action<RunEvent[], string>? delivered = null, Func<Task>? beforeRepair = null,
+        CancellationToken cancellationToken = default)
     {
         string? error = null;
         for (var attempt = 1; attempt <= 2; attempt++)
         {
+            if (attempt > 1 && beforeRepair != null) await beforeRepair();
             var direction = pending?.Invoke() ?? [];
             var input = JsonSerializer.Serialize(new { goal, validationError = error, direction });
-            var (actual, reply) = await turns.TurnAsync(route, input, "planner");
+            var (actual, reply) = await turns.TurnAsync(route, input, "planner", cancellationToken: cancellationToken);
             delivered?.Invoke(direction, reply.RequestId);
             report($"model planner {actual.ConnectionId} {actual.ModelId} {reply.RequestId}");
             try
