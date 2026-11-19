@@ -167,13 +167,14 @@ public sealed class FixtureJournal
 
         UpdateAttempt(id, attempt =>
         {
-            if (attempt.Outcome == outcome && attempt.RequestId == result?.RequestId && attempt.Tokens == result?.Usage)
+            if (attempt.Outcome == outcome && attempt.RequestId == result?.RequestId && attempt.Tokens == result?.Usage &&
+                attempt.ResolvedModel == result?.ResolvedModel)
                 return attempt;
             if (attempt.Outcome is not (AttemptOutcome.Invoked or AttemptOutcome.Unknown))
                 throw new InvalidOperationException("Cannot replace a finalized or unsent attempt.");
             return attempt with
             {
-                Outcome = outcome, RequestId = result?.RequestId, Tokens = result?.Usage, FinishedAt = DateTimeOffset.UtcNow
+                Outcome = outcome, RequestId = result?.RequestId, Tokens = result?.Usage, ResolvedModel = result?.ResolvedModel, FinishedAt = DateTimeOffset.UtcNow
             };
         });
     }

@@ -7,3 +7,5 @@ The implementation repository is C:/Users/User/Desktop/Harnesses/custom-harness.
 Add and contract-test a credentialed provider adapter boundary with local HTTP fixtures for discovery, request attribution and usage. Keep fixture accounting separate from observed provider traffic. The CSV fixture now has a verified local usage command and model-attempt ledger. Continue the model-switch milestone with the same routing and steering boundaries.
 
 No verification process is in flight. Run & ./eng/verify.ps1 -Scope Quick -Milestone M2 from regular same-user Windows PowerShell to exercise the current-user pipe.
+
+Active branch build/deepseek-provider. Verify documented DeepSeek discovery and chat response contracts with a fake HTTP transport.

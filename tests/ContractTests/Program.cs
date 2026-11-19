@@ -23,6 +23,7 @@ catch (IOException)
     Check(ReferenceEquals(snapshots[1], catalog.Get(right.Id)), "failed refresh preserves snapshot");
 }
 
+await DeepSeekContracts.RunAsync(Check);
 QueueContracts.Run(Check);
 if (args is [var fixture])
 {

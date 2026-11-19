@@ -12,3 +12,17 @@ From the repository root in PowerShell, run:
 The Windows named pipe requires a regular process running as the same user. The fixture state lives under artifacts/fixture-state by default. The tray's Exit dashboard action exits the client. The separately started coordinator continues fixture work. Use Task Manager to stop Coordinator when finished.
 
 The prototype stores its active run and mutation receipts in an atomic JSON snapshot. See docs/BUILD-STATE.md and docs/checkpoints for acceptance status.
+
+## DeepSeek connection probe
+
+Use Windows Credential Manager to create a Generic Credential with a target name of your choice and the DeepSeek API key as its password. The coordinator reads the password by that target name and keeps it out of configuration and probe output.
+
+After building, list available model IDs from PowerShell:
+
+    dotnet run --project src/Coordinator --no-build -- probe-deepseek <credential-target>
+
+Append an exact model ID from that list to send one live text completion. The completion uses the provider account and can incur token charges. It reports the requested and resolved model, completion ID, finish reason, and provider-reported usage.
+
+The adapter uses DeepSeek's single-page model listing and non-streaming Chat Completions endpoints. Offline verification uses an in-process HTTP fixture. A live credentialed probe is pending.
+
+[DeepSeek model listing](https://api-docs.deepseek.com/api/list-models/) · [DeepSeek Chat Completions](https://api-docs.deepseek.com/api/create-chat-completion/)

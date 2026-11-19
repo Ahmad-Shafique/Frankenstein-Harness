@@ -1,10 +1,11 @@
 namespace Harness.Core;
 
 public sealed record ModelRoute(string ConnectionId, string ModelId);
-public sealed record ModelEntry(ModelRoute Route, string DisplayName);
+public sealed record ModelEntry(ModelRoute Route, string DisplayName, long? ContextWindow = null, long? MaxOutputTokens = null);
 public sealed record ModelPage(IReadOnlyList<ModelEntry> Models, string? NextCursor);
 public sealed record CatalogSnapshot(DateTimeOffset RefreshedAt, IReadOnlyList<ModelEntry> Models);
-public sealed record ModelTurn(string Text, string RequestId, TokenUsage? Usage = null);
+public sealed record ModelTurn(string Text, string RequestId, TokenUsage? Usage = null,
+    string? ResolvedModel = null, string? FinishReason = null);
 
 public interface IModelConnection
 {

@@ -1,11 +1,14 @@
 namespace Harness.Core;
 
-public sealed record TokenUsage(long? Input, long? Output, string Source);
+public sealed record TokenUsage(long? Input, long? Output, string Source, long? ProviderTotal = null,
+    long? CacheHitsIncludedInInput = null, long? CacheMissesIncludedInInput = null,
+    long? ReasoningIncludedInOutput = null);
 public enum AttemptOutcome { Pending, Invoked, Succeeded, Cancelled, RateLimited, Unknown }
 
 public sealed record ModelAttempt(Guid Id, Guid OperationId, Guid RunId, string Role, string? TaskId,
     ModelRoute Route, DateTimeOffset CreatedAt, AttemptOutcome Outcome = AttemptOutcome.Pending,
-    string? RequestId = null, TokenUsage? Tokens = null, DateTimeOffset? FinishedAt = null);
+    string? RequestId = null, TokenUsage? Tokens = null, DateTimeOffset? FinishedAt = null,
+    string? ResolvedModel = null);
 
 public sealed record UsageSummary(int Operations, int Attempts, int Retries, int UnknownUsage,
     int Unresolved, int RateLimited, long? Input, long? Output, string[] Sources)

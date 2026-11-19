@@ -21,6 +21,11 @@ internal sealed class TrackedModelTurns(ModelRouter router, FixtureJournal? jour
             journal.FinishAttempt(id, AttemptOutcome.Cancelled);
             throw;
         }
+        catch (ProviderFailure failure) when (failure.Kind == ProviderFailureKind.RateLimited)
+        {
+            journal.FinishAttempt(id, AttemptOutcome.RateLimited);
+            throw;
+        }
         catch
         {
             journal.FinishAttempt(id, AttemptOutcome.Unknown);
