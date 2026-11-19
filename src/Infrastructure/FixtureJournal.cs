@@ -34,7 +34,7 @@ public sealed class FixtureJournal
             if (state.Receipts.TryGetValue(command.Id, out var saved))
                 return saved;
             if (text == "/help")
-                return new("/goal <text>, /status, /usage, /models, /model, /pause, /resume, /cancel, /help, /steer planner|task:<id> <message>. Plain text adds direction.", run);
+                return new("/goal <text>, /status, /usage, /models, /model, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /help, /steer planner|task:<id> <message>. Plain text adds direction.", run);
             if (text == "/usage")
             {
                 var usage = UsageSummary.From((state.Attempts ?? []).Where(attempt => attempt.RunId == run?.Id));
@@ -46,6 +46,16 @@ public sealed class FixtureJournal
                     $"Sources: {(usage.Sources.Length == 0 ? "unavailable" : string.Join(", ", usage.Sources))}.",
                     run, usage);
             }
+            if (text == "/approvals")
+            {
+                var pending = (state.Actions ?? []).Where(action => action.RunId == run?.Id &&
+                    action.Approval == ApprovalDecision.Pending && run.Steps < 20).ToArray();
+                return new(pending.Length == 0 ? "No pending approvals." : string.Join(Environment.NewLine,
+                    pending.Select(action => $"{action.Id:D} {action.Target} {action.Operation} {action.WorkspacePath} SHA-256 {action.ExpectedSha256}")),
+                    run, Approvals: pending);
+            }
+            if (text.StartsWith("/approve ", StringComparison.Ordinal) || text.StartsWith("/deny ", StringComparison.Ordinal))
+                return DecideApproval(command.Id, text, run);
             if (text is "/pause" or "/resume" or "/cancel" || text.StartsWith("/cancel ", StringComparison.Ordinal))
                 return ChangeLifecycle(command.Id, text, run);
             if (text == "/models" || (text.StartsWith("/models ", StringComparison.Ordinal) &&
@@ -96,6 +106,41 @@ public sealed class FixtureJournal
             var receipts = new Dictionary<Guid, Reply>(state.Receipts) { [command.Id] = reply };
             Save(state with { Run = run, Receipts = receipts });
             return reply;
+        }
+    }
+
+    private Reply DecideApproval(Guid commandId, string text, FixtureRun? run)
+    {
+        if (run == null || run.Steps == 20) return new("No active run.", run);
+        var parts = text.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+        if (!Guid.TryParse(parts[1], out var id)) return new("Use /approve <action-id> or /deny <action-id>.", run);
+
+        var actions = (state.Actions ?? []).ToArray();
+        var index = Array.FindIndex(actions, action => action.Id == id && action.RunId == run.Id);
+        if (index < 0) return new("No matching approval.", run);
+        var action = actions[index];
+        if (action.Approval != ApprovalDecision.Pending ||
+            action.Generation != state.Bindings?.GetValueOrDefault(action.Target)?.Generation)
+            return new("Approval is no longer pending for that generation.", run);
+
+        var decision = parts[0] == "/approve" ? ApprovalDecision.Allowed : ApprovalDecision.Denied;
+        actions[index] = action with { Approval = decision };
+        run = Append(run, "Approval " + decision, action.Operation, action.Target, actionId: id);
+        var reply = new Reply($"Approval {decision.ToString().ToLowerInvariant()} for {id:D}.", run);
+        Save(state with { Run = run, Actions = actions, Receipts = new(state.Receipts) { [commandId] = reply } });
+        return reply;
+    }
+
+    public async Task WaitForApprovalAsync(Guid id, CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            await WaitUntilRunningAsync(cancellationToken);
+            ApprovalDecision decision;
+            lock (gate) decision = (state.Actions ?? []).Single(action => action.Id == id).Approval;
+            if (decision == ApprovalDecision.Denied) throw new ToolApprovalDeniedException();
+            if (decision != ApprovalDecision.Pending) return;
+            await Task.Delay(50, cancellationToken);
         }
     }
 
@@ -291,7 +336,8 @@ public sealed class FixtureJournal
         }
     }
 
-    public ToolAction BeginAction(string target, string requestId, string operation, string expectedSha256)
+    public ToolAction BeginAction(string target, string requestId, string operation, string expectedSha256,
+        string? workspacePath = null, bool requireApproval = false)
     {
         lock (gate)
         {
@@ -305,7 +351,8 @@ public sealed class FixtureJournal
             if (actions.Any(action => action.AttemptId == attempt.Id && action.Operation == operation))
                 throw new InvalidOperationException("Tool action was already recorded.");
             var entry = new ToolAction(Guid.NewGuid(), run.Id, target, attempt.BindingGeneration,
-                attempt.Id, operation, expectedSha256);
+                attempt.Id, operation, expectedSha256, Approval: requireApproval ? ApprovalDecision.Pending : ApprovalDecision.NotRequired,
+                WorkspacePath: workspacePath);
             Save(state with
             {
                 Run = Append(run, "Tool intent", operation, target, requestId: requestId, actionId: entry.Id),
@@ -326,6 +373,8 @@ public sealed class FixtureJournal
             var action = actions[index];
             if (action.Generation != state.Bindings?.GetValueOrDefault(action.Target)?.Generation)
                 throw new InvalidOperationException("Stale tool action.");
+            if (action.Approval is ApprovalDecision.Pending or ApprovalDecision.Denied)
+                throw new InvalidOperationException("Tool action was not approved.");
             if (verifiedSha256 != action.ExpectedSha256)
                 throw new InvalidDataException("Tool effect does not match its recorded intent.");
             if (action.VerifiedSha256 == verifiedSha256) return;
@@ -429,3 +478,4 @@ public sealed class FixtureJournal
 }
 
 public sealed class RunCancelledException : OperationCanceledException { }
+public sealed class ToolApprovalDeniedException : InvalidOperationException { }

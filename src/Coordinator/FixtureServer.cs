@@ -65,6 +65,10 @@ internal static class FixtureServer
                     resume: existing != null, hold: hold);
                 if (result != 4) journal.RecordCodingEvent(result == 0 ? "completed" : "rejected", terminal: true);
             }
+            catch (ToolApprovalDeniedException)
+            {
+                journal.RecordCodingEvent("approval denied", terminal: true);
+            }
             catch (RunCancelledException)
             {
                 journal.RecordCodingEvent("cancel settled");

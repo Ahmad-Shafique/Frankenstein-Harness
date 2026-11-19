@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string] $Evidence, [ValidateSet("none","before","after","ref-before","ref-after","ref-diverged","pause","cancel")][string] $Recovery = "none")
+param([Parameter(Mandatory)][string] $Evidence, [ValidateSet("none","before","after","ref-before","ref-after","ref-diverged","pause","cancel","approve","deny")][string] $Recovery = "none")
 $ErrorActionPreference = 'Stop'
 $coordinator = (Resolve-Path "$PSScriptRoot/../src/Coordinator/bin/Debug/net9.0/Coordinator.dll").ProviderPath
 $dotnet = (Get-Command dotnet).Source
@@ -17,6 +17,8 @@ function Start-Coordinator([string] $Hold) {
 }
 $hold = switch ($Recovery) {
     'after' { '--hold-after-draft' }
+    'approve' { '--approve-draft' }
+    'deny' { '--approve-draft' }
     'ref-before' { '--hold-before-ref' }
     'ref-after' { '--hold-after-ref' }
     'ref-diverged' { '--hold-before-ref' }
@@ -95,6 +97,50 @@ try {
     if ($ack.Run.Events[-1].MessageId -ne $id -or $ack.Run.Events[-1].Target -ne 'task:import' -or
         $replay.Run.Events[-1].Number -ne $ack.Run.Events[-1].Number) {
         throw 'Missing durable acknowledgement or idempotent receipt.'
+    }
+    if ($Recovery -in 'approve','deny') {
+        $pending = (Send '/approvals').Approvals
+        if ($pending.Count -ne 1 -or $pending[0].Id -ne $intent[0].ActionId -or
+            $pending[0].Target -ne 'task:import' -or $pending[0].Generation -ne 1 -or
+            $pending[0].ExpectedSha256 -notmatch '^[A-F0-9]{64}$' -or
+            (Split-Path -Leaf $pending[0].WorkspacePath) -ne 'import.schema' -or
+            (Test-Path -LiteralPath $pending[0].WorkspacePath)) {
+            throw 'Approval did not identify the exact pending write or the write escaped its approval.'
+        }
+        $idForDecision = $pending[0].Id
+        $wrong = Send "/approve $([guid]::NewGuid())"
+        if ($wrong.Message -ne 'No matching approval.') { throw 'Wrong action ID was accepted.' }
+        if ($Recovery -eq 'approve') {
+            Stop-Process -Id $server.Id
+            $server.WaitForExit()
+            $server = Start-Coordinator
+            $reopened = Send '/approvals'
+            if ($reopened.Run.Id -ne $parallel.Run.Id -or $reopened.Approvals[0].Id -ne $idForDecision) {
+                throw 'Pending approval did not survive restart.'
+            }
+        }
+        $decision = if ($Recovery -eq 'approve') { 'Allowed' } else { 'Denied' }
+        $decisionCommand = "/$Recovery $idForDecision"
+        $decisionId = [guid]::NewGuid()
+        $receipt = Send $decisionCommand $decisionId
+        $repeat = Send $decisionCommand $decisionId
+        if ($receipt.Run.Events[-1].Kind -ne "Approval $decision" -or
+            $receipt.Run.Events[-1].Number -ne $repeat.Run.Events[-1].Number) {
+            throw 'Approval decision was not durable or idempotent.'
+        }
+        if ($Recovery -eq 'deny') {
+            $prior = @($parallel.Run.Events.Text -match '^integrated export ')[0] -replace '^integrated export ', ''
+            $denied = Wait-Snapshot { param($events) $events.Text -contains 'approval denied' }
+            if ((git -C $repository rev-parse refs/heads/harness/csv-fixture) -ne $prior -or
+                @($denied.Run.Events | Where-Object { $_.Kind -eq 'Tool settled' -and $_.ActionId -eq $idForDecision }).Count -ne 0 -or
+                (Test-Path -LiteralPath $pending[0].WorkspacePath) -or
+                @($denied.Run.Events.Text -match '^model import ').Count -ne 0) {
+                throw 'Denied action applied a write, started a successor, or changed the accepted ref.'
+            }
+            Write-Output "PASS denied exact action $idForDecision without applying its effect"
+            return
+        }
+        Write-Output "PASS pending approval for $idForDecision survived restart and replay"
     }
     if ($Recovery -in 'pause','cancel') {
         Start-Sleep -Milliseconds 400
@@ -210,8 +256,8 @@ try {
         $applied[0].Number -ge $delivered[0].Number) {
         throw 'Switch did not apply at the successor turn boundary.'
     }
-    if ($Recovery -in 'before','after') {
-        $mode = if ($Recovery -eq 'before') { 'written' } else { 'observed' }
+    if ($Recovery -in 'before','after','approve') {
+        $mode = if ($Recovery -in 'before','approve') { 'written' } else { 'observed' }
         if (@($done.Run.Events.Text -eq "recovered draft $($intent[0].ActionId) $mode").Count -ne 1 -or
             @($done.Run.Events.Text -match '^started import ').Count -ne 1) {
             throw 'Recovery did not preserve the original worktree and action.'
@@ -219,6 +265,9 @@ try {
         Write-Output "PASS crash $Recovery effect recovered original action $($intent[0].ActionId) as $mode"
     }
     $settled = @($done.Run.Events | Where-Object { $_.Kind -eq 'Tool settled' -and $_.ActionId -eq $intent[0].ActionId })
+    if ($Recovery -eq 'approve' -and ($settled.Count -ne 1 -or $settled[0].Number -le $receipt.Run.Events[-1].Number)) {
+        throw 'The write settled before its explicit approval.'
+    }
     $draftIntents = @($done.Run.Events | Where-Object { $_.Kind -eq 'Tool intent' -and $_.Text -eq 'write draft schema' })
     if ($draftIntents.Count -ne 1 -or $settled.Count -ne 1 -or
         $settled[0].Number -le $switch.Run.Events[-1].Number -or $settled[0].Number -ge $applied[0].Number) {

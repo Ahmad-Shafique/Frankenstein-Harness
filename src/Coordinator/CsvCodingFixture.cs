@@ -192,7 +192,9 @@ internal static class CsvCodingFixture
                 async Task WriteActionAsync(ModelTurn turn, string operation, bool holdDraft = false)
                 {
                     var expectedHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(turn.Text)));
-                    var action = journal?.BeginAction(target, turn.RequestId, operation, expectedHash);
+                    var action = journal?.BeginAction(target, turn.RequestId, operation, expectedHash,
+                        outputPath, requireApproval: holdDraft && hold == "--approve-draft");
+                    if (action != null) await journal!.WaitForApprovalAsync(action.Id, cancellationToken);
                     if (journal != null && holdDraft)
                     {
                         await WaitForDirectionAsync(target);
@@ -215,6 +217,10 @@ internal static class CsvCodingFixture
                     var expected = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(header)));
                     if (expected != interrupted.ExpectedSha256)
                         throw new InvalidOperationException("Recorded draft does not match the fixture schema.");
+                    if (interrupted.WorkspacePath != null &&
+                        !string.Equals(interrupted.WorkspacePath, outputPath, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException("Recovered action scope changed.");
+                    await journal!.WaitForApprovalAsync(interrupted.Id, cancellationToken);
                     var exists = File.Exists(outputPath);
                     if (!exists)
                     {
