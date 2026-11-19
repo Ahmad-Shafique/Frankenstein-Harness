@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Harness.Core;
 using Harness.Providers;
 using Harness.Infrastructure;
@@ -67,7 +69,9 @@ internal static class CsvCodingFixture
             using var json = JsonDocument.Parse(input);
             var context = json.RootElement;
             if (context.GetProperty("draft").GetString() != header ||
-                context.GetProperty("direction").GetString() != "Keep the column order.")
+                context.GetProperty("direction").GetString() != "Keep the column order." ||
+                context.GetProperty("completedActionIds").GetArrayLength() != 1 ||
+                context.GetProperty("pendingActionIds").GetArrayLength() != 0)
                 throw new InvalidDataException("Successor did not receive the draft and pending direction.");
             return header;
         });
@@ -119,12 +123,28 @@ internal static class CsvCodingFixture
                 var target = $"task:{task.Id}";
                 var outputPath = Path.Combine(tree, task.Id + ".schema");
                 string? draft = null;
+                async Task WriteActionAsync(ModelTurn turn, string operation, bool hold = false)
+                {
+                    var expectedHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(turn.Text)));
+                    var action = journal?.BeginAction(target, turn.RequestId, operation, expectedHash);
+                    if (journal != null && hold)
+                    {
+                        while (journal.Pending(target).Length == 0)
+                            await Task.Delay(100, cancellationToken);
+                    }
+                    await File.WriteAllTextAsync(outputPath, turn.Text, cancellationToken);
+                    if (action != null)
+                    {
+                        var bytes = await File.ReadAllBytesAsync(outputPath, cancellationToken);
+                        journal!.SettleAction(action.Id, Convert.ToHexString(SHA256.HashData(bytes)));
+                    }
+                }
                 if (journal != null && task.Id == "import")
                 {
                     var first = JsonSerializer.Serialize(new { task, format, direction });
                     var (initial, initialTurn) = await turns.TurnAsync(new(worker.Id, "shared"), first, "worker",
                         task.Id, cancellationToken);
-                    await File.WriteAllTextAsync(outputPath, initialTurn.Text, cancellationToken);
+                    await WriteActionAsync(initialTurn, "write draft schema", hold: true);
                     Report($"draft {task.Id} {initial.ConnectionId} {initial.ModelId} {initialTurn.RequestId}");
                 }
                 var messages = journal?.Pending(target) ?? [];
@@ -134,14 +154,19 @@ internal static class CsvCodingFixture
                     messages = journal.Pending(target);
                 }
                 if (File.Exists(outputPath)) draft = await File.ReadAllTextAsync(outputPath, cancellationToken);
+                var actions = journal?.ActionsFor(target) ?? [];
+                var baseRevision = await CodingRun.Git(tree, "rev-parse", "HEAD");
                 var input = JsonSerializer.Serialize(new
                 {
-                    task, format, draft, direction = messages.Length == 0 ? direction : string.Join("\n", messages.Select(message => message.Text))
+                    goal = "Verify a CSV round trip", task, baseRevision, format, draft,
+                    completedActionIds = actions.Where(action => action.VerifiedSha256 != null).Select(action => action.Id),
+                    pendingActionIds = actions.Where(action => action.VerifiedSha256 == null).Select(action => action.Id),
+                    direction = messages.Length == 0 ? direction : string.Join("\n", messages.Select(message => message.Text))
                 });
                 var (actual, turn) = await turns.TurnAsync(new(worker.Id, "shared"), input, "worker", task.Id, cancellationToken);
+                await WriteActionAsync(turn, "write final schema");
                 journal?.MarkDelivered(messages, turn.RequestId);
                 Report($"model {task.Id} {actual.ConnectionId} {actual.ModelId} {turn.RequestId}");
-                await File.WriteAllTextAsync(outputPath, turn.Text, cancellationToken);
             }, check);
 
         Task<bool> HasFormat(string tree) =>

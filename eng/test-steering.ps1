@@ -42,11 +42,17 @@ try {
     $reviewSwitch = Send '/model reviewer fixture-review-alt/shared'
     if ($reviewSwitch.Run.Events[-1].Kind -ne 'Model switch queued') { throw 'Reviewer binding was not queued.' }
     $plannerDirection = Send 'Preserve quoted fields.'
-    $parallel = Wait-Snapshot { param($events) @($events.Text -match '^integrated export ').Count -eq 1 -and @($events.Text -match '^draft import ').Count -eq 1 }
+    $parallel = Wait-Snapshot { param($events) @($events.Text -match '^integrated export ').Count -eq 1 -and ($events.Text -contains 'write draft schema') }
     if (@($parallel.Run.Events.Text -match '^started import ').Count -ne 1 -or
         @($parallel.Run.Events.Text -match '^model import ').Count -ne 0) {
         throw 'Exporter did not progress while the importer waited.'
     }
+    $intent = @($parallel.Run.Events | Where-Object {
+        $_.Kind -eq 'Tool intent' -and $_.Target -eq 'task:import' -and $_.Text -eq 'write draft schema'
+    })
+    if ($intent.Count -ne 1 -or @($parallel.Run.Events | Where-Object {
+        $_.Kind -eq 'Tool settled' -and $_.ActionId -eq $intent[0].ActionId
+    }).Count -ne 0) { throw 'Expected an in-flight draft write.' }
     $models = Send '/models'
     if ($models.Message -notmatch 'fixture-successor/shared') { throw 'Successor missing from catalog.' }
     $invalid = Send '/model task:import absent/shared'
@@ -93,7 +99,13 @@ try {
         $applied[0].Number -ge $delivered[0].Number) {
         throw 'Switch did not apply at the successor turn boundary.'
     }
-    Write-Output 'PASS importer switched models and preserved its draft and steering'
+    $settled = @($done.Run.Events | Where-Object { $_.Kind -eq 'Tool settled' -and $_.ActionId -eq $intent[0].ActionId })
+    $draftIntents = @($done.Run.Events | Where-Object { $_.Kind -eq 'Tool intent' -and $_.Text -eq 'write draft schema' })
+    if ($draftIntents.Count -ne 1 -or $settled.Count -ne 1 -or
+        $settled[0].Number -le $switch.Run.Events[-1].Number -or $settled[0].Number -ge $applied[0].Number) {
+        throw 'Switch did not wait for the draft effect or repeated its action.'
+    }
+    Write-Output "PASS switch waited for verified draft action $($intent[0].ActionId) without repeating it"
     $accepted = @($done.Run.Events.Text -match '^accepted ')[0] -replace '^accepted ', ''
     if (@($done.Run.Events.Text -match "^review $accepted approved fixture-review-alt shared ").Count -ne 1) {
         throw 'The chosen reviewer did not approve the exact published revision.'

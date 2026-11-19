@@ -6,7 +6,7 @@ namespace Harness.Infrastructure;
 public sealed class FixtureJournal
 {
     public sealed record State(FixtureRun? Run, Dictionary<Guid, Reply> Receipts, ModelAttempt[]? Attempts = null,
-        Dictionary<string, ModelBinding>? Bindings = null);
+        Dictionary<string, ModelBinding>? Bindings = null, ToolAction[]? Actions = null);
 
     private readonly string path;
     private State state;
@@ -186,6 +186,10 @@ public sealed class FixtureJournal
                 attempt.Outcome is AttemptOutcome.Pending or AttemptOutcome.Invoked or AttemptOutcome.Unknown))
                 throw new InvalidOperationException("The previous model turn is unresolved.");
 
+            if ((state.Actions ?? []).Any(action => action.RunId == run.Id && action.Target == target &&
+                action.VerifiedSha256 == null))
+                throw new InvalidOperationException("The previous tool action is unresolved.");
+
             var selected = binding.Pending ?? binding.Effective ?? defaultRoute;
             if (!routes.Contains(selected)) throw new InvalidOperationException("Selected model route is unavailable.");
             var generation = checked(binding.Generation + 1);
@@ -197,6 +201,59 @@ public sealed class FixtureJournal
             Save(state with { Run = run, Bindings = bindings, Attempts = [.. state.Attempts ?? [], attempt] });
             return attempt;
         }
+    }
+
+    public ToolAction BeginAction(string target, string requestId, string operation, string expectedSha256)
+    {
+        lock (gate)
+        {
+            var run = state.Run ?? throw new InvalidOperationException("No coding run.");
+            var generation = state.Bindings?.GetValueOrDefault(target)?.Generation;
+            var attempt = (state.Attempts ?? []).SingleOrDefault(candidate => candidate.RunId == run.Id &&
+                candidate.BindingTarget == target && candidate.BindingGeneration == generation &&
+                candidate.Outcome == AttemptOutcome.Succeeded && candidate.RequestId == requestId)
+                ?? throw new InvalidOperationException("Action requires the current completed model turn.");
+            var actions = state.Actions ?? [];
+            if (actions.Any(action => action.AttemptId == attempt.Id && action.Operation == operation))
+                throw new InvalidOperationException("Tool action was already recorded.");
+            var entry = new ToolAction(Guid.NewGuid(), run.Id, target, attempt.BindingGeneration,
+                attempt.Id, operation, expectedSha256);
+            Save(state with
+            {
+                Run = Append(run, "Tool intent", operation, target, requestId: requestId, actionId: entry.Id),
+                Actions = [.. actions, entry]
+            });
+            return entry;
+        }
+    }
+
+    public void SettleAction(Guid id, string verifiedSha256)
+    {
+        lock (gate)
+        {
+            var run = state.Run ?? throw new InvalidOperationException("No coding run.");
+            var actions = (state.Actions ?? []).ToArray();
+            var index = Array.FindIndex(actions, action => action.Id == id && action.RunId == run.Id);
+            if (index < 0) throw new InvalidOperationException("Unknown tool action.");
+            var action = actions[index];
+            if (action.Generation != state.Bindings?.GetValueOrDefault(action.Target)?.Generation)
+                throw new InvalidOperationException("Stale tool action.");
+            if (verifiedSha256 != action.ExpectedSha256)
+                throw new InvalidDataException("Tool effect does not match its recorded intent.");
+            if (action.VerifiedSha256 == verifiedSha256) return;
+            actions[index] = action with { VerifiedSha256 = verifiedSha256 };
+            Save(state with
+            {
+                Run = Append(run, "Tool settled", action.Operation, action.Target, actionId: id),
+                Actions = actions
+            });
+        }
+    }
+
+    public ToolAction[] ActionsFor(string target)
+    {
+        lock (gate)
+            return (state.Actions ?? []).Where(action => action.RunId == state.Run?.Id && action.Target == target).ToArray();
     }
 
     public Guid BeginAttempt(Guid operationId, ModelRoute route, string role, string? taskId)
@@ -267,8 +324,8 @@ public sealed class FixtureJournal
     }
 
     private static FixtureRun Append(FixtureRun run, string kind, string text,
-        string? target = null, Guid? messageId = null, string? requestId = null) =>
-        run with { Events = [.. run.Events, new(run.Events.Length + 1, kind, text, target, messageId, requestId)] };
+        string? target = null, Guid? messageId = null, string? requestId = null, Guid? actionId = null) =>
+        run with { Events = [.. run.Events, new(run.Events.Length + 1, kind, text, target, messageId, requestId, actionId)] };
 
     private void Save(State next)
     {

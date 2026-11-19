@@ -47,12 +47,27 @@ internal static class UsageContracts
         Throws(() => switching.BeginBoundAttempt(initial, "worker", "import"), "previous model turn is unresolved");
         switching.FinishAttempt(previous.Id, AttemptOutcome.Succeeded, success);
 
+        var action = switching.BeginAction("task:import", success.RequestId, "write schema", new string('A', 64));
+        Throws(() => switching.BeginAction("task:import", success.RequestId, "write schema", action.ExpectedSha256),
+            "already recorded");
+
         var resumed = new FixtureJournal(directory, coding: true);
         resumed.SetCatalog([initial, fallback]);
+        Throws(() => resumed.BeginBoundAttempt(initial, "worker", "import"), "previous tool action is unresolved");
+        try
+        {
+            resumed.SettleAction(action.Id, new string('B', 64));
+            throw new InvalidOperationException("Expected a hash mismatch.");
+        }
+        catch (InvalidDataException) { }
+        resumed.SettleAction(action.Id, action.ExpectedSha256);
+        check(resumed.ActionsFor("task:import").Single() is { VerifiedSha256: not null },
+            "tool intent survives reopen and requires a matching verified effect");
         var successor = resumed.BeginBoundAttempt(initial, "worker", "import");
         check(successor.Route == fallback && successor.BindingGeneration == previous.BindingGeneration + 1,
             "reopened journal applies the pending binding at the next turn");
         Throws(() => resumed.FinishAttempt(previous.Id, AttemptOutcome.Succeeded, success), "Stale model turn");
+        Throws(() => resumed.SettleAction(action.Id, action.ExpectedSha256), "Stale tool action");
         check(true, "stale response is rejected after the successor claims the binding");
     }
 
