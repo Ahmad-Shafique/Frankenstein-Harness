@@ -42,6 +42,7 @@ try {
         Invoke-EvidenceCommand 'build' 'dotnet' @('build','Harness.sln','--no-restore','-m:1','-p:UseSharedCompilation=false')
         Invoke-EvidenceCommand 'contracts' 'dotnet' @('run','--project','tests/ContractTests','--no-build','--',(Join-Path $evidence 'csv-project'))
         Invoke-EvidenceCommand 'fixture' 'dotnet' @('run','--project','src/Coordinator','--no-build','--','fixture')
+        Invoke-EvidenceCommand 'csv-dispatch' './eng/test-csv-dispatch.ps1' @($evidence)
         Invoke-EvidenceCommand 'pipe' './eng/test-pipe.ps1' @((Join-Path $evidence 'pipe-data'))
         $manifest.status = 'passed'
     } catch {

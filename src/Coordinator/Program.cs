@@ -13,9 +13,12 @@ if (args is ["send", var clientPipe, var id, var command])
     return 0;
 }
 
+if (args is ["csv-fixture", _, _] or ["csv-fixture", _, _, "--regression"])
+    return await CsvCodingFixture.RunAsync(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]), args.Length == 4);
+
 if (args is not ["fixture"])
 {
-    Console.Error.WriteLine("Usage: Coordinator fixture | serve <directory> <pipe> | send <pipe> <id> <command>");
+    Console.Error.WriteLine("Usage: Coordinator fixture | csv-fixture <repository> <scratch> [--regression] | serve <directory> <pipe> | send <pipe> <id> <command>");
     return 2;
 }
 

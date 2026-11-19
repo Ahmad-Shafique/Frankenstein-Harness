@@ -1,0 +1,72 @@
+using Harness.Core;
+using Harness.Infrastructure;
+
+internal sealed record CodingTask(
+    PlannedTask Plan, Func<string, Task> Work, Func<string, Task<bool>> Check);
+
+internal sealed class CodingRun(string repository, string scratch, string integrationRef, int limit)
+{
+    public async Task<bool> ExecuteAsync(IReadOnlyList<CodingTask> plan, Action<string> report)
+    {
+        var queue = new WorkQueue(plan.Select(task => task.Plan), limit);
+        var tasks = plan.ToDictionary(task => task.Plan.Id);
+        var workers = new Dictionary<Task<string>, WorkLease>();
+        var integration = new GitIntegration(repository, scratch);
+        var remaining = tasks.Count;
+        try
+        {
+            while (remaining > 0)
+            {
+                while (queue.ClaimTask() is { } lease)
+                {
+                    var head = await Git(repository, "rev-parse", "--verify", integrationRef);
+                    var tree = Path.Combine(scratch, Guid.NewGuid().ToString("N"));
+                    workers.Add(WorkAsync(tasks[lease.AssignmentId], tree, head), lease);
+                }
+
+                if (workers.Count == 0) throw new InvalidOperationException("No eligible tasks remain.");
+                var finished = await Task.WhenAny(workers.Keys);
+                var completed = workers[finished];
+                workers.Remove(finished);
+                var candidate = await finished;
+                var task = tasks[completed.AssignmentId];
+                var integrated = await integration.VerifyAsync(integrationRef, candidate, task.Check);
+                queue.Release(completed, integrated != null);
+                if (integrated == null)
+                {
+                    report($"rejected {completed.AssignmentId} {candidate}");
+                    return false;
+                }
+
+                remaining--;
+                report($"integrated {completed.AssignmentId} {integrated}");
+            }
+            return true;
+        }
+        finally
+        {
+            await Task.WhenAll(workers.Keys);
+        }
+
+        async Task<string> WorkAsync(CodingTask task, string tree, string head)
+        {
+            await Git(repository, "worktree", "add", "--detach", "--", tree, head);
+            try
+            {
+                report($"started {task.Plan.Id} {head} {tree}");
+                await task.Work(tree);
+                await Git(tree, "add", "--all");
+                await Git(tree, "-c", "user.name=Harness", "-c", "user.email=harness@example.invalid",
+                    "commit", "--allow-empty", "-m", task.Plan.Outcome);
+                return await Git(tree, "rev-parse", "HEAD");
+            }
+            finally
+            {
+                await Git(repository, "worktree", "remove", "--force", "--", tree);
+            }
+        }
+    }
+
+    public static async Task<string> Git(string directory, params string[] args) =>
+        (await GitIntegration.RunAsync(directory, args)).RequireSuccess();
+}

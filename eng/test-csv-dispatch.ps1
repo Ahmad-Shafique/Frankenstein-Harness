@@ -1,0 +1,39 @@
+param([Parameter(Mandatory)][string] $Evidence)
+$ErrorActionPreference = 'Stop'
+$coordinator = Join-Path $PSScriptRoot '../src/Coordinator/bin/Debug/net9.0/Coordinator.dll'
+foreach ($mode in 'normal','regression') {
+    $repository = Join-Path $Evidence "dispatch-$mode"
+    & "$PSScriptRoot/new-csv-fixture.ps1" $repository | Out-Host
+    $base = git -C $repository rev-parse HEAD
+    $flags = @()
+    if ($mode -eq 'regression') { $flags = @('--regression') }
+    $events = @(& dotnet $coordinator csv-fixture $repository (Join-Path $Evidence "trees-$mode") @flags)
+    $code = $LASTEXITCODE
+    $events | Write-Output
+    $expectedExit = if ($mode -eq 'normal') { 0 } else { 3 }
+    if ($code -ne $expectedExit) { throw "Unexpected $mode exit code $code." }
+    $format = @($events -match '^integrated format ')
+    $started = @($events -match '^started (export|import) ')
+    $integrated = @($events -match '^integrated (export|import) ')
+    if ($format.Count -ne 1 -or $started.Count -ne 2 -or $integrated.Count -lt 1) { throw 'Missing dispatch events.' }
+    $formatSha = ($format[0] -split ' ')[2]
+    if (@($started -match " $formatSha ").Count -ne 2 -or
+        [array]::IndexOf($events, $format[0]) -ge [array]::IndexOf($events, $started[0]) -or
+        [array]::IndexOf($events, $started[1]) -ge [array]::IndexOf($events, $integrated[0]) -or
+        ($started[0] -split ' ', 4)[3] -eq ($started[1] -split ' ', 4)[3]) {
+        throw 'Worker ordering, base revision, or isolation failed.'
+    }
+    $actual = git -C $repository rev-parse refs/heads/harness/csv-fixture
+    if ($mode -eq 'normal') {
+        if ($events -notcontains "integrated roundtrip $actual") { throw 'Final check did not pass.' }
+    } else {
+        if (@($events -match '^rejected (import|export) ').Count -ne 1 -or
+            @($events -match '^started roundtrip ').Count -ne 0 -or
+            $actual -ne ($integrated[0] -split ' ')[2]) { throw 'Rejected candidate changed the accepted ref.' }
+    }
+    if ((git -C $repository rev-parse HEAD) -ne $base -or (git -C $repository status --porcelain)) {
+        throw 'The original checkout changed.'
+    }
+    if (@(git -C $repository worktree list).Count -ne 1) { throw 'Unexpected worktree remains.' }
+    Write-Output "PASS coordinator CSV $mode"
+}
