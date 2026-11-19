@@ -7,7 +7,7 @@ using Microsoft.VisualBasic.FileIO;
 internal static class CsvCodingFixture
 {
     public static async Task<int> RunAsync(string repository, string scratch, bool regress,
-        FixtureJournal? journal = null, CancellationToken cancellationToken = default)
+        FixtureJournal? journal = null, CancellationToken cancellationToken = default, bool rejectReview = false)
     {
         const string header = "id,name";
         const string integrationRef = "refs/heads/harness/csv-fixture";
@@ -71,7 +71,19 @@ internal static class CsvCodingFixture
                 throw new InvalidDataException("Successor did not receive the draft and pending direction.");
             return header;
         });
-        IModelConnection[] connections = [planner, repairPlanner, formatWorker, exportWorker, importWorker, successor];
+        var reviewer = new ScriptedConnection("fixture-review", "shared", ReviewReply);
+        var alternateReviewer = new ScriptedConnection("fixture-review-alt", "shared", ReviewReply);
+        string ReviewReply(string input)
+        {
+            using var json = JsonDocument.Parse(input);
+            var request = json.RootElement;
+            var revision = request.GetProperty("revision").GetString();
+            if (revision?.Length is not (40 or 64) ||
+                request.GetProperty("combinedFormat").EnumerateArray().Any(item => item.GetString() != header))
+                throw new InvalidDataException("Review input lacks the verified candidate and combined format.");
+            return rejectReview ? "reject" : "approve";
+        }
+        IModelConnection[] connections = [planner, repairPlanner, formatWorker, exportWorker, importWorker, successor, reviewer, alternateReviewer];
         var catalog = new ModelCatalog();
         var snapshots = await Task.WhenAll(connections.Select(connection => catalog.RefreshAsync(connection)));
         journal?.SetCatalog(snapshots.SelectMany(snapshot => snapshot.Models).Select(model => model.Route));
@@ -138,6 +150,18 @@ internal static class CsvCodingFixture
             Task.FromResult(!File.Exists(Path.Combine(tree, "export.schema")) ||
                 !File.Exists(Path.Combine(tree, "import.schema")) || RoundTrip(tree));
 
+        async Task<bool> ReviewAsync(string tree, string revision)
+        {
+            var combinedFormat = await Task.WhenAll(new[] { "format", "export", "import" }.Select(name =>
+                File.ReadAllTextAsync(Path.Combine(tree, name + ".schema"), cancellationToken)));
+            var input = JsonSerializer.Serialize(new { revision, combinedFormat, acceptance = "CSV round trip" });
+            var (actual, turn) = await turns.TurnAsync(new(reviewer.Id, "shared"), input, "reviewer",
+                cancellationToken: cancellationToken);
+            var approved = turn.Text == "approve";
+            Report($"review {revision} {(approved ? "approved" : "rejected")} {actual.ConnectionId} {actual.ModelId} {turn.RequestId}");
+            return approved;
+        }
+
         var plan = planned.Select(task => task.Id switch
         {
             "format" => Write(task, exportWorker, HasFormat),
@@ -151,7 +175,7 @@ internal static class CsvCodingFixture
                 importer.TrySetResult();
                 return exporter.Task.WaitAsync(TimeSpan.FromSeconds(15));
             }, "Keep the column order."),
-            _ => new CodingTask(task, _ => Task.CompletedTask, tree => Task.FromResult(RoundTrip(tree)))
+            _ => new CodingTask(task, _ => Task.CompletedTask, tree => Task.FromResult(RoundTrip(tree)), ReviewAsync)
         }).ToArray();
 
         var runner = new CodingRun(repository, scratch, integrationRef, 2);

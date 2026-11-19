@@ -2,7 +2,7 @@ using Harness.Core;
 using Harness.Infrastructure;
 
 internal sealed record CodingTask(
-    PlannedTask Plan, Func<string, Task> Work, Func<string, Task<bool>> Check);
+    PlannedTask Plan, Func<string, Task> Work, Func<string, Task<bool>> Check, Func<string, string, Task<bool>>? Review = null);
 
 internal sealed class CodingRun(string repository, string scratch, string integrationRef, int limit)
 {
@@ -30,8 +30,23 @@ internal sealed class CodingRun(string repository, string scratch, string integr
                 workers.Remove(finished);
                 var candidate = await finished;
                 var task = tasks[completed.AssignmentId];
-                var integrated = await integration.VerifyAsync(integrationRef, candidate, task.Check);
-                queue.Release(completed, integrated != null);
+                var held = completed;
+                string? integrated = null;
+                try
+                {
+                    integrated = await integration.VerifyAsync(integrationRef, candidate, async tree =>
+                    {
+                        if (!await task.Check(tree)) return false;
+                        if (task.Review == null) return true;
+                        var revision = await Git(tree, "rev-parse", "HEAD");
+                        held = queue.TransferToReview(completed, revision);
+                        return await task.Review(tree, revision);
+                    });
+                }
+                finally
+                {
+                    queue.Release(held, integrated != null);
+                }
                 if (integrated == null)
                 {
                     report($"rejected {completed.AssignmentId} {candidate}");

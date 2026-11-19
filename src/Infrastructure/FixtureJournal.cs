@@ -154,14 +154,14 @@ public sealed class FixtureJournal
     }
 
     private static bool IsBindingTarget(string target) =>
-        target is "planner" or "task:format" or "task:export" or "task:import";
+        target is "planner" or "reviewer" or "task:format" or "task:export" or "task:import";
 
     private Reply SwitchModel(Guid id, string text, FixtureRun? run)
     {
         if (!coding || run is null || run.Steps == 20) return new("No active coding run.", run);
         var parts = text.Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length != 3 || !IsBindingTarget(parts[1]))
-            return new("Use /model planner|task:<id> <connection>/<model>.", run);
+            return new("Use /model planner|reviewer|task:<id> <connection>/<model>.", run);
         var route = routes.FirstOrDefault(route => $"{route.ConnectionId}/{route.ModelId}" == parts[2]);
         if (route == null) return new("Model route is unavailable. Use /models.", run);
 

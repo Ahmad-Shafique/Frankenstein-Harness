@@ -32,6 +32,12 @@ internal static class QueueContracts
         var review = flow.ClaimReview("candidate")!;
         check(flow.ClaimTask() == null && flow.Release(review, false) &&
             flow.ClaimTask()?.AssignmentId == "roundtrip", "review shares slot and dependent can advance");
+        var single = new WorkQueue([TaskAt("candidate"), TaskAt("dependent", "candidate")], 1);
+        var builder = single.ClaimTask()!;
+        var transferred = single.TransferToReview(builder, "revision");
+        check(transferred.Review && single.ClaimTask() == null && !single.Release(builder, true) &&
+            single.Release(transferred, true) && single.ClaimTask()?.AssignmentId == "dependent",
+            "review transfers an occupied slot and fences the worker at limit one");
         foreach (var invalid in new[] { 0, 21 })
             Throws<ArgumentOutOfRangeException>(() => flow.SetLimit(invalid));
         Throws<ArgumentException>(() => _ = new WorkQueue([TaskAt("one", "two"), TaskAt("two", "one")]));

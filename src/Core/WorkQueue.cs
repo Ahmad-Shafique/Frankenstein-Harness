@@ -1,7 +1,7 @@
 namespace Harness.Core;
 
 public sealed record PlannedTask(string Id, string Outcome, IReadOnlyList<string> Prerequisites, string Acceptance);
-public sealed record WorkLease(string AssignmentId, long Generation, bool Review);
+public sealed record WorkLease(string AssignmentId, long Generation, bool Review, string? IntegrationTask = null);
 
 public sealed class WorkQueue
 {
@@ -68,16 +68,30 @@ public sealed class WorkQueue
         }
     }
 
+    public WorkLease TransferToReview(WorkLease worker, string candidate)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(candidate);
+        lock (gate)
+        {
+            var key = (false, worker.AssignmentId);
+            if (worker.Review || !active.TryGetValue(key, out var current) || current != worker)
+                throw new InvalidOperationException("Review requires the current worker lease.");
+            var review = new WorkLease(candidate, checked(++generation), true, worker.AssignmentId);
+            active[key] = review;
+            return review;
+        }
+    }
+
     public bool Release(WorkLease lease, bool integrated)
     {
         lock (gate)
         {
-            var key = (lease.Review, lease.AssignmentId);
+            var key = (lease.Review && lease.IntegrationTask == null, lease.IntegrationTask ?? lease.AssignmentId);
             if (!active.TryGetValue(key, out var current) || current != lease) return false;
-            if (integrated && lease.Review)
+            if (integrated && lease.Review && lease.IntegrationTask == null)
                 throw new ArgumentException("Only a task lease can record integration.", nameof(integrated));
             active.Remove(key);
-            if (integrated) accepted.Add(lease.AssignmentId);
+            if (integrated) accepted.Add(key.Item2);
             return true;
         }
     }

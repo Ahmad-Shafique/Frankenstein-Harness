@@ -16,15 +16,15 @@ if (args is ["send", var clientPipe, var id, var command])
     return 0;
 }
 
-if (args is ["csv-fixture", _, _] or ["csv-fixture", _, _, "--regression"])
-    return await CsvCodingFixture.RunAsync(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]), args.Length == 4);
+if (args is ["csv-fixture", _, _] or ["csv-fixture", _, _, "--regression" or "--reject-review"])
+    return await CsvCodingFixture.RunAsync(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]), args.ElementAtOrDefault(3) == "--regression", rejectReview: args.ElementAtOrDefault(3) == "--reject-review");
 
 if (args is ["probe-deepseek", _] or ["probe-deepseek", _, _])
     return await ProviderProbe.DeepSeekAsync(args[1], args.Length == 3 ? args[2] : null);
 
 if (args is not ["fixture"])
 {
-    Console.Error.WriteLine("Usage: Coordinator fixture | probe-deepseek <credential-target> [model-id] | csv-fixture <repository> <scratch> [--regression] | serve <directory> <pipe> | serve-csv <state> <pipe> <repository> <scratch> | send <pipe> <id> <command>");
+    Console.Error.WriteLine("Usage: Coordinator fixture | probe-deepseek <credential-target> [model-id] | csv-fixture <repository> <scratch> [--regression|--reject-review] | serve <directory> <pipe> | serve-csv <state> <pipe> <repository> <scratch> | send <pipe> <id> <command>");
     return 2;
 }
 

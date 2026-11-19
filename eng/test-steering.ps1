@@ -28,8 +28,8 @@ function Wait-Snapshot([scriptblock] $Predicate) {
 try {
     $planning = Wait-Snapshot { param($events) $events.Text -contains 'plan-invalid 1' }
     $catalog = (Send '/models').Message
-    if (($catalog -split '\r?\n').Count -ne 6) { throw 'Incomplete shared catalog.' }
-    foreach ($target in 'planner','task:format','task:export','task:import') {
+    if (($catalog -split '\r?\n').Count -ne 8) { throw 'Incomplete shared catalog.' }
+    foreach ($target in 'planner','reviewer','task:format','task:export','task:import') {
         if ((Send "/models $target").Message -ne $catalog) { throw "Catalog differs for $target." }
     }
     $plannerSwitch = Send '/model planner fixture-repair/shared'
@@ -39,6 +39,8 @@ try {
         @($formatSwitch.Run.Events.Text -match '^started ').Count -ne 0) {
         throw 'Planner and worker changes were not queued before repair and dispatch.'
     }
+    $reviewSwitch = Send '/model reviewer fixture-review-alt/shared'
+    if ($reviewSwitch.Run.Events[-1].Kind -ne 'Model switch queued') { throw 'Reviewer binding was not queued.' }
     $plannerDirection = Send 'Preserve quoted fields.'
     $parallel = Wait-Snapshot { param($events) @($events.Text -match '^integrated export ').Count -eq 1 -and @($events.Text -match '^draft import ').Count -eq 1 }
     if (@($parallel.Run.Events.Text -match '^started import ').Count -ne 1 -or
@@ -92,10 +94,15 @@ try {
         throw 'Switch did not apply at the successor turn boundary.'
     }
     Write-Output 'PASS importer switched models and preserved its draft and steering'
+    $accepted = @($done.Run.Events.Text -match '^accepted ')[0] -replace '^accepted ', ''
+    if (@($done.Run.Events.Text -match "^review $accepted approved fixture-review-alt shared ").Count -ne 1) {
+        throw 'The chosen reviewer did not approve the exact published revision.'
+    }
+    Write-Output 'PASS shared catalog reviewer approved the exact integration commit'
     $usage = (Send '/usage').Usage
     $again = (Send '/usage').Usage
-    if ($usage.Attempts -ne 6 -or $usage.Operations -ne 6 -or $usage.Retries -ne 0 -or
-        $usage.Input -ne 10 -or $usage.Output -ne 4 -or $usage.UnknownUsage -ne 4 -or
+    if ($usage.Attempts -ne 7 -or $usage.Operations -ne 7 -or $usage.Retries -ne 0 -or
+        $usage.Input -ne 10 -or $usage.Output -ne 4 -or $usage.UnknownUsage -ne 5 -or
         $usage.Unresolved -ne 0 -or $usage.Sources[0] -ne 'synthetic fixture' -or
         ($usage | ConvertTo-Json -Compress) -ne ($again | ConvertTo-Json -Compress)) {
         throw 'Offline usage failed to reconcile model attempts.'

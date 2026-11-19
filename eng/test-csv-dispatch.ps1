@@ -1,12 +1,13 @@
 param([Parameter(Mandatory)][string] $Evidence)
 $ErrorActionPreference = 'Stop'
 $coordinator = Join-Path $PSScriptRoot '../src/Coordinator/bin/Debug/net9.0/Coordinator.dll'
-foreach ($mode in 'normal','regression') {
+foreach ($mode in 'normal','regression','review-rejection') {
     $repository = Join-Path $Evidence "dispatch-$mode"
     & "$PSScriptRoot/new-csv-fixture.ps1" $repository | Out-Host
     $base = git -C $repository rev-parse HEAD
     $flags = @()
     if ($mode -eq 'regression') { $flags = @('--regression') }
+    if ($mode -eq 'review-rejection') { $flags = @('--reject-review') }
     $events = @(& dotnet $coordinator csv-fixture $repository (Join-Path $Evidence "trees-$mode") @flags)
     $code = $LASTEXITCODE
     $events | Write-Output
@@ -34,6 +35,15 @@ foreach ($mode in 'normal','regression') {
     $actual = git -C $repository rev-parse refs/heads/harness/csv-fixture
     if ($mode -eq 'normal') {
         if ($events -notcontains "integrated roundtrip $actual") { throw 'Final check did not pass.' }
+    } elseif ($mode -eq 'review-rejection') {
+        $review = @($events -match '^review [a-f0-9]+ rejected fixture-review shared ')
+        $rejected = @($events -match '^rejected roundtrip ')
+        if ($review.Count -ne 1 -or $rejected.Count -ne 1 -or
+            ($review[0] -split ' ')[1] -ne ($rejected[0] -split ' ')[2] -or
+            @($events -match '^integrated roundtrip ').Count -ne 0 -or
+            $actual -ne ($integrated[-1] -split ' ')[2]) {
+            throw 'Reviewer rejection did not preserve the prior integration ref.'
+        }
     } else {
         if (@($events -match '^rejected (import|export) ').Count -ne 1 -or
             @($events -match '^started roundtrip ').Count -ne 0 -or
