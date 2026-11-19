@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net9.0": {
+      "core": {
+        "type": "Project"
+      },
+      "providers": {
+        "type": "Project",
+        "dependencies": {
+          "Core": "[1.0.0, )"
+        }
+      }
+    }
+  }
+}

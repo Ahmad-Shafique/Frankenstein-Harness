@@ -1,0 +1,30 @@
+using Harness.Core;
+using Harness.Providers;
+
+var catalog = new ModelCatalog();
+var left = new FixtureConnection("left");
+var right = new FixtureConnection("right");
+var snapshots = await Task.WhenAll(catalog.RefreshAsync(left), catalog.RefreshAsync(right));
+Check(snapshots.All(snapshot => snapshot.Models.Count == 2), "pagination");
+var shared = snapshots.Select(snapshot => snapshot.Models.Single(entry => entry.DisplayName == "Shared")).ToArray();
+Check(shared.Select(entry => entry.Route).Distinct().Count() == 2, "connection-scoped identity");
+var route = shared[1].Route;
+IModelConnection routedConnection = new[] { left, right }.Single(connection => connection.Id == route.ConnectionId);
+var turn = await routedConnection.TurnAsync(route.ModelId, "hello", default);
+Check(turn.Text == "right/standard: hello", "exact fixture turn");
+right.FailSecondPage = true;
+try
+{
+    await catalog.RefreshAsync(right);
+    throw new Exception("Expected the second page to fail.");
+}
+catch (IOException)
+{
+    Check(ReferenceEquals(snapshots[1], catalog.Get(right.Id)), "failed refresh preserves snapshot");
+}
+
+static void Check(bool passed, string name)
+{
+    if (!passed) throw new Exception(name);
+    Console.WriteLine($"PASS {name}");
+}

@@ -1,0 +1,62 @@
+namespace Harness.Core;
+
+public sealed record ModelRoute(string ConnectionId, string ModelId);
+public sealed record ModelEntry(ModelRoute Route, string DisplayName);
+public sealed record ModelPage(IReadOnlyList<ModelEntry> Models, string? NextCursor);
+public sealed record CatalogSnapshot(DateTimeOffset RefreshedAt, IReadOnlyList<ModelEntry> Models);
+public sealed record ModelTurn(string Text, string RequestId);
+
+public interface IModelConnection
+{
+    string Id { get; }
+    Task<ModelPage> ListAsync(string? cursor, CancellationToken cancellationToken);
+    Task<ModelTurn> TurnAsync(string modelId, string input, CancellationToken cancellationToken);
+}
+
+public sealed class ModelCatalog
+{
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, CatalogSnapshot> snapshots =
+        new(StringComparer.Ordinal);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> refreshLocks =
+        new(StringComparer.Ordinal);
+
+    public CatalogSnapshot? Get(string connectionId) => snapshots.GetValueOrDefault(connectionId);
+
+    public async Task<CatalogSnapshot> RefreshAsync(
+        IModelConnection connection, CancellationToken cancellationToken = default)
+    {
+        var gate = refreshLocks.GetOrAdd(connection.Id, _ => new SemaphoreSlim(1));
+        await gate.WaitAsync(cancellationToken);
+        try
+        {
+            var entries = new Dictionary<ModelRoute, ModelEntry>();
+            var cursors = new HashSet<string>(StringComparer.Ordinal);
+            string? cursor = null;
+            do
+            {
+                var page = await connection.ListAsync(cursor, cancellationToken);
+                foreach (var entry in page.Models)
+                {
+                    if (entry.Route.ConnectionId != connection.Id ||
+                        string.IsNullOrWhiteSpace(entry.Route.ModelId) ||
+                        !entries.TryAdd(entry.Route, entry))
+                        throw new InvalidDataException("Invalid or duplicate model route.");
+                }
+
+                cursor = page.NextCursor;
+                if (cursor != null && !cursors.Add(cursor))
+                    throw new InvalidDataException("Model listing repeated a pagination cursor.");
+            }
+            while (cursor != null);
+
+            cancellationToken.ThrowIfCancellationRequested();
+            var snapshot = new CatalogSnapshot(DateTimeOffset.UtcNow, Array.AsReadOnly(entries.Values.ToArray()));
+            snapshots[connection.Id] = snapshot;
+            return snapshot;
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+}
