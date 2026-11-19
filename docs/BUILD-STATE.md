@@ -1,11 +1,11 @@
 # Build state
 
-The implementation repository is C:/Users/User/Desktop/Harnesses/custom-harness. Quick passed on clean candidate b702a3dc4e98aab9cca16c1d719f092bb4775ba1. M0 through M2 receipts track open acceptance checks. The release remains open.
+The implementation repository is C:/Users/User/Desktop/Harnesses/custom-harness. Quick passed on clean candidate dce0646e1c3338d8387341ebf8365beb3aeedf88. M0 through M2 receipts track open acceptance checks. The release remains open.
 
-## Resume provider integration
+## Resume M3-MODEL-SWITCH
 
-Add and contract-test a credentialed provider adapter boundary with local HTTP fixtures for discovery, request attribution and usage. Keep fixture accounting separate from observed provider traffic. The CSV fixture now has a verified local usage command and model-attempt ledger. Continue the model-switch milestone with the same routing and steering boundaries.
+Use the shared catalog to validate explicit role or task binding changes. Persist the effective and pending bindings, apply a switch at a model turn boundary, and prove that the previously selected model cannot commit further results after replacement. Reuse the served CSV fixture to verify steering and request attribution across a switch.
+
+The DeepSeek adapter passed offline HTTP contract tests. Live discovery and a text completion require a configured Windows credential and provider entitlement. The README documents the standalone probe.
 
 No verification process is in flight. Run & ./eng/verify.ps1 -Scope Quick -Milestone M2 from regular same-user Windows PowerShell to exercise the current-user pipe.
-
-Active branch build/deepseek-provider. Verify documented DeepSeek discovery and chat response contracts with a fake HTTP transport.
