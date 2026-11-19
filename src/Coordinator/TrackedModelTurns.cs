@@ -8,6 +8,7 @@ internal sealed class TrackedModelTurns(ModelRouter router, FixtureJournal? jour
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (journal == null) return (route, await router.Bind(route)(input, cancellationToken));
+        await journal.WaitUntilRunningAsync(cancellationToken);
         var attempt = journal.BeginBoundAttempt(route, role, taskId);
         var dispatch = router.Bind(attempt.Route);
         var id = attempt.Id;

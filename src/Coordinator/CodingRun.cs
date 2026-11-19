@@ -8,7 +8,7 @@ internal sealed class CodingRun(string repository, string scratch, string integr
 {
     public async Task<bool> ExecuteAsync(IReadOnlyList<CodingTask> plan, Action<string> report, string? resumedTask = null,
         string? resumedTree = null, Func<VerifiedIntegration, Task>? beforeFinalPublish = null,
-        Func<VerifiedIntegration, Task>? afterFinalPublish = null)
+        Func<VerifiedIntegration, Task>? afterFinalPublish = null, Func<Task>? checkpoint = null)
     {
         var queue = new WorkQueue(plan.Select(task => task.Plan), limit);
         var tasks = plan.ToDictionary(task => task.Plan.Id);
@@ -19,8 +19,10 @@ internal sealed class CodingRun(string repository, string scratch, string integr
         {
             while (remaining > 0)
             {
-                while (queue.ClaimTask() is { } lease)
+                while (true)
                 {
+                    if (checkpoint != null) await checkpoint();
+                    if (queue.ClaimTask() is not { } lease) break;
                     var head = await Git(repository, "rev-parse", "--verify", integrationRef);
                     var resumed = lease.AssignmentId == resumedTask;
                     var tree = resumed ? resumedTree! : Path.Combine(scratch, Guid.NewGuid().ToString("N"));
@@ -39,12 +41,17 @@ internal sealed class CodingRun(string repository, string scratch, string integr
                 {
                     integrated = await integration.VerifyAsync(integrationRef, candidate, async tree =>
                     {
+                        if (checkpoint != null) await checkpoint();
                         if (!await task.Check(tree)) return false;
                         if (task.Review == null) return true;
                         var revision = await Git(tree, "rev-parse", "HEAD");
                         held = queue.TransferToReview(completed, revision);
                         return await task.Review(tree, revision);
-                    }, remaining == 1 ? beforeFinalPublish : null, remaining == 1 ? afterFinalPublish : null);
+                    }, async verified =>
+                    {
+                        if (checkpoint != null) await checkpoint();
+                        if (remaining == 1 && beforeFinalPublish != null) await beforeFinalPublish(verified);
+                    }, remaining == 1 ? afterFinalPublish : null);
                 }
                 finally
                 {
@@ -73,7 +80,9 @@ internal sealed class CodingRun(string repository, string scratch, string integr
             try
             {
                 if (!resumed) report($"started {task.Plan.Id} {head} {tree}");
+                if (checkpoint != null) await checkpoint();
                 await task.Work(tree);
+                if (checkpoint != null) await checkpoint();
                 await Git(tree, "add", "--all");
                 await Git(tree, "-c", "user.name=Harness", "-c", "user.email=harness@example.invalid",
                     "commit", "--allow-empty", "-m", task.Plan.Outcome);

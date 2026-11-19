@@ -72,8 +72,14 @@ internal static class Program
                     foreach (var item in run.Events)
                         timeline.Items.Add($"{item.Number}. {item.Kind}  {item.Text}");
                     if (timeline.Items.Count > 0) timeline.ScrollIntoView(timeline.Items[^1]);
-                    tray.Text = run.Steps == 20 ? "Harness finished" : "Harness working";
-                    if (completed && !window.IsVisible)
+                    tray.Text = run.Lifecycle switch
+                    {
+                        RunLifecycle.Paused => "Harness paused",
+                        RunLifecycle.Cancelled => "Harness cancelled",
+                        RunLifecycle.Rejected => "Harness needs attention",
+                        _ => run.Steps == 20 ? "Harness finished" : "Harness working"
+                    };
+                    if (completed && !window.IsVisible && run.Lifecycle == RunLifecycle.Completed)
                         tray.ShowBalloonTip(4000, "Harness", "Fixture run completed.", Forms.ToolTipIcon.Info);
                 }
                 else if (reply.Run is null)

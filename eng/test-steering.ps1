@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string] $Evidence, [ValidateSet("none","before","after","ref-before","ref-after","ref-diverged")][string] $Recovery = "none")
+param([Parameter(Mandatory)][string] $Evidence, [ValidateSet("none","before","after","ref-before","ref-after","ref-diverged","pause","cancel")][string] $Recovery = "none")
 $ErrorActionPreference = 'Stop'
 $coordinator = (Resolve-Path "$PSScriptRoot/../src/Coordinator/bin/Debug/net9.0/Coordinator.dll").ProviderPath
 $dotnet = (Get-Command dotnet).Source
@@ -75,6 +75,14 @@ try {
         $switchReplay.Run.Events[-1].Number -ne $switch.Run.Events[-1].Number) {
         throw 'Switch did not return a durable idempotent receipt.'
     }
+    if ($Recovery -in 'pause','cancel') {
+        $pauseId = [guid]::NewGuid()
+        $pause = Send '/pause' $pauseId
+        $pauseReplay = Send '/pause' $pauseId
+        if ($pause.Message -ne 'Paused' -or $pause.Run.Events[-1].Number -ne $pauseReplay.Run.Events[-1].Number) {
+            throw 'Pause acknowledgement was not durable and idempotent.'
+        }
+    }
     if ($Recovery -eq 'before') {
         Stop-Process -Id $server.Id
         $server.WaitForExit()
@@ -87,6 +95,45 @@ try {
     if ($ack.Run.Events[-1].MessageId -ne $id -or $ack.Run.Events[-1].Target -ne 'task:import' -or
         $replay.Run.Events[-1].Number -ne $ack.Run.Events[-1].Number) {
         throw 'Missing durable acknowledgement or idempotent receipt.'
+    }
+    if ($Recovery -in 'pause','cancel') {
+        Start-Sleep -Milliseconds 400
+        $paused = Send '/status'
+        if ($paused.Message -ne 'Paused' -or $paused.Run.Events[-1].Number -ne $ack.Run.Events[-1].Number) {
+            throw 'A new effect or dispatch occurred while paused.'
+        }
+        if ($Recovery -eq 'cancel') {
+            $branch = 'refs/heads/harness/csv-fixture'
+            $prior = git -C $repository rev-parse $branch
+            $confirmation = Send '/cancel'
+            if ($confirmation.Message -ne "Confirm cancellation with /cancel $($paused.Run.Id)") {
+                throw 'Cancel did not request run-scoped confirmation.'
+            }
+            $wrong = Send "/cancel $([guid]::NewGuid())"
+            if ($wrong.Message -notmatch 'does not match') { throw 'Wrong run cancellation target was accepted.' }
+            $cancelId = [guid]::NewGuid()
+            $cancel = Send "/cancel $($paused.Run.Id)" $cancelId
+            $settled = Wait-Snapshot { param($events) $events.Text -contains 'cancel settled' }
+            if ($cancel.Message -ne 'Cancelled' -or
+                @($settled.Run.Events | Where-Object { $_.Kind -eq 'Tool settled' -and $_.ActionId -eq $intent[0].ActionId }).Count -ne 0 -or
+                (git -C $repository rev-parse $branch) -ne $prior -or @(git -C $repository worktree list).Count -ne 1) {
+                throw 'Cancellation applied a pending effect, changed the ref, or left its worktree.'
+            }
+            Stop-Process -Id $server.Id
+            $server.WaitForExit()
+            $server = Start-Coordinator
+            $reopened = Send '/status'
+            $replayed = Send "/cancel $($paused.Run.Id)" $cancelId
+            if ($reopened.Message -ne 'Cancelled' -or $reopened.Run.Id -ne $paused.Run.Id -or
+                $replayed.Run.Events[-1].Number -ne $cancel.Run.Events[-1].Number) {
+                throw 'Cancellation or its receipt was lost on restart.'
+            }
+            Write-Output 'PASS cancel confirmation, boundary cleanup, and durable terminal state'
+            return
+        }
+        $resumed = Send '/resume'
+        if ($resumed.Message -ne 'Running') { throw 'Resume failed.' }
+        Write-Output 'PASS pause prevented new effects and resume released the boundary'
     }
     if ($Recovery -eq 'after') {
         $effect = Wait-Snapshot { param($events) $events.Text -contains 'draft effect written' }

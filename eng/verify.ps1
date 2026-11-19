@@ -50,6 +50,8 @@ try {
         Invoke-EvidenceCommand 'ref-before' './eng/test-steering.ps1' @($evidence,'ref-before')
         Invoke-EvidenceCommand 'ref-after' './eng/test-steering.ps1' @($evidence,'ref-after')
         Invoke-EvidenceCommand 'ref-diverged' './eng/test-steering.ps1' @($evidence,'ref-diverged')
+        Invoke-EvidenceCommand 'pause-resume' './eng/test-steering.ps1' @($evidence,'pause')
+        Invoke-EvidenceCommand 'cancellation' './eng/test-steering.ps1' @($evidence,'cancel')
         $manifest.status = 'passed'
     } catch {
         $manifest.status = 'failed'

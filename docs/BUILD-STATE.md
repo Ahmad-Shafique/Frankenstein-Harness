@@ -7,3 +7,5 @@ The implementation repository is C:/Users/User/Desktop/Harnesses/custom-harness.
 Add durable pause, resume, and cancellation to the coordinator command path. Exercise a safe action boundary with independent work in progress. Preserve accepted integration and stop dispatch when paused or cancelled. Extend to scoped tool approvals after lifecycle state is represented.
 
 Live DeepSeek verification requires an explicitly configured Windows credential and provider entitlement. No verification process is in flight. Run & ./eng/verify.ps1 -Scope Quick -Milestone M4 from regular same-user Windows PowerShell to exercise the current-user pipe.
+
+Active branch build/m4-lifecycle. Verify pause/resume and cancellation at the protected importer draft boundary.

@@ -59,9 +59,16 @@ internal static class FixtureServer
         if (existing is null) journal.StartCoding();
         if (existing?.Steps != 20)
         {
-            var result = await CsvCodingFixture.RunAsync(repository, scratch, false, journal, cancellationToken,
-                resume: existing != null, hold: hold);
-            if (result != 4) journal.RecordCodingEvent(result == 0 ? "completed" : "rejected", terminal: true);
+            try
+            {
+                var result = await CsvCodingFixture.RunAsync(repository, scratch, false, journal, cancellationToken,
+                    resume: existing != null, hold: hold);
+                if (result != 4) journal.RecordCodingEvent(result == 0 ? "completed" : "rejected", terminal: true);
+            }
+            catch (RunCancelledException)
+            {
+                journal.RecordCodingEvent("cancel settled");
+            }
         }
         await Task.Delay(Timeout.Infinite, cancellationToken);
     }

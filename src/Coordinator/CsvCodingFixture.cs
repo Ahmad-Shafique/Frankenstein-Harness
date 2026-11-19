@@ -12,6 +12,8 @@ internal static class CsvCodingFixture
         FixtureJournal? journal = null, CancellationToken cancellationToken = default, bool rejectReview = false,
         bool resume = false, string? hold = null)
     {
+        Task Checkpoint() => journal?.WaitUntilRunningAsync(cancellationToken) ?? Task.CompletedTask;
+        await Checkpoint();
         const string header = "id,name";
         const string integrationRef = "refs/heads/harness/csv-fixture";
         void Report(string message)
@@ -141,8 +143,7 @@ internal static class CsvCodingFixture
             (messages, request) => journal?.MarkDelivered(messages, request),
             journal == null ? null : async () =>
             {
-                while (journal.Pending("planner").Length == 0)
-                    await Task.Delay(100, cancellationToken);
+                await WaitForDirectionAsync("planner");
             }, cancellationToken);
 
         string? resumedTree = null;
@@ -194,9 +195,9 @@ internal static class CsvCodingFixture
                     var action = journal?.BeginAction(target, turn.RequestId, operation, expectedHash);
                     if (journal != null && holdDraft)
                     {
-                        while (journal.Pending(target).Length == 0)
-                            await Task.Delay(100, cancellationToken);
+                        await WaitForDirectionAsync(target);
                     }
+                    await Checkpoint();
                     await File.WriteAllTextAsync(outputPath, turn.Text, cancellationToken);
                     if (holdDraft && hold == "--hold-after-draft")
                     {
@@ -217,8 +218,8 @@ internal static class CsvCodingFixture
                     var exists = File.Exists(outputPath);
                     if (!exists)
                     {
-                        while (journal!.Pending(target).Length == 0)
-                            await Task.Delay(100, cancellationToken);
+                        await WaitForDirectionAsync(target);
+                        await Checkpoint();
                         await File.WriteAllTextAsync(outputPath, header, cancellationToken);
                     }
                     var bytes = await File.ReadAllBytesAsync(outputPath, cancellationToken);
@@ -236,7 +237,7 @@ internal static class CsvCodingFixture
                 var messages = journal?.Pending(target) ?? [];
                 while (journal != null && task.Id == "import" && messages.Length == 0)
                 {
-                    await Task.Delay(100, cancellationToken);
+                    await WaitForDirectionAsync(target);
                     messages = journal.Pending(target);
                 }
                 if (File.Exists(outputPath)) draft = await File.ReadAllTextAsync(outputPath, cancellationToken);
@@ -304,10 +305,20 @@ internal static class CsvCodingFixture
                     await Task.Delay(Timeout.Infinite, cancellationToken);
                 }
                 journal.MarkIntegrationPublished(intent.Candidate);
-            });
+            }, Checkpoint);
         var accepted = await CodingRun.Git(repository, "rev-parse", integrationRef);
         Report($"accepted {accepted}");
         return passed ? 0 : 3;
+
+        async Task WaitForDirectionAsync(string target)
+        {
+            await Checkpoint();
+            while (journal!.Pending(target).Length == 0)
+            {
+                await Task.Delay(100, cancellationToken);
+                await Checkpoint();
+            }
+        }
     }
 
     private static bool RoundTrip(string tree)

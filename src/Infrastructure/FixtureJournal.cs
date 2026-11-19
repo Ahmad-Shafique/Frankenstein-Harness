@@ -34,7 +34,7 @@ public sealed class FixtureJournal
             if (state.Receipts.TryGetValue(command.Id, out var saved))
                 return saved;
             if (text == "/help")
-                return new("/goal <text>, /status, /usage, /models, /model, /help, /steer planner|task:<id> <message>. Plain text adds direction.", run);
+                return new("/goal <text>, /status, /usage, /models, /model, /pause, /resume, /cancel, /help, /steer planner|task:<id> <message>. Plain text adds direction.", run);
             if (text == "/usage")
             {
                 var usage = UsageSummary.From((state.Attempts ?? []).Where(attempt => attempt.RunId == run?.Id));
@@ -46,13 +46,16 @@ public sealed class FixtureJournal
                     $"Sources: {(usage.Sources.Length == 0 ? "unavailable" : string.Join(", ", usage.Sources))}.",
                     run, usage);
             }
+            if (text is "/pause" or "/resume" or "/cancel" || text.StartsWith("/cancel ", StringComparison.Ordinal))
+                return ChangeLifecycle(command.Id, text, run);
             if (text == "/models" || (text.StartsWith("/models ", StringComparison.Ordinal) &&
                 IsBindingTarget(text[8..])))
                 return new(string.Join("\n", routes.Select(route => $"{route.ConnectionId}/{route.ModelId}")), run);
             if (text.StartsWith("/model ", StringComparison.Ordinal))
                 return SwitchModel(command.Id, text, run);
             if (text == "/status")
-                return new(run == null ? "No fixture run." : coding ? run.Events[^1].Text : $"Checkpoint {run.Steps}/20", run);
+                return new(run == null ? "No fixture run." : run.Lifecycle != RunLifecycle.Running ?
+                    run.Lifecycle.ToString() : coding ? run.Events[^1].Text : $"Checkpoint {run.Steps}/20", run);
             if (text.StartsWith("/steer ", StringComparison.Ordinal))
             {
                 var parts = text.Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
@@ -96,6 +99,43 @@ public sealed class FixtureJournal
         }
     }
 
+    private Reply ChangeLifecycle(Guid id, string command, FixtureRun? run)
+    {
+        if (run == null || run.Steps == 20) return new("No active run.", run);
+        if (command == "/cancel") return new($"Confirm cancellation with /cancel {run.Id:D}", run);
+        if (state.FinalIntegration != null) return new("Final integration publication is already in progress.", run);
+
+        RunLifecycle next;
+        if (command.StartsWith("/cancel ", StringComparison.Ordinal))
+        {
+            if (!Guid.TryParse(command[8..], out var target) || target != run.Id)
+                return new("The cancellation target does not match the active run.", run);
+            next = RunLifecycle.Cancelled;
+        }
+        else
+        {
+            next = command == "/pause" ? RunLifecycle.Paused : RunLifecycle.Running;
+        }
+
+        run = Append(run with { Lifecycle = next, Steps = next == RunLifecycle.Cancelled ? 20 : run.Steps },
+            "Lifecycle", next.ToString());
+        var reply = new Reply(next.ToString(), run);
+        Save(state with { Run = run, Receipts = new(state.Receipts) { [id] = reply } });
+        return reply;
+    }
+
+    public async Task WaitUntilRunningAsync(CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var lifecycle = Snapshot()?.Lifecycle;
+            if (lifecycle == RunLifecycle.Cancelled) throw new RunCancelledException();
+            if (lifecycle != RunLifecycle.Paused) return;
+            await Task.Delay(50, cancellationToken);
+        }
+    }
+
     private Reply RecordDirection(Guid id, FixtureRun? run, string target, string text)
     {
         if (run is null || run.Steps == 20) return new("No active run.", run);
@@ -115,6 +155,7 @@ public sealed class FixtureJournal
         lock (gate)
         {
             var run = state.Run ?? throw new InvalidOperationException("No coding run.");
+            if (run.Lifecycle == RunLifecycle.Cancelled) throw new RunCancelledException();
             if (state.FinalIntegration != null) throw new InvalidOperationException("Final integration already prepared.");
             Save(state with
             {
@@ -166,7 +207,8 @@ public sealed class FixtureJournal
         lock (gate)
         {
             var run = state.Run ?? throw new InvalidOperationException("No coding run.");
-            if (terminal) run = run with { Steps = 20 };
+            if (terminal && run.Lifecycle == RunLifecycle.Cancelled) return;
+            if (terminal) run = run with { Steps = 20, Lifecycle = text == "completed" ? RunLifecycle.Completed : RunLifecycle.Rejected };
             Save(state with { Run = Append(run, "Coding", text) });
         }
     }
@@ -363,8 +405,8 @@ public sealed class FixtureJournal
     {
         lock (gate)
         {
-            if (state.Run is not { Steps: < 20 } run) return;
-            run = run with { Steps = run.Steps + 1 };
+            if (state.Run is not { Steps: < 20, Lifecycle: RunLifecycle.Running } run) return;
+            run = run with { Steps = run.Steps + 1, Lifecycle = run.Steps == 19 ? RunLifecycle.Completed : RunLifecycle.Running };
             Save(state with { Run = Append(run, "Checkpoint", $"{run.Steps}/20") });
         }
     }
@@ -385,3 +427,5 @@ public sealed class FixtureJournal
         state = next;
     }
 }
+
+public sealed class RunCancelledException : OperationCanceledException { }
