@@ -1,5 +1,3 @@
-using System.Diagnostics;
-
 namespace Harness.Infrastructure;
 
 public sealed record GitResult(int ExitCode, string Output, string Error)
@@ -75,21 +73,6 @@ public sealed class GitIntegration(string repository, string scratch)
         return "published";
     }
 
-    public static async Task<GitResult> RunAsync(string directory, params string[] arguments)
-    {
-        var start = new ProcessStartInfo("git")
-        {
-            WorkingDirectory = directory,
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            CreateNoWindow = true
-        };
-        foreach (var argument in arguments) start.ArgumentList.Add(argument);
-        using var process = Process.Start(start) ?? throw new IOException("Could not start Git.");
-        var output = process.StandardOutput.ReadToEndAsync();
-        var error = process.StandardError.ReadToEndAsync();
-        await process.WaitForExitAsync();
-        return new(process.ExitCode, await output, await error);
-    }
+    public static Task<GitResult> RunAsync(string directory, params string[] arguments) =>
+        SupervisedProcess.RunAsync(SupervisedProcess.StartInfo("git", directory, arguments));
 }

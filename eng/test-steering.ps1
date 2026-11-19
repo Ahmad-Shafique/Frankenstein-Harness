@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string] $Evidence, [ValidateSet("none","before","after","ref-before","ref-after","ref-diverged","pause","cancel","approve","deny")][string] $Recovery = "none")
+param([Parameter(Mandatory)][string] $Evidence, [ValidateSet("none","before","after","ref-before","ref-after","ref-diverged","pause","cancel","approve","deny","cancel-child")][string] $Recovery = "none")
 $ErrorActionPreference = 'Stop'
 $coordinator = (Resolve-Path "$PSScriptRoot/../src/Coordinator/bin/Debug/net9.0/Coordinator.dll").ProviderPath
 $dotnet = (Get-Command dotnet).Source
@@ -19,6 +19,7 @@ $hold = switch ($Recovery) {
     'after' { '--hold-after-draft' }
     'approve' { '--approve-draft' }
     'deny' { '--approve-draft' }
+    'cancel-child' { '--hold-child-process' }
     'ref-before' { '--hold-before-ref' }
     'ref-after' { '--hold-after-ref' }
     'ref-diverged' { '--hold-before-ref' }
@@ -97,6 +98,25 @@ try {
     if ($ack.Run.Events[-1].MessageId -ne $id -or $ack.Run.Events[-1].Target -ne 'task:import' -or
         $replay.Run.Events[-1].Number -ne $ack.Run.Events[-1].Number) {
         throw 'Missing durable acknowledgement or idempotent receipt.'
+    }
+    if ($Recovery -eq 'cancel-child') {
+        $running = Wait-Snapshot { param($events) @($events.Text -match '^process tree [0-9]+ [0-9]+$').Count -eq 1 }
+        $pids = (@($running.Run.Events.Text -match '^process tree ')[0] -split ' ')[2..3]
+        $processes = @(Get-Process -Id ([int[]] $pids) -ErrorAction Stop)
+        $branch = 'refs/heads/harness/csv-fixture'
+        $prior = git -C $repository rev-parse $branch
+        $cancel = Send "/cancel $($running.Run.Id)"
+        $settled = Wait-Snapshot { param($events) $events.Text -contains 'cancel settled' }
+        foreach ($process in $processes) {
+            if (!$process.WaitForExit(3000)) { throw "Process $($process.Id) survived cancellation." }
+        }
+        if ($cancel.Message -ne 'Cancelled' -or
+            @($settled.Run.Events | Where-Object { $_.Kind -eq 'Tool settled' -and $_.ActionId -eq $intent[0].ActionId }).Count -ne 0 -or
+            (git -C $repository rev-parse $branch) -ne $prior -or @(git -C $repository worktree list).Count -ne 1) {
+            throw 'Process cancellation changed the accepted ref or applied the pending write.'
+        }
+        Write-Output "PASS confirmed cancellation ended active process tree $($pids -join ' ')"
+        return
     }
     if ($Recovery -in 'approve','deny') {
         $pending = (Send '/approvals').Approvals

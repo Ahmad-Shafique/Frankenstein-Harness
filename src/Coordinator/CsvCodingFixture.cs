@@ -200,6 +200,8 @@ internal static class CsvCodingFixture
                         await WaitForDirectionAsync(target);
                     }
                     await Checkpoint();
+                    if (holdDraft && hold == "--hold-child-process")
+                        await CancellationFixture.RunAsync(tree, Report, cancellationToken);
                     await File.WriteAllTextAsync(outputPath, turn.Text, cancellationToken);
                     if (holdDraft && hold == "--hold-after-draft")
                     {

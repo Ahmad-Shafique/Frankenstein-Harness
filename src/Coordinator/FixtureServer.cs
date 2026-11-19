@@ -12,9 +12,10 @@ internal static class FixtureServer
             Path.Combine(directory, "coordinator.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         var journal = new FixtureJournal(directory, csvRepository != null);
         using var stop = new CancellationTokenSource();
+        using var runStop = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
         var progress = csvRepository == null
             ? TickAsync(journal, stop.Token)
-            : RunCodingAsync(journal, csvRepository, scratch!, hold, stop.Token);
+            : RunCodingAsync(journal, csvRepository, scratch!, hold, runStop.Token, stop.Token);
         try
         {
             while (true)
@@ -36,7 +37,12 @@ internal static class FixtureServer
                 {
                     var line = await reader.ReadLineAsync(iteration.Token);
                     if (line != null && JsonSerializer.Deserialize<Command>(line) is { } command)
-                        await writer.WriteLineAsync(JsonSerializer.Serialize(journal.Execute(command)).AsMemory(), iteration.Token);
+                    {
+                        var reply = journal.Execute(command);
+                        if (csvRepository != null && reply.Run?.Lifecycle == RunLifecycle.Cancelled)
+                            await runStop.CancelAsync();
+                        await writer.WriteLineAsync(JsonSerializer.Serialize(reply).AsMemory(), iteration.Token);
+                    }
                 }
                 catch (Exception error) when (error is OperationCanceledException or JsonException or IOException)
                 {
@@ -53,7 +59,7 @@ internal static class FixtureServer
     }
 
     private static async Task RunCodingAsync(FixtureJournal journal, string repository, string scratch, string? hold,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, CancellationToken serverToken)
     {
         var existing = journal.Snapshot();
         if (existing is null) journal.StartCoding();
@@ -69,12 +75,12 @@ internal static class FixtureServer
             {
                 journal.RecordCodingEvent("approval denied", terminal: true);
             }
-            catch (RunCancelledException)
+            catch (OperationCanceledException) when (journal.Snapshot()?.Lifecycle == RunLifecycle.Cancelled)
             {
                 journal.RecordCodingEvent("cancel settled");
             }
         }
-        await Task.Delay(Timeout.Infinite, cancellationToken);
+        await Task.Delay(Timeout.Infinite, serverToken);
     }
 
     private static async Task TickAsync(FixtureJournal journal, CancellationToken cancellationToken)
