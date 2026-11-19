@@ -1,0 +1,137 @@
+using System;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
+using Harness.Core;
+using Harness.Infrastructure;
+using Forms = System.Windows.Forms;
+
+internal static class Program
+{
+    [STAThread]
+    private static void Main(string[] args)
+    {
+        var pipe = args.Length == 1 ? args[0] : FixtureProtocol.PipeName;
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        var window = new Window { Title = "Harness", Width = 760, Height = 530, MinWidth = 420, MinHeight = 320 };
+        var status = new TextBlock { Margin = new Thickness(0, 0, 0, 12), TextWrapping = TextWrapping.Wrap };
+        var timeline = new ListBox();
+        var command = new TextBox { MinHeight = 30, Margin = new Thickness(0, 10, 8, 0), ToolTip = "Enter /help for commands" };
+        var send = new Button { Content = "Send", MinWidth = 70, Margin = new Thickness(0, 10, 0, 0) };
+        var composer = new DockPanel();
+        DockPanel.SetDock(send, Dock.Right);
+        composer.Children.Add(send);
+        composer.Children.Add(command);
+        var layout = new DockPanel { Margin = new Thickness(18) };
+        DockPanel.SetDock(status, Dock.Top);
+        DockPanel.SetDock(composer, Dock.Bottom);
+        layout.Children.Add(status);
+        layout.Children.Add(composer);
+        layout.Children.Add(timeline);
+        window.Content = layout;
+
+        using var tray = new Forms.NotifyIcon
+        {
+            Icon = System.Drawing.SystemIcons.Application,
+            Text = "Harness",
+            Visible = true,
+            ContextMenuStrip = new Forms.ContextMenuStrip()
+        };
+        var exiting = false;
+        var busy = false;
+        var latestEvent = 0;
+        Guid? currentRun = null;
+        Command? pending = null;
+
+        void Open()
+        {
+            window.Show();
+            window.WindowState = WindowState.Normal;
+            window.Activate();
+        }
+
+        async Task ExchangeAsync(Command request, bool interactive)
+        {
+            if (busy) return;
+            busy = true;
+            send.IsEnabled = false;
+            try
+            {
+                var reply = await FixtureClient.SendAsync(pipe, request, CancellationToken.None);
+                if (reply.Run is { } run && (currentRun != run.Id || run.Events.Length >= latestEvent))
+                {
+                    var completed = currentRun == run.Id && latestEvent > 0 && tray.Text == "Harness working" && run.Steps == 20;
+                    currentRun = run.Id;
+                    latestEvent = run.Events.Length;
+                    status.Text = $"{run.Goal}\nRun {run.Id} · checkpoint {run.Steps}/20";
+                    timeline.Items.Clear();
+                    foreach (var item in run.Events)
+                        timeline.Items.Add($"{item.Number}. {item.Kind}  {item.Text}");
+                    if (timeline.Items.Count > 0) timeline.ScrollIntoView(timeline.Items[^1]);
+                    tray.Text = run.Steps == 20 ? "Harness finished" : "Harness working";
+                    if (completed && !window.IsVisible)
+                        tray.ShowBalloonTip(4000, "Harness", "Fixture run completed.", Forms.ToolTipIcon.Info);
+                }
+                else if (reply.Run is null)
+                {
+                    status.Text = reply.Message;
+                    tray.Text = "Harness ready";
+                }
+
+                if (interactive)
+                {
+                    pending = null;
+                    if (command.Text == request.Text) command.Clear();
+                    status.Text += $"\n{reply.Message}";
+                }
+            }
+            catch (Exception error) when (error is IOException or OperationCanceledException or UnauthorizedAccessException)
+            {
+                status.Text = "Coordinator connection unavailable. The next connection attempt will retry.";
+                tray.Text = "Harness needs attention";
+            }
+            finally
+            {
+                busy = false;
+                send.IsEnabled = true;
+            }
+        }
+
+        async Task SubmitAsync()
+        {
+            if (busy || string.IsNullOrWhiteSpace(command.Text)) return;
+            if (pending?.Text != command.Text) pending = new Command(Guid.NewGuid(), command.Text);
+            await ExchangeAsync(pending, true);
+        }
+
+        send.Click += async (_, _) => await SubmitAsync();
+        command.KeyDown += async (_, e) =>
+        {
+            if (e.Key != Key.Enter) return;
+            e.Handled = true;
+            await SubmitAsync();
+        };
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        timer.Tick += async (_, _) => await ExchangeAsync(new Command(Guid.NewGuid(), "/status"), false);
+        tray.ContextMenuStrip.Items.Add("Open Harness", null, (_, _) => Open());
+        tray.ContextMenuStrip.Items.Add("Exit dashboard", null, (_, _) =>
+        {
+            exiting = true;
+            timer.Stop();
+            app.Shutdown();
+        });
+        tray.DoubleClick += (_, _) => Open();
+        window.Closing += (_, e) =>
+        {
+            if (exiting) return;
+            e.Cancel = true;
+            window.Hide();
+        };
+        timer.Start();
+        app.Run(window);
+    }
+}

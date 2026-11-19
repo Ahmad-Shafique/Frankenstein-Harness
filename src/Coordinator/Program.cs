@@ -1,9 +1,21 @@
+using Harness.Infrastructure;
+using System.Text.Json;
 using Harness.Core;
 using Harness.Providers;
 
+if (args is ["serve", var directory, var serverPipe])
+    return await FixtureServer.RunAsync(directory, serverPipe);
+
+if (args is ["send", var clientPipe, var id, var command])
+{
+    var reply = await FixtureClient.SendAsync(clientPipe, new Command(Guid.Parse(id), command), default);
+    Console.WriteLine(JsonSerializer.Serialize(reply));
+    return 0;
+}
+
 if (args is not ["fixture"])
 {
-    Console.Error.WriteLine("Usage: Coordinator fixture");
+    Console.Error.WriteLine("Usage: Coordinator fixture | serve <directory> <pipe> | send <pipe> <id> <command>");
     return 2;
 }
 

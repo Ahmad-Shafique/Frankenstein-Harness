@@ -1,5 +1,5 @@
 # Build state
 
-M0 / M0-CATALOG is active in the custom-harness implementation repository. No verified implementation SHA yet.
+M1 / M1-PIPE is active on build/m1 in the custom-harness implementation repository. M0 Quick was exercised on ef5b4f4. Full milestone evidence is open.
 
-Acceptance requires two deterministic paginated connections with overlapping names, exact route dispatch, and retention of the last complete catalog after failed refresh. Next action is to build the SDK-only solution and run the offline verification entry point.
+Acceptance: start a fixture run through a current-user named pipe, disconnect, reconnect to its stable ID, and observe checkpoint progress. Start with the transport and durable fixture records. Next verify with a fresh client process, then connect the Windows dashboard.
