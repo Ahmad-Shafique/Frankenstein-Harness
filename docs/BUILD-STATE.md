@@ -1,11 +1,9 @@
 # Build state
 
-The implementation repository is C:/Users/User/Desktop/Harnesses/custom-harness. Quick passed on clean candidate 1acc542873fd739433fabe530626daacf8c37678. M0 through M4 receipts track open acceptance checks.
+The implementation repository is C:/Users/User/Desktop/Harnesses/custom-harness. Package and Quick passed on clean candidate fcf39596aa09aa4ec02817584e383d002748aea7. The Windows preview ZIP and checksum are recorded in docs/checkpoints/M5.md. The full release remains open.
 
-## Resume M5-PACKAGE
+## Resume M5-DESKTOP-SESSION
 
-Build a Windows release package with versioned desktop and coordinator binaries, an unpacked launch test and a SHA-256 receipt. Exercise the packaged coordinator and desktop lifecycle using an interactive Windows profile where available. Keep the open provider and milestone acceptance conditions visible in the release matrix.
+Use the unpacked preview to test normal dashboard launch, close to tray, tray reopen, and desktop termination followed by reconnect. Verify that a separate coordinator process advances while the dashboard is closed. Record live observations and update the release matrix.
 
-Live DeepSeek verification requires an explicitly configured Windows credential and provider entitlement. No verification process is in flight. Run & ./eng/verify.ps1 -Scope Quick -Milestone M4 from regular same-user Windows PowerShell.
-
-Active branch build/m5-package. Verify portable publish output and live unpacked pipe reconnect.
+Run & ./eng/verify.ps1 -Scope Package -Milestone M5 from a clean checkout and regular same-user Windows PowerShell to reproduce the package and unpacked smoke test. Live DeepSeek verification still requires an explicitly configured Windows credential and provider entitlement. No verification process is in flight.
