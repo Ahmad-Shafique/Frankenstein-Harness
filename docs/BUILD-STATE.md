@@ -1,7 +1,7 @@
 # Build state
 
-Targeted coordinator crash recovery and confirmed cancellation passed on a0bfd60. Package verification passed on that revision. See docs/checkpoints/M4.md. No verification process is in flight.
+Package verification passed on d3c56c2. The packaged launcher supports coordinator-only startup and reconnects to the same coordinator. See docs/checkpoints/M5.md. No verification process is in flight.
 
 ## Resume release work
 
-Exercise reopening through the Windows tray and packaged startup. Track remaining release requirements in docs/RELEASE-STATUS.md.
+Verify tray reopening and real sign-in startup on an interactive Windows surface with taskbar access. Track the remaining release requirements in docs/RELEASE-STATUS.md.
