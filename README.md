@@ -46,3 +46,5 @@ Use /usage --by model or /usage --by role for grouped totals. Add --role, --mode
 ## Verification scopes
 
 Run eng/verify.ps1 with -Scope Quick for the automated suite, or -Scope Milestone -Milestone M0 through M5 for cumulative milestone coverage. M5 adds the unpacked package check. -Scope Package builds and smoke-tests only the preview package. -Scope Release runs the automated and packaging checks and reports open runbook requirements in its manifest. A blocked release exits nonzero. Use a clean checkout when a scope builds the package.
+
+Run eng/verify.ps1 -Scope Policy -Milestone M4 from a clean committed checkout to run the targeted mutation checks. Release also runs them. The verifier extracts disposable source copies and leaves the working tree untouched.
