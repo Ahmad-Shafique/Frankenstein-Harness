@@ -9,6 +9,8 @@ try {
     $env:DOTNET_CLI_HOME = Join-Path $root 'artifacts/sdk'
     $env:MSBUILDDISABLENODEREUSE = 1
     $env:DOTNET_NOLOGO = '1'
+    if ($Scope -in 'Package','Release') { $Milestone = 'M5' }
+    $level = if ($Scope -eq 'Milestone') { [int] $Milestone.Substring(1) } else { 5 }
     $id = [guid]::NewGuid().ToString('N')
     $evidence = (New-Item -ItemType Directory -Force "artifacts/evidence/$Milestone/$id").FullName
     $manifest = [ordered]@{
@@ -17,6 +19,8 @@ try {
         milestone = $Milestone
         runId = $id
         mode = 'fixture'
+        acceptance = 'automated evidence only'
+        openRequirements = @()
         sha = (git rev-parse HEAD)
         dirty = [bool](git status --porcelain)
         windows = [Environment]::OSVersion.VersionString
@@ -27,44 +31,74 @@ try {
     $manifest | ConvertTo-Json -Depth 6 | Set-Content $manifestPath
     function Invoke-EvidenceCommand([string] $Name, [string] $Executable, [string[]] $Arguments) {
         $log = Join-Path $evidence "$Name.log"
-        & $Executable @Arguments | Tee-Object -FilePath $log | Out-Host
-        $code = $LASTEXITCODE
-        $manifest.commands += @{ executable = $Executable; arguments = $Arguments; exitCode = $code; log = "$Name.log" }
+        $entry = [ordered]@{ executable = $Executable; arguments = $Arguments; exitCode = 1; log = "$Name.log" }
+        $manifest.commands += $entry
+        try {
+            $global:LASTEXITCODE = 0
+            & $Executable @Arguments 2>&1 | Tee-Object -FilePath $log | Out-Host
+            $entry.exitCode = $LASTEXITCODE
+        } catch {
+            $_.ToString() | Add-Content -LiteralPath $log
+            throw
+        }
+        $code = $entry.exitCode
         if ($code -ne 0) { throw "$Name exited with code $code." }
     }
     try {
-        if ($Scope -in 'Milestone','Release') { throw 'Milestone and release verification are pending.' }
         Invoke-EvidenceCommand 'tree' './eng/verify-tree.ps1' @()
         Invoke-EvidenceCommand 'negative-tree' './eng/test-tree.ps1' @()
         Invoke-EvidenceCommand 'csv-fixture' './eng/new-csv-fixture.ps1' @((Join-Path $evidence 'csv-project'))
         Invoke-EvidenceCommand 'sdk' 'dotnet' @('--version')
         Invoke-EvidenceCommand 'restore' 'dotnet' @('restore','Harness.sln','--locked-mode','-m:1')
-        if ($Scope -eq 'Package') {
-            Invoke-EvidenceCommand 'package' './eng/package.ps1' @($evidence)
-        } else {
+        if ($Scope -ne 'Package') {
             Invoke-EvidenceCommand 'build' 'dotnet' @('build','Harness.sln','--no-restore','-m:1','-p:UseSharedCompilation=false')
-            Invoke-EvidenceCommand 'contracts' 'dotnet' @('run','--project','tests/ContractTests','--no-build','--',(Join-Path $evidence 'csv-project'))
+            $contractArgs = @('run','--project','tests/ContractTests','--no-build')
+            if ($level -ge 2) { $contractArgs += @('--',(Join-Path $evidence 'csv-project')) }
+            Invoke-EvidenceCommand 'contracts' 'dotnet' $contractArgs
             Invoke-EvidenceCommand 'fixture' 'dotnet' @('run','--project','src/Coordinator','--no-build','--','fixture')
-            Invoke-EvidenceCommand 'csv-dispatch' './eng/test-csv-dispatch.ps1' @($evidence)
-            Invoke-EvidenceCommand 'project-launch' './eng/test-project-launch.ps1' @($evidence)
-            Invoke-EvidenceCommand 'pipe' './eng/test-pipe.ps1' @((Join-Path $evidence 'pipe-data'))
-            Invoke-EvidenceCommand 'steering' './eng/test-steering.ps1' @($evidence)
-            Invoke-EvidenceCommand 'recovery-before' './eng/test-steering.ps1' @($evidence,'before')
-            Invoke-EvidenceCommand 'recovery-after' './eng/test-steering.ps1' @($evidence,'after')
-            Invoke-EvidenceCommand 'ref-before' './eng/test-steering.ps1' @($evidence,'ref-before')
-            Invoke-EvidenceCommand 'ref-after' './eng/test-steering.ps1' @($evidence,'ref-after')
-            Invoke-EvidenceCommand 'ref-diverged' './eng/test-steering.ps1' @($evidence,'ref-diverged')
-            Invoke-EvidenceCommand 'pause-resume' './eng/test-steering.ps1' @($evidence,'pause')
-            Invoke-EvidenceCommand 'cancellation' './eng/test-steering.ps1' @($evidence,'cancel')
-            Invoke-EvidenceCommand 'approval-restart' './eng/test-steering.ps1' @($evidence,'approve')
-            Invoke-EvidenceCommand 'approval-denial' './eng/test-steering.ps1' @($evidence,'deny')
-            Invoke-EvidenceCommand 'process-cancellation' './eng/test-steering.ps1' @($evidence,'cancel-child')
-            Invoke-EvidenceCommand 'budget' './eng/test-steering.ps1' @($evidence,'budget')
-            Invoke-EvidenceCommand 'workers' './eng/test-steering.ps1' @($evidence,'workers')
+            if ($level -ge 1) {
+                Invoke-EvidenceCommand 'pipe' './eng/test-pipe.ps1' @((Join-Path $evidence 'pipe-data'))
+            }
+            if ($level -ge 2) {
+                Invoke-EvidenceCommand 'csv-dispatch' './eng/test-csv-dispatch.ps1' @($evidence)
+                Invoke-EvidenceCommand 'project-launch' './eng/test-project-launch.ps1' @($evidence)
+                Invoke-EvidenceCommand 'workers' './eng/test-steering.ps1' @($evidence,'workers')
+            }
+            if ($level -ge 3) {
+                Invoke-EvidenceCommand 'steering' './eng/test-steering.ps1' @($evidence)
+            }
+            if ($level -ge 4) {
+                foreach ($scenario in @(
+                    @('recovery-before','before'), @('recovery-after','after'),
+                    @('ref-before','ref-before'), @('ref-after','ref-after'), @('ref-diverged','ref-diverged'),
+                    @('pause-resume','pause'), @('cancellation','cancel'), @('approval-restart','approve'),
+                    @('approval-denial','deny'), @('process-cancellation','cancel-child'), @('budget','budget')
+                )) {
+                    Invoke-EvidenceCommand $scenario[0] './eng/test-steering.ps1' @($evidence,$scenario[1])
+                }
+            }
+        }
+        if ($Scope -in 'Package','Release' -or ($Scope -eq 'Milestone' -and $level -eq 5)) {
+            Invoke-EvidenceCommand 'package' './eng/package.ps1' @($evidence)
+            $archive = @(Get-ChildItem -LiteralPath $evidence -Filter 'CustomHarness-*-windows.zip' -File)
+            if ($archive.Count -ne 1) { throw 'Expected one verified package.' }
+            $manifest.package = @{ file = $archive[0].Name; sha256 = (Get-FileHash -LiteralPath $archive[0].FullName).Hash }
+        }
+        if ($Scope -eq 'Release') {
+            $checklist = (Get-Content 'docs/HARNESS-HANDOVER.md' -Raw) -split '(?m)^## (?:9|10)\. '
+            if ($checklist.Count -lt 3) { throw 'Runbook release checklist is missing.' }
+            $items = [regex]::Matches($checklist[1], '(?m)^- \[([ xX])\] \*\*([^*]+)\.\*\*')
+            if ($items.Count -ne 14) { throw 'Runbook release checklist could not be validated.' }
+            $manifest.openRequirements = @($items | Where-Object { $_.Groups[1].Value -eq ' ' } |
+                ForEach-Object { $_.Groups[2].Value })
+            $manifest.openRequirements += @('Critical-policy mutation evidence', 'Verified release handover bundle')
+            $manifest.status = 'blocked'
+            foreach ($open in $manifest.openRequirements) { Write-Host "OPEN $open" }
+            throw 'Automated checks passed. Required release evidence is still open. See docs/RELEASE-STATUS.md.'
         }
         $manifest.status = 'passed'
     } catch {
-        $manifest.status = 'failed'
+        if ($manifest.status -ne 'blocked') { $manifest.status = 'failed' }
         $manifest.error = $_.ToString()
         throw
     } finally {
