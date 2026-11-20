@@ -46,6 +46,7 @@ try {
             Invoke-EvidenceCommand 'contracts' 'dotnet' @('run','--project','tests/ContractTests','--no-build','--',(Join-Path $evidence 'csv-project'))
             Invoke-EvidenceCommand 'fixture' 'dotnet' @('run','--project','src/Coordinator','--no-build','--','fixture')
             Invoke-EvidenceCommand 'csv-dispatch' './eng/test-csv-dispatch.ps1' @($evidence)
+            Invoke-EvidenceCommand 'project-launch' './eng/test-project-launch.ps1' @($evidence)
             Invoke-EvidenceCommand 'pipe' './eng/test-pipe.ps1' @((Join-Path $evidence 'pipe-data'))
             Invoke-EvidenceCommand 'steering' './eng/test-steering.ps1' @($evidence)
             Invoke-EvidenceCommand 'recovery-before' './eng/test-steering.ps1' @($evidence,'before')

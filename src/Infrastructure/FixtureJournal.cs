@@ -47,8 +47,23 @@ public sealed class FixtureJournal
                 Save(state with { Project = resolvedProject, Receipts = new(state.Receipts) { [command.Id] = selectedProject } });
                 return selectedProject;
             }
+            if (text == "/run-csv")
+            {
+                if (coding || run is { Steps: < 20 }) return new("Finish the active run before launching CSV.", run);
+                if (state.Project == null) return new("Select a Git project and base revision first.", run);
+                run = new FixtureRun(Guid.NewGuid(), "Verify a CSV round trip", 0, [],
+                    Project: state.Project, ProjectCsv: true);
+                run = Append(run, "Goal", run.Goal);
+                var launch = new Reply("Offline CSV run queued.", run, Project: state.Project);
+                Save(state with
+                {
+                    Run = run, Plan = null, FinalIntegration = null, FinalPublished = false,
+                    Bindings = null, TokenBudget = null, Receipts = new(state.Receipts) { [command.Id] = launch }
+                });
+                return launch;
+            }
             if (text == "/help")
-                return new("/goal <text>, /status, /workers, /usage, /budget, /models, /model, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /help, /steer planner|task:<id> <message>. Plain text adds direction.", run);
+                return new("/goal <text>, /run-csv, /status, /workers, /usage, /budget, /models, /model, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /help, /steer planner|task:<id> <message>. Plain text adds direction.", run);
             if (text == "/workers" || text.StartsWith("/workers ", StringComparison.Ordinal))
                 return Workers(command.Id, text, run);
             if (text == "/budget")
@@ -88,7 +103,7 @@ public sealed class FixtureJournal
                 return SwitchModel(command.Id, text, run);
             if (text == "/status")
                 return new(run == null ? "No fixture run." : run.Lifecycle != RunLifecycle.Running ?
-                    run.Lifecycle.ToString() : coding ? run.Events[^1].Text : $"Checkpoint {run.Steps}/20", run,
+                    run.Lifecycle.ToString() : (coding || run.ProjectCsv) ? run.Events[^1].Text : $"Checkpoint {run.Steps}/20", run,
                     Workers: new WorkerStatus(workQueue?.Occupancy.Active ?? 0, state.WorkerLimit), Project: state.Project);
             if (text.StartsWith("/steer ", StringComparison.Ordinal))
             {
@@ -101,9 +116,9 @@ public sealed class FixtureJournal
             if (text.Length == 0 || (text.StartsWith('/') && !text.StartsWith("/goal ", StringComparison.Ordinal)))
                 return new("Use /help for available commands.", run);
 
-            if (coding && text.StartsWith("/goal ", StringComparison.Ordinal))
+            if ((coding || run is { ProjectCsv: true, Steps: < 20 }) && text.StartsWith("/goal ", StringComparison.Ordinal))
                 return new("The CSV fixture goal is set when the coordinator starts.", run);
-            if (coding && !text.StartsWith('/'))
+            if ((coding || run is { ProjectCsv: true, Steps: < 20 }) && !text.StartsWith('/'))
                 return RecordDirection(command.Id, run, "planner", text);
 
             string kind;
@@ -353,7 +368,7 @@ public sealed class FixtureJournal
 
     private Reply SwitchModel(Guid id, string text, FixtureRun? run)
     {
-        if (!coding || run is null || run.Steps == 20) return new("No active coding run.", run);
+        if (run is null || (!coding && !run.ProjectCsv) || run.Steps == 20) return new("No active coding run.", run);
         var parts = text.Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length != 3 || !IsBindingTarget(parts[1]))
             return new("Use /model planner|reviewer|task:<id> <connection>/<model>.", run);
@@ -553,7 +568,7 @@ public sealed class FixtureJournal
     {
         lock (gate)
         {
-            if (state.Run is not { Steps: < 20, Lifecycle: RunLifecycle.Running } run) return;
+            if (state.Run is not { Steps: < 20, Lifecycle: RunLifecycle.Running, ProjectCsv: false } run) return;
             run = run with { Steps = run.Steps + 1, Lifecycle = run.Steps == 19 ? RunLifecycle.Completed : RunLifecycle.Running };
             Save(state with { Run = Append(run, "Checkpoint", $"{run.Steps}/20") });
         }

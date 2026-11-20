@@ -37,6 +37,7 @@ internal static class Program
         var projectLabel = new TextBlock { Text = "No project selected", TextWrapping = TextWrapping.Wrap };
         var revision = new TextBox { Text = "HEAD", Width = 110, ToolTip = "Git base revision" };
         var chooseProject = new Button { Content = "Select project", Margin = new Thickness(8, 0, 0, 0) };
+        var launchCsv = new Button { Content = "Run offline CSV", Margin = new Thickness(8, 0, 0, 0) };
         var workerLimit = new TextBox { Width = 42, Text = "2", ToolTip = "Worker limit from 1 through 20" };
         var applyWorkers = new Button { Content = "Set workers", Margin = new Thickness(8, 0, 0, 0) };
         var workers = new TextBlock { Margin = new Thickness(8, 3, 0, 0), Text = "Workers" };
@@ -45,6 +46,7 @@ internal static class Program
         projectRow.Children.Add(new TextBlock { Text = "Base revision", Margin = new Thickness(0, 3, 8, 0) });
         projectRow.Children.Add(revision);
         projectRow.Children.Add(chooseProject);
+        projectRow.Children.Add(launchCsv);
         var workerRow = new WrapPanel();
         workerRow.Children.Add(workerLimit);
         workerRow.Children.Add(applyWorkers);
@@ -97,7 +99,7 @@ internal static class Program
         {
             if (busy) return;
             busy = true;
-            send.IsEnabled = chooseProject.IsEnabled = applyWorkers.IsEnabled = false;
+            send.IsEnabled = chooseProject.IsEnabled = launchCsv.IsEnabled = applyWorkers.IsEnabled = false;
             try
             {
                 var reply = await FixtureClient.SendAsync(pipe, request, CancellationToken.None);
@@ -150,7 +152,7 @@ internal static class Program
             finally
             {
                 busy = false;
-                send.IsEnabled = chooseProject.IsEnabled = applyWorkers.IsEnabled = true;
+                send.IsEnabled = chooseProject.IsEnabled = launchCsv.IsEnabled = applyWorkers.IsEnabled = true;
             }
         }
 
@@ -170,6 +172,7 @@ internal static class Program
                 projectRequest = new Command(Guid.NewGuid(), "", selection);
             await ExchangeAsync(projectRequest, true);
         };
+        launchCsv.Click += async (_, _) => await ExchangeAsync(new Command(Guid.NewGuid(), "/run-csv"), true);
         applyWorkers.Click += async (_, _) =>
         {
             if (!int.TryParse(workerLimit.Text, out var limit) || limit is < 1 or > 20)

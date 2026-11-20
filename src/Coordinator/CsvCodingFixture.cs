@@ -10,12 +10,12 @@ internal static class CsvCodingFixture
 {
     public static async Task<int> RunAsync(string repository, string scratch, bool regress,
         FixtureJournal? journal = null, CancellationToken cancellationToken = default, bool rejectReview = false,
-        bool resume = false, string? hold = null)
+        bool resume = false, string? hold = null, ProjectContext? project = null, Guid? runId = null)
     {
         Task Checkpoint() => journal?.WaitUntilRunningAsync(cancellationToken) ?? Task.CompletedTask;
         await Checkpoint();
         const string header = "id,name";
-        const string integrationRef = "refs/heads/harness/csv-fixture";
+        var integrationRef = runId is { } id ? $"refs/heads/harness/run-{id:N}" : "refs/heads/harness/csv-fixture";
         void Report(string message)
         {
             Console.WriteLine(message);
@@ -173,7 +173,7 @@ internal static class CsvCodingFixture
         else
         {
             journal?.SavePlan(planned);
-            var head = await CodingRun.Git(repository, "rev-parse", "HEAD");
+            var head = project?.BaseCommit ?? await CodingRun.Git(repository, "rev-parse", "HEAD");
             await CodingRun.Git(repository, "update-ref", integrationRef, head, new string('0', head.Length));
             Directory.CreateDirectory(scratch);
         }

@@ -14,7 +14,7 @@ internal static class FixtureServer
         using var stop = new CancellationTokenSource();
         using var runStop = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
         var progress = csvRepository == null
-            ? TickAsync(journal, stop.Token)
+            ? TickAsync(journal, directory, stop.Token)
             : RunCodingAsync(journal, csvRepository, scratch!, hold, runStop.Token, stop.Token);
         try
         {
@@ -91,10 +91,36 @@ internal static class FixtureServer
         await Task.Delay(Timeout.Infinite, serverToken);
     }
 
-    private static async Task TickAsync(FixtureJournal journal, CancellationToken cancellationToken)
+    private static async Task TickAsync(FixtureJournal journal, string directory, CancellationToken cancellationToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
         while (await timer.WaitForNextTickAsync(cancellationToken))
-            journal.Advance();
+        {
+            if (journal.Snapshot() is { Steps: < 20, ProjectCsv: true, Project: { } project } run)
+            {
+                try
+                {
+                    var seed = await CodingRun.Git(project.Root, "show", $"{project.BaseCommit}:people.csv");
+                    if (!seed.StartsWith("id,name", StringComparison.Ordinal))
+                        throw new InvalidDataException("The chosen base does not contain the expected CSV fixture.");
+                    var scratch = Path.Combine(directory, "runs", run.Id.ToString("N"));
+                    var result = await CsvCodingFixture.RunAsync(project.Root, scratch, false, journal, cancellationToken,
+                        resume: journal.SavedPlan() != null, project: project, runId: run.Id);
+                    journal.RecordCodingEvent(result == 0 ? "completed" : "CSV run stopped", terminal: true);
+                }
+                catch (RunCancelledException)
+                {
+                    journal.RecordCodingEvent("cancel settled");
+                }
+                catch (Exception error) when (error is IOException or InvalidOperationException)
+                {
+                    journal.RecordCodingEvent($"CSV run stopped ({error.GetType().Name})", terminal: true);
+                }
+            }
+            else
+            {
+                journal.Advance();
+            }
+        }
     }
 }
