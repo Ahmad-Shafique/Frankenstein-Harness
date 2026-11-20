@@ -1,12 +1,12 @@
 using Harness.Core;
 using Harness.Infrastructure;
 
-internal sealed class TrackedModelTurns(ModelRouter router, FixtureJournal? journal, bool providerBacked = false)
+internal sealed class TrackedModelTurns(ModelRouter router, FixtureJournal? journal, ProviderRunBounds? bounds = null)
 {
     public async Task<(ModelRoute Route, ModelTurn Turn)> TurnAsync(ModelRoute route, string input, string role, string? taskId = null,
         CancellationToken cancellationToken = default)
     {
-        if (providerBacked)
+        if (bounds != null)
         {
             var instruction = role switch
             {
@@ -23,8 +23,20 @@ internal sealed class TrackedModelTurns(ModelRouter router, FixtureJournal? jour
         cancellationToken.ThrowIfCancellationRequested();
         if (journal == null) return (route, await router.Bind(route)(input, cancellationToken));
         await journal.WaitUntilRunningAsync(cancellationToken);
-        var attempt = journal.BeginBoundAttempt(route, role, taskId);
-        var dispatch = router.Bind(attempt.Route);
+        // UTF-8 byte length plus framing allowance is a conservative estimate, not a provider token count.
+        long? reservation = bounds == null ? null : (long)System.Text.Encoding.UTF8.GetByteCount(input) + 256 + bounds.MaxOutputTokens;
+        var attempt = journal.BeginBoundAttempt(route, role, taskId, reservation);
+        Func<string, CancellationToken, Task<ModelTurn>> dispatch;
+        try
+        {
+            dispatch = router.Bind(attempt.Route, bounds?.MaxOutputTokens);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+        catch
+        {
+            journal.MarkNotSent(attempt.Id);
+            throw;
+        }
         var id = attempt.Id;
         journal.MarkInvoked(id);
         ModelTurn result;

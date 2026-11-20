@@ -53,7 +53,7 @@ public sealed class FixtureJournal
                 Save(state with { Project = resolvedProject, Receipts = new(state.Receipts) { [command.Id] = selectedProject } });
                 return selectedProject;
             }
-            if (text is "/run-csv" or "/run-csv-live")
+            if (text is "/run-csv" or "/run-csv-live" || text.StartsWith("/run-csv-live ", StringComparison.Ordinal))
             {
                 if (coding || activeProjectCancellation != null || run is { Steps: < 20 }) return new("Finish the active run before launching CSV.", run);
                 if (state.Project == null) return new("Select a Git project and base revision first.", run);
@@ -61,8 +61,18 @@ public sealed class FixtureJournal
                 var configured = new[] { profile?.Planner, profile?.Reviewer }.OfType<ModelRoute>()
                     .Concat(profile?.Workers ?? []);
                 ProviderConnection[]? providers = null;
-                if (text == "/run-csv-live")
+                ProviderRunBounds? bounds = null;
+                if (text != "/run-csv")
                 {
+                    var parts = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    if (parts.Length == 1) bounds = new(8192, 1024);
+                    else if (parts.Length == 3 &&
+                        long.TryParse(parts[1], System.Globalization.NumberStyles.None, null, out var limit) &&
+                        int.TryParse(parts[2], System.Globalization.NumberStyles.None, null, out var output) &&
+                        output > 0 && limit > output)
+                        bounds = new(limit, output);
+                    else return new("Use /run-csv-live <token-limit> <max-output-tokens>.", run);
+
                     if (profile is not { Planner: not null, Reviewer: not null, Workers.Length: > 0 } ||
                         configured.Any(route => fixtureRoutes.Contains(route) || !Routes().Contains(route)))
                         return new("Select discovered provider routes for planner, workers, and reviewer first.", run);
@@ -74,14 +84,14 @@ public sealed class FixtureJournal
                 else if (configured.Any(route => !fixtureRoutes.Contains(route)))
                     return new("Offline CSV requires fixture model routes in the project profile.", run);
                 run = new FixtureRun(Guid.NewGuid(), "Verify a CSV round trip", 0, [],
-                    Project: state.Project, ProjectCsv: true, Models: profile, RunProviders: providers);
+                    Project: state.Project, ProjectCsv: true, Models: profile, RunProviders: providers, ProviderBounds: bounds);
                 run = Append(run, "Goal", run.Goal);
                 runProviderRoutes = [];
                 var launch = new Reply(providers == null ? "Offline CSV run queued." : "Provider-backed CSV run queued.", run, Project: state.Project);
                 Save(state with
                 {
                     Run = run, Plan = null, FinalIntegration = null, FinalPublished = false,
-                    Bindings = null, TokenBudget = null, Receipts = new(state.Receipts) { [command.Id] = launch }
+                    Bindings = null, TokenBudget = bounds == null ? null : new(bounds.TokenLimit, 0), Receipts = new(state.Receipts) { [command.Id] = launch }
                 });
                 return launch;
             }
@@ -561,7 +571,7 @@ public sealed class FixtureJournal
         long reserved = 0;
         foreach (var attempt in state.Attempts ?? [])
         {
-            if (attempt.RunId != state.Run?.Id || attempt.ReservedTokens == 0) continue;
+            if (attempt.RunId != state.Run?.Id || attempt.ReservedTokens == 0 || attempt.Outcome == AttemptOutcome.NotSent) continue;
             var used = attempt.Tokens?.ProviderTotal ??
                 (attempt.Tokens is { Input: { } input, Output: { } output } ? checked(input + output) : (long?)null);
             if (used == null) reserved = checked(reserved + attempt.ReservedTokens);
@@ -570,15 +580,17 @@ public sealed class FixtureJournal
         return new(budget.Limit, settled, reserved, Math.Max(0, budget.Limit - settled - reserved));
     }
 
-    private long ReserveTokens()
+    private long ReserveTokens(long? required = null)
     {
         if (state.TokenBudget is not { } budget) return 0;
-        if (SummarizeBudget()!.Remaining < budget.ReservePerAttempt)
+        var reserve = required ?? budget.ReservePerAttempt;
+        if (reserve <= 0) throw new InvalidOperationException("A bounded request needs a positive reservation.");
+        if (SummarizeBudget()!.Remaining < reserve)
             throw new TokenBudgetExceededException();
-        return budget.ReservePerAttempt;
+        return reserve;
     }
 
-    public ModelAttempt BeginBoundAttempt(ModelRoute defaultRoute, string role, string? taskId)
+    public ModelAttempt BeginBoundAttempt(ModelRoute defaultRoute, string role, string? taskId, long? required = null)
     {
         lock (gate)
         {
@@ -601,7 +613,7 @@ public sealed class FixtureJournal
             if (binding.Pending != null)
                 run = Append(run, "Model switch applied", $"{selected.ConnectionId}/{selected.ModelId}", target);
             var attempt = new ModelAttempt(Guid.NewGuid(), Guid.NewGuid(), run.Id, role, taskId, selected,
-                DateTimeOffset.UtcNow, BindingTarget: target, BindingGeneration: generation, ReservedTokens: ReserveTokens());
+                DateTimeOffset.UtcNow, BindingTarget: target, BindingGeneration: generation, ReservedTokens: ReserveTokens(required));
             Save(state with { Run = run, Bindings = bindings, Attempts = [.. state.Attempts ?? [], attempt] });
             return attempt;
         }
@@ -676,12 +688,16 @@ public sealed class FixtureJournal
         }
     }
 
+    public void MarkNotSent(Guid id) => UpdateAttempt(id, attempt => attempt.Outcome == AttemptOutcome.Pending
+        ? attempt with { Outcome = AttemptOutcome.NotSent, FinishedAt = DateTimeOffset.UtcNow }
+        : throw new InvalidOperationException("Only a pending request can be marked unsent."));
+
     public void MarkInvoked(Guid id) => UpdateAttempt(id, attempt =>
         attempt.Outcome == AttemptOutcome.Pending ? attempt with { Outcome = AttemptOutcome.Invoked } : attempt);
 
     public void FinishAttempt(Guid id, AttemptOutcome outcome, ModelTurn? result = null)
     {
-        if (outcome is AttemptOutcome.Pending or AttemptOutcome.Invoked ||
+        if (outcome is AttemptOutcome.Pending or AttemptOutcome.Invoked or AttemptOutcome.NotSent ||
             (outcome == AttemptOutcome.Succeeded) != (result != null))
             throw new ArgumentException("Expected a terminal observation.", nameof(outcome));
         if (result?.Usage is { } usage &&

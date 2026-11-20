@@ -5,7 +5,7 @@ using Harness.Core;
 
 namespace Harness.Providers;
 
-public sealed class DeepSeekConnection(string id, HttpClient http, Func<string> readCredential) : IModelConnection
+public sealed class DeepSeekConnection(string id, HttpClient http, Func<string> readCredential) : IBoundedModelConnection
 {
     public string Id => id;
 
@@ -30,15 +30,26 @@ public sealed class DeepSeekConnection(string id, HttpClient http, Func<string> 
         }
     }
 
-    public async Task<ModelTurn> TurnAsync(string modelId, string input, CancellationToken cancellationToken)
+    public Task<ModelTurn> TurnAsync(string modelId, string input, CancellationToken cancellationToken) =>
+        CompleteAsync(modelId, input, null, cancellationToken);
+
+    public Task<ModelTurn> TurnBoundedAsync(string modelId, string input, int maxOutputTokens, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxOutputTokens);
+        return CompleteAsync(modelId, input, maxOutputTokens, cancellationToken);
+    }
+
+    private async Task<ModelTurn> CompleteAsync(string modelId, string input, int? maxOutputTokens, CancellationToken cancellationToken)
     {
         using var request = Request(HttpMethod.Post, "chat/completions");
-        request.Content = JsonContent.Create(new
+        var payload = new Dictionary<string, object>
         {
-            model = modelId,
-            messages = new[] { new { role = "user", content = input } },
-            stream = false
-        });
+            ["model"] = modelId,
+            ["messages"] = new[] { new { role = "user", content = input } },
+            ["stream"] = false
+        };
+        if (maxOutputTokens is { } maximum) payload["max_tokens"] = maximum;
+        request.Content = JsonContent.Create(payload);
         using var json = await SendAsync(request, cancellationToken);
         try
         {

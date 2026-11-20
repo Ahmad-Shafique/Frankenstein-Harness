@@ -98,6 +98,7 @@ internal static class DeepSeekContracts
         var roles = new System.Collections.Concurrent.ConcurrentBag<string>();
         using var transport = new ContractTransport
         {
+            ExpectedMaximum = 128,
             Complete = input =>
             {
                 var separator = input.IndexOf("\n\n", StringComparison.Ordinal);
@@ -133,15 +134,29 @@ internal static class DeepSeekContracts
         await commands.ExecuteAsync(new(Guid.NewGuid(), "/provider refresh coding"), default);
         foreach (var role in new[] { "planner", "workers", "reviewer" })
             journal.Execute(new(Guid.NewGuid(), $"/profile {role} coding/example-model"));
-        var launch = journal.Execute(new(Guid.NewGuid(), "/run-csv-live"));
+        var tooSmall = journal.Execute(new(Guid.NewGuid(), "/run-csv-live 150 128")).Run!;
+        try
+        {
+            await CsvCodingFixture.RunAsync(repository, Path.Combine(directory, "rejected-trees"), false, journal,
+                project: tooSmall.Project, runId: tooSmall.Id, connect: Connect);
+            throw new InvalidOperationException("Expected budget rejection before dispatch.");
+        }
+        catch (TokenBudgetExceededException)
+        {
+            check(transport.CompletionRequests == 0, "insufficient provider budget blocks HTTP completion before dispatch");
+        }
+        journal.RecordCodingEvent("budget exhausted", terminal: true);
+        var launch = journal.Execute(new(Guid.NewGuid(), "/run-csv-live 4096 128"));
         var run = launch.Run ?? throw new InvalidOperationException(launch.Message);
         var result = await CsvCodingFixture.RunAsync(repository, Path.Combine(directory, "trees"), false, journal,
             project: run.Project, runId: run.Id, connect: Connect);
         var usage = journal.Execute(new(Guid.NewGuid(), "/usage")).Usage;
+        var settled = journal.Execute(new(Guid.NewGuid(), "/budget")).Budget;
         var revision = await CodingRun.Git(repository, "rev-parse", $"refs/heads/harness/run-{run.Id:N}");
         check(result == 0 && run.RunProviders?.Single().Id == "coding" &&
             roles.Count(role => role == "planner") == 1 && roles.Count(role => role == "worker") == 3 &&
-            roles.Count(role => role == "reviewer") == 1 && usage is { Attempts: 5, Input: 500, Output: 200 } &&
+            roles.Count(role => role == "reviewer") == 1 &&
+            settled is { Limit: 4096, Settled: 700, Reserved: 0, Remaining: 3396 } && usage is { Attempts: 5, Input: 500, Output: 200 } &&
             journal.Snapshot()!.Events.Any(entry => entry.Text.StartsWith($"review {revision} approved coding example-model",
                 StringComparison.Ordinal)) && await CodingRun.Git(repository, "rev-parse", "HEAD") == basis,
             "provider-backed project routes each role through HTTP and publishes the verified commit");
@@ -152,7 +167,7 @@ internal static class DeepSeekContracts
         var directory = Path.Combine(Path.GetDirectoryName(repository)!, "provider-cancel");
         var pipe = "HarnessProviderCancel." + Guid.NewGuid().ToString("N");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        using var transport = new ContractTransport { HoldCompletion = true };
+        using var transport = new ContractTransport { HoldCompletion = true, ExpectedMaximum = 256 };
         using var http = new HttpClient(transport);
         var server = FixtureServer.RunAsync(directory, pipe,
             providerFactory: provider => new DeepSeekConnection(provider.Id, http, () => "synthetic-key"),
@@ -168,7 +183,7 @@ internal static class DeepSeekContracts
             await Send("/provider refresh cancel-test");
             foreach (var role in new[] { "planner", "workers", "reviewer" })
                 await Send($"/profile {role} cancel-test/example-model");
-            var run = (await Send("/run-csv-live")).Run!;
+            var run = (await Send("/run-csv-live 4096 256")).Run!;
             await transport.CompletionStarted.Task.WaitAsync(timeout.Token);
             var prompt = await Send("/cancel");
             check(prompt.Message.Contains(run.Id.ToString()) && !transport.CompletionCancelled.Task.IsCompleted,
@@ -185,12 +200,15 @@ internal static class DeepSeekContracts
                 await Task.Delay(50, timeout.Token);
             } while (true);
             var replay = await Send($"/cancel {run.Id}", id);
-            var reopened = new FixtureJournal(directory).Execute(new(Guid.NewGuid(), "/usage")).Usage;
+            var reopenedJournal = new FixtureJournal(directory);
+            var reopened = reopenedJournal.Execute(new(Guid.NewGuid(), "/usage")).Usage;
+            var reserved = reopenedJournal.Execute(new(Guid.NewGuid(), "/budget")).Budget;
             var integration = await GitIntegration.RunAsync(repository, "show-ref", "--verify", $"refs/heads/harness/run-{run.Id:N}");
             check(cancelled.Run?.Lifecycle == RunLifecycle.Cancelled && replay.Message == cancelled.Message &&
                 replay.Run?.Events.Length == cancelled.Run.Events.Length &&
                 usage is { Attempts: 1, Unresolved: 1, UnknownUsage: 1, KnownTotal: null } &&
                 reopened is { Attempts: 1, Unresolved: 1, UnknownUsage: 1, KnownTotal: null } &&
+                reserved is { Limit: 4096, Settled: 0, Reserved: > 256 } &&
                 transport.CompletionRequests == 1 && integration.ExitCode != 0 && !server.IsCompleted,
                 "confirmed pipe cancellation aborts one HTTP request and preserves unknown usage without publishing");
         }
@@ -204,6 +222,7 @@ internal static class DeepSeekContracts
 
     private sealed class ContractTransport : HttpMessageHandler
     {
+        public int? ExpectedMaximum { get; init; }
         public bool HoldCompletion { get; init; }
         public TaskCompletionSource CompletionStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource CompletionCancelled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -225,6 +244,9 @@ internal static class DeepSeekContracts
             if (request.Method != HttpMethod.Post || request.RequestUri.AbsolutePath != "/chat/completions" ||
                 request.Content == null)
                 throw new InvalidOperationException("Wrong chat endpoint.");
+            using var input = JsonDocument.Parse(await request.Content.ReadAsStringAsync(cancellationToken));
+            if (ExpectedMaximum is { } maximum && input.RootElement.GetProperty("max_tokens").GetInt32() != maximum)
+                throw new InvalidOperationException("Completion maximum missing or incorrect.");
             Interlocked.Increment(ref completionRequests);
             if (HoldCompletion)
             {
@@ -232,7 +254,6 @@ internal static class DeepSeekContracts
                 try { await Task.Delay(Timeout.Infinite, cancellationToken); }
                 finally { CompletionCancelled.TrySetResult(); }
             }
-            using var input = JsonDocument.Parse(await request.Content.ReadAsStringAsync(cancellationToken));
             var prompt = input.RootElement.GetProperty("messages")[0].GetProperty("content").GetString()!;
             if (Complete != null && input.RootElement.GetProperty("model").GetString() == "example-model")
                 return new(Status) { Content = new StringContent(JsonSerializer.Serialize(new

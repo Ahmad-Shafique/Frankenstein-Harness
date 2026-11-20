@@ -3,7 +3,7 @@ namespace Harness.Core;
 public sealed record TokenUsage(long? Input, long? Output, string Source, long? ProviderTotal = null,
     long? CacheHitsIncludedInInput = null, long? CacheMissesIncludedInInput = null,
     long? ReasoningIncludedInOutput = null);
-public enum AttemptOutcome { Pending, Invoked, Succeeded, Cancelled, RateLimited, Unknown }
+public enum AttemptOutcome { Pending, Invoked, Succeeded, Cancelled, RateLimited, Unknown, NotSent }
 
 public sealed record ModelAttempt(Guid Id, Guid OperationId, Guid RunId, string Role, string? TaskId,
     ModelRoute Route, DateTimeOffset CreatedAt, AttemptOutcome Outcome = AttemptOutcome.Pending,
@@ -17,7 +17,7 @@ public sealed record UsageSummary(int Operations, int Attempts, int Retries, int
 
     public static UsageSummary From(IEnumerable<ModelAttempt> records)
     {
-        var attempts = records.Where(record => record.Outcome != AttemptOutcome.Pending).ToArray();
+        var attempts = records.Where(record => record.Outcome is not (AttemptOutcome.Pending or AttemptOutcome.NotSent)).ToArray();
         var operations = attempts.Select(record => record.OperationId).Distinct().Count();
         return new(operations, attempts.Length, attempts.Length - operations,
             attempts.Count(record => record.Tokens?.Input == null || record.Tokens?.Output == null),

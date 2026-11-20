@@ -14,6 +14,11 @@ public interface IModelConnection
     Task<ModelTurn> TurnAsync(string modelId, string input, CancellationToken cancellationToken);
 }
 
+public interface IBoundedModelConnection : IModelConnection
+{
+    Task<ModelTurn> TurnBoundedAsync(string modelId, string input, int maxOutputTokens, CancellationToken cancellationToken);
+}
+
 public sealed class ModelCatalog
 {
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, CatalogSnapshot> snapshots =

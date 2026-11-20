@@ -148,6 +148,7 @@ internal static class CsvCodingFixture
         var run = journal?.Snapshot();
         var profile = run?.Models;
         var live = run?.RunProviders != null;
+        var bounds = live ? run!.ProviderBounds ?? throw new InvalidOperationException("Provider request bounds are missing.") : null;
         if (run?.RunProviders is { } providers)
             connections = providers.Select(connect ?? throw new InvalidOperationException("Provider factory unavailable.")).ToArray();
         var catalog = new ModelCatalog();
@@ -164,7 +165,11 @@ internal static class CsvCodingFixture
         {
             journal?.SetCatalog(routes);
         }
-        var turns = new TrackedModelTurns(new ModelRouter(catalog, connections), journal, live);
+        var router = new ModelRouter(catalog, connections);
+        if (bounds != null)
+            foreach (var route in new[] { profile!.Planner!, profile.Reviewer! }.Concat(profile.Workers!).Distinct())
+                _ = router.Bind(route, bounds.MaxOutputTokens);
+        var turns = new TrackedModelTurns(router, journal, bounds);
         var planned = resume
             ? journal!.SavedPlan() ?? throw new InvalidOperationException("No durable CSV plan.")
             : await ModelPlanner.PlanAsync(turns, profile?.Planner ?? new(planner.Id, "shared"), "Verify a CSV round trip",
