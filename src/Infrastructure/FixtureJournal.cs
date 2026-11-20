@@ -6,7 +6,7 @@ namespace Harness.Infrastructure;
 public sealed class FixtureJournal
 {
     public sealed record State(FixtureRun? Run, Dictionary<Guid, Reply> Receipts, ModelAttempt[]? Attempts = null,
-        Dictionary<string, ModelBinding>? Bindings = null, ToolAction[]? Actions = null, PlannedTask[]? Plan = null, VerifiedIntegration? FinalIntegration = null, bool FinalPublished = false, TokenBudget? TokenBudget = null, int WorkerLimit = 2);
+        Dictionary<string, ModelBinding>? Bindings = null, ToolAction[]? Actions = null, PlannedTask[]? Plan = null, VerifiedIntegration? FinalIntegration = null, bool FinalPublished = false, TokenBudget? TokenBudget = null, int WorkerLimit = 2, ProjectContext? Project = null);
 
     private readonly string path;
     private State state;
@@ -27,7 +27,12 @@ public sealed class FixtureJournal
             : new(null, []);
     }
 
-    public Reply Execute(Command command)
+    public Reply? FindReceipt(Guid id)
+    {
+        lock (gate) return state.Receipts.GetValueOrDefault(id);
+    }
+
+    public Reply Execute(Command command, ProjectContext? resolvedProject = null)
     {
         lock (gate)
         {
@@ -35,6 +40,13 @@ public sealed class FixtureJournal
             var run = state.Run;
             if (state.Receipts.TryGetValue(command.Id, out var saved))
                 return saved;
+            if (command.SelectProject != null)
+            {
+                if (resolvedProject == null) return new("Select a Git repository and a valid base revision.", run);
+                var selectedProject = new Reply("Project selected.", run, Project: resolvedProject);
+                Save(state with { Project = resolvedProject, Receipts = new(state.Receipts) { [command.Id] = selectedProject } });
+                return selectedProject;
+            }
             if (text == "/help")
                 return new("/goal <text>, /status, /workers, /usage, /budget, /models, /model, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /help, /steer planner|task:<id> <message>. Plain text adds direction.", run);
             if (text == "/workers" || text.StartsWith("/workers ", StringComparison.Ordinal))
@@ -76,7 +88,8 @@ public sealed class FixtureJournal
                 return SwitchModel(command.Id, text, run);
             if (text == "/status")
                 return new(run == null ? "No fixture run." : run.Lifecycle != RunLifecycle.Running ?
-                    run.Lifecycle.ToString() : coding ? run.Events[^1].Text : $"Checkpoint {run.Steps}/20", run);
+                    run.Lifecycle.ToString() : coding ? run.Events[^1].Text : $"Checkpoint {run.Steps}/20", run,
+                    Workers: new WorkerStatus(workQueue?.Occupancy.Active ?? 0, state.WorkerLimit), Project: state.Project);
             if (text.StartsWith("/steer ", StringComparison.Ordinal))
             {
                 var parts = text.Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
@@ -99,7 +112,7 @@ public sealed class FixtureJournal
             {
                 detail = text[6..].Trim();
                 if (run is null || run.Steps == 20)
-                    run = new(Guid.NewGuid(), detail, 0, []);
+                    run = new(Guid.NewGuid(), detail, 0, [], Project: state.Project);
                 else
                     run = run with { Goal = detail };
                 kind = "Goal";

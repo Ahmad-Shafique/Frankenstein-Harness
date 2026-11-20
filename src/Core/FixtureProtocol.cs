@@ -1,10 +1,13 @@
 namespace Harness.Core;
 
-public sealed record Command(Guid Id, string Text);
+public sealed record Command(Guid Id, string Text, ProjectSelection? SelectProject = null);
 public sealed record RunEvent(int Number, string Kind, string Text, string? Target = null, Guid? MessageId = null, string? RequestId = null, Guid? ActionId = null);
-public sealed record FixtureRun(Guid Id, string Goal, int Steps, RunEvent[] Events, RunLifecycle Lifecycle = RunLifecycle.Running);
+public sealed record FixtureRun(Guid Id, string Goal, int Steps, RunEvent[] Events, RunLifecycle Lifecycle = RunLifecycle.Running, ProjectContext? Project = null);
 public enum RunLifecycle { Running, Paused, Cancelled, Completed, Rejected }
-public sealed record Reply(string Message, FixtureRun? Run, UsageSummary? Usage = null, ToolAction[]? Approvals = null, BudgetSummary? Budget = null, WorkerStatus? Workers = null);
+public sealed record Reply(string Message, FixtureRun? Run, UsageSummary? Usage = null, ToolAction[]? Approvals = null, BudgetSummary? Budget = null, WorkerStatus? Workers = null, ProjectContext? Project = null);
+
+public sealed record ProjectSelection(string Directory, string Revision);
+public sealed record ProjectContext(string Root, string BaseCommit, bool HasLocalEdits);
 
 public sealed record WorkerStatus(int Active, int Limit)
 {

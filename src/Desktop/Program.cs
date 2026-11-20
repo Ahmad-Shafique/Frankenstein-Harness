@@ -34,6 +34,25 @@ internal static class Program
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         var window = new Window { Title = "Harness", Width = 760, Height = 530, MinWidth = 420, MinHeight = 320 };
         var status = new TextBlock { Margin = new Thickness(0, 0, 0, 12), TextWrapping = TextWrapping.Wrap };
+        var projectLabel = new TextBlock { Text = "No project selected", TextWrapping = TextWrapping.Wrap };
+        var revision = new TextBox { Text = "HEAD", Width = 110, ToolTip = "Git base revision" };
+        var chooseProject = new Button { Content = "Select project", Margin = new Thickness(8, 0, 0, 0) };
+        var workerLimit = new TextBox { Width = 42, Text = "2", ToolTip = "Worker limit from 1 through 20" };
+        var applyWorkers = new Button { Content = "Set workers", Margin = new Thickness(8, 0, 0, 0) };
+        var workers = new TextBlock { Margin = new Thickness(8, 3, 0, 0), Text = "Workers" };
+        var settings = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
+        var projectRow = new WrapPanel { Margin = new Thickness(0, 4, 0, 4) };
+        projectRow.Children.Add(new TextBlock { Text = "Base revision", Margin = new Thickness(0, 3, 8, 0) });
+        projectRow.Children.Add(revision);
+        projectRow.Children.Add(chooseProject);
+        var workerRow = new WrapPanel();
+        workerRow.Children.Add(workerLimit);
+        workerRow.Children.Add(applyWorkers);
+        workerRow.Children.Add(workers);
+        settings.Children.Add(projectLabel);
+        settings.Children.Add(projectRow);
+        settings.Children.Add(workerRow);
+        var notice = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var timeline = new ListBox();
         var command = new TextBox { MinHeight = 30, Margin = new Thickness(0, 10, 8, 0), ToolTip = "Enter /help for commands" };
         var send = new Button { Content = "Send", MinWidth = 70, Margin = new Thickness(0, 10, 0, 0) };
@@ -44,7 +63,11 @@ internal static class Program
         var layout = new DockPanel { Margin = new Thickness(18) };
         DockPanel.SetDock(status, Dock.Top);
         DockPanel.SetDock(composer, Dock.Bottom);
+        DockPanel.SetDock(settings, Dock.Top);
+        DockPanel.SetDock(notice, Dock.Bottom);
+        layout.Children.Add(settings);
         layout.Children.Add(status);
+        layout.Children.Add(notice);
         layout.Children.Add(composer);
         layout.Children.Add(timeline);
         window.Content = layout;
@@ -61,6 +84,7 @@ internal static class Program
         var latestEvent = 0;
         Guid? currentRun = null;
         Command? pending = null;
+        Command? projectRequest = null;
 
         void Open()
         {
@@ -73,16 +97,23 @@ internal static class Program
         {
             if (busy) return;
             busy = true;
-            send.IsEnabled = false;
+            send.IsEnabled = chooseProject.IsEnabled = applyWorkers.IsEnabled = false;
             try
             {
                 var reply = await FixtureClient.SendAsync(pipe, request, CancellationToken.None);
+                if (reply.Project is { } project)
+                    projectLabel.Text = $"{project.Root} · {project.BaseCommit[..Math.Min(12, project.BaseCommit.Length)]}" +
+                        (project.HasLocalEdits ? " · Local edits at selection" : "");
+                if (reply.Workers is { } workerStatus)
+                    workers.Text = $"Workers {workerStatus.Active}/{workerStatus.Limit}" +
+                        (workerStatus.Draining ? " · draining" : "");
                 if (reply.Run is { } run && (currentRun != run.Id || run.Events.Length >= latestEvent))
                 {
                     var completed = currentRun == run.Id && latestEvent > 0 && tray.Text == "Harness working" && run.Steps == 20;
                     currentRun = run.Id;
                     latestEvent = run.Events.Length;
-                    status.Text = $"{run.Goal}\nRun {run.Id} · checkpoint {run.Steps}/20";
+                    status.Text = $"{run.Goal}\nRun {run.Id} · checkpoint {run.Steps}/20" +
+                        (run.Project is { } selected ? $"\nFixture project: {selected.Root} at {selected.BaseCommit}" : "");
                     timeline.Items.Clear();
                     foreach (var item in run.Events)
                         timeline.Items.Add($"{item.Number}. {item.Kind}  {item.Text}");
@@ -107,7 +138,8 @@ internal static class Program
                 {
                     pending = null;
                     if (command.Text == request.Text) command.Clear();
-                    status.Text += $"\n{reply.Message}";
+                    notice.Text = reply.Message;
+                    if (request.SelectProject != null) projectRequest = null;
                 }
             }
             catch (Exception error) when (error is IOException or OperationCanceledException or UnauthorizedAccessException)
@@ -118,7 +150,7 @@ internal static class Program
             finally
             {
                 busy = false;
-                send.IsEnabled = true;
+                send.IsEnabled = chooseProject.IsEnabled = applyWorkers.IsEnabled = true;
             }
         }
 
@@ -129,6 +161,24 @@ internal static class Program
             await ExchangeAsync(pending, true);
         }
 
+        chooseProject.Click += async (_, _) =>
+        {
+            using var picker = new Forms.FolderBrowserDialog { Description = "Select a Git project folder" };
+            if (picker.ShowDialog() != Forms.DialogResult.OK) return;
+            var selection = new ProjectSelection(picker.SelectedPath, revision.Text.Trim());
+            if (projectRequest?.SelectProject != selection)
+                projectRequest = new Command(Guid.NewGuid(), "", selection);
+            await ExchangeAsync(projectRequest, true);
+        };
+        applyWorkers.Click += async (_, _) =>
+        {
+            if (!int.TryParse(workerLimit.Text, out var limit) || limit is < 1 or > 20)
+            {
+                notice.Text = "Enter a worker limit from 1 through 20.";
+                return;
+            }
+            await ExchangeAsync(new Command(Guid.NewGuid(), $"/workers {limit}"), true);
+        };
         send.Click += async (_, _) => await SubmitAsync();
         command.KeyDown += async (_, e) =>
         {

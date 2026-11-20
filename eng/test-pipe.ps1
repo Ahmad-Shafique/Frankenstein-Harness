@@ -11,9 +11,29 @@ function Send([string] $Command, [guid] $Id = [guid]::NewGuid()) {
     if ($LASTEXITCODE) { throw "Client exited with $LASTEXITCODE." }
     $raw | ConvertFrom-Json
 }
+$null = New-Item -ItemType Directory -Force -Path $Directory
+$project = Join-Path $Directory 'project fixture'
+& "$PSScriptRoot/new-csv-fixture.ps1" $project | Out-Host
+$baseRevision = git -C $project rev-parse HEAD
+$fixtureFile = Join-Path $project 'people.csv'
+Add-Content -LiteralPath $fixtureFile '9,Local edit'
+$localHash = (Get-FileHash -LiteralPath $fixtureFile).Hash
+function Select-Project([string] $Revision, [guid] $Id) {
+    $raw = & $dotnet $coordinator select-project $pipeName $Id $project $Revision
+    if ($LASTEXITCODE) { throw 'Project client failed.' }
+    $raw | ConvertFrom-Json
+}
 $server = Start-Coordinator
 try {
     $id = [guid]::NewGuid()
+    $selectionId = [guid]::NewGuid()
+    $invalid = Select-Project '--help' ([guid]::NewGuid())
+    if ($null -ne $invalid.Project) { throw 'Invalid revision was accepted.' }
+    $projectChoice = Select-Project $baseRevision $selectionId
+    $projectReplay = Select-Project 'invalid' $selectionId
+    if ($projectChoice.Project.BaseCommit -ne $baseRevision -or !$projectChoice.Project.HasLocalEdits -or
+        $projectChoice.Project.Root -ne (Resolve-Path -LiteralPath $project).ProviderPath -or
+        $projectReplay.Project.BaseCommit -ne $baseRevision) { throw 'Project selection failed.' }
     $first = Send '/goal Reconnect fixture' $id
     $direction = Send 'Keep the CSV header'
     $replay = Send '/goal Reconnect fixture' $id
@@ -41,6 +61,12 @@ try {
         $recovered.Run.Events[$direction.Run.Events.Count - 1].Text -ne 'Keep the CSV header') {
         throw 'Coordinator failed to recover the fixture journal.'
     }
+    if ($first.Run.Project.BaseCommit -ne $baseRevision -or $recovered.Project.BaseCommit -ne $baseRevision -or
+        $recovered.Run.Project.BaseCommit -ne $baseRevision -or $recovered.Workers.Limit -ne 2 -or
+        (Get-FileHash -LiteralPath $fixtureFile).Hash -ne $localHash -or (git -C $project rev-parse HEAD) -ne $baseRevision) {
+        throw 'Project, run snapshot, or local edit was not preserved.'
+    }
+    Write-Output 'PASS selected Git base, dirty checkout preservation, and durable project and worker status'
     Write-Output "PASS reconnect, command replay, and coordinator restart for $($first.Run.Id)"
 } finally {
     if (!$server.HasExited) { Stop-Process -Id $server.Id }

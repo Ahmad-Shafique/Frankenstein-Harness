@@ -38,7 +38,7 @@ internal static class FixtureServer
                     var line = await reader.ReadLineAsync(iteration.Token);
                     if (line != null && JsonSerializer.Deserialize<Command>(line) is { } command)
                     {
-                        var reply = journal.Execute(command);
+                        var reply = await ProjectIntake.ExecuteAsync(journal, command);
                         if (csvRepository != null && reply.Run?.Lifecycle == RunLifecycle.Cancelled)
                             await runStop.CancelAsync();
                         await writer.WriteLineAsync(JsonSerializer.Serialize(reply).AsMemory(), iteration.Token);

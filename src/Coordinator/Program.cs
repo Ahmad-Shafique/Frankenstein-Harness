@@ -16,6 +16,14 @@ if (args is ["serve", var directory, var serverPipe])
 if (args is ["serve-csv", _, _, _, _] or ["serve-csv", _, _, _, _, "--hold-after-draft" or "--hold-before-ref" or "--hold-after-ref" or "--approve-draft" or "--hold-child-process" or "--budget-fixture" or "--worker-limit-fixture"])
     return await FixtureServer.RunAsync(args[1], args[2], Path.GetFullPath(args[3]), Path.GetFullPath(args[4]), args.ElementAtOrDefault(5));
 
+if (args is ["select-project", var projectPipe, var selectionId, var projectDirectory, var revision])
+{
+    var reply = await FixtureClient.SendAsync(projectPipe,
+        new Command(Guid.Parse(selectionId), "", new ProjectSelection(projectDirectory, revision)), default);
+    Console.WriteLine(JsonSerializer.Serialize(reply));
+    return 0;
+}
+
 if (args is ["send", var clientPipe, var id, var command])
 {
     var reply = await FixtureClient.SendAsync(clientPipe, new Command(Guid.Parse(id), command), default);
