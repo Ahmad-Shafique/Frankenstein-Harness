@@ -13,6 +13,8 @@ public sealed record VerifiedIntegration(string Ref, string Previous, string Can
 
 public sealed class GitIntegration(string repository, string scratch)
 {
+    private static readonly SemaphoreSlim WorktreeCommands = new(1, 1);
+
     public async Task<string?> VerifyAsync(
         string integrationRef, string candidateCommit, Func<string, Task<bool>> check,
         Func<VerifiedIntegration, Task>? beforePublish = null, Func<VerifiedIntegration, Task>? afterPublish = null)
@@ -73,6 +75,14 @@ public sealed class GitIntegration(string repository, string scratch)
         return "published";
     }
 
-    public static Task<GitResult> RunAsync(string directory, params string[] arguments) =>
-        SupervisedProcess.RunAsync(SupervisedProcess.StartInfo("git", directory, arguments));
+    public static async Task<GitResult> RunAsync(string directory, params string[] arguments)
+    {
+        var start = SupervisedProcess.StartInfo("git", directory, arguments);
+        if (arguments.FirstOrDefault() != "worktree") return await SupervisedProcess.RunAsync(start);
+
+        // Git enumerates the shared worktree registry even when removing a single worktree.
+        await WorktreeCommands.WaitAsync();
+        try { return await SupervisedProcess.RunAsync(start); }
+        finally { WorktreeCommands.Release(); }
+    }
 }
