@@ -1,3 +1,4 @@
+using Harness.Providers;
 using System.IO.Pipes;
 using System.Text.Json;
 using Harness.Core;
@@ -12,6 +13,14 @@ internal static class FixtureServer
             Path.Combine(directory, "coordinator.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         var journal = new FixtureJournal(directory, csvRepository != null);
         journal.SetCatalog(CsvCodingFixture.AvailableRoutes(projectLaunch: csvRepository == null));
+        using var handler = new HttpClientHandler { AllowAutoRedirect = false };
+        using var http = new HttpClient(handler);
+        var providers = new ProviderCommands(journal, configuration =>
+        {
+            if (!OperatingSystem.IsWindows()) throw new IOException("Windows Credential Manager is unavailable.");
+            var password = WindowsCredential.ReadGenericPassword(configuration.CredentialTarget);
+            return new DeepSeekConnection(configuration.Id, http, () => password);
+        });
         using var stop = new CancellationTokenSource();
         using var runStop = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
         var progress = csvRepository == null
@@ -39,7 +48,9 @@ internal static class FixtureServer
                     var line = await reader.ReadLineAsync(iteration.Token);
                     if (line != null && JsonSerializer.Deserialize<Command>(line) is { } command)
                     {
-                        var reply = await ProjectIntake.ExecuteAsync(journal, command);
+                        var reply = command.SelectProject == null && command.Text.TrimStart().StartsWith("/provider ", StringComparison.Ordinal)
+                            ? await providers.ExecuteAsync(command, iteration.Token)
+                            : await ProjectIntake.ExecuteAsync(journal, command);
                         if (csvRepository != null && reply.Run?.Lifecycle == RunLifecycle.Cancelled)
                             await runStop.CancelAsync();
                         await writer.WriteLineAsync(JsonSerializer.Serialize(reply).AsMemory(), iteration.Token);

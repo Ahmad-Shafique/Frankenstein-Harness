@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Harness.Core;
+using Harness.Infrastructure;
 using Harness.Providers;
 
 internal static class DeepSeekContracts
@@ -40,6 +41,49 @@ internal static class DeepSeekContracts
                     ReferenceEquals(catalog.Get(connection.Id), list), $"DeepSeek {status} redaction and catalog retention");
             }
         }
+    }
+
+    public static async Task VerifyConfigurationAsync(string directory, Action<bool, string> check)
+    {
+        var journal = new FixtureJournal(directory);
+        var project = new ProjectContext(directory, new string('a', 40), false);
+        journal.Execute(new(Guid.NewGuid(), "", new(directory, "HEAD")), project);
+        using var transport = new ContractTransport();
+        using var http = new HttpClient(transport);
+        var lookups = 0;
+        IModelConnection Connect(ProviderConnection configuration)
+        {
+            if (configuration.CredentialTarget != "Fixture Credential") throw new IOException("secret detail");
+            lookups++;
+            return new DeepSeekConnection(configuration.Id, http, () => "synthetic-key");
+        }
+
+        var coordinator = new ProviderCommands(journal, Connect);
+        var configured = await coordinator.ExecuteAsync(new(Guid.NewGuid(),
+            "/provider add-deepseek work-deepseek Fixture Credential"), default);
+        var refresh = new Command(Guid.NewGuid(), "/provider refresh work-deepseek");
+        var discovered = await coordinator.ExecuteAsync(refresh, default);
+        var replay = await coordinator.ExecuteAsync(refresh, default);
+        check(configured.Message.StartsWith("Provider connection saved", StringComparison.Ordinal) &&
+            discovered.Message == "Discovered 1 models for work-deepseek." && replay.Message == discovered.Message &&
+            lookups == 1 && journal.Execute(new(Guid.NewGuid(), "/models")).Message == "work-deepseek/example-model",
+            "configured provider refresh publishes discovered routes and replays without new HTTP traffic");
+
+        var profile = journal.Execute(new(Guid.NewGuid(), "/profile planner work-deepseek/example-model"));
+        transport.Status = HttpStatusCode.ServiceUnavailable;
+        var failed = await coordinator.ExecuteAsync(refresh with { Id = Guid.NewGuid() }, default);
+        var reopened = new FixtureJournal(directory);
+        var models = reopened.Execute(new(Guid.NewGuid(), "/models"));
+        var providers = reopened.Execute(new(Guid.NewGuid(), "/providers"));
+        var savedProfile = reopened.Execute(new(Guid.NewGuid(), "/profile"));
+        var state = File.ReadAllText(Path.Combine(directory, "fixture.json"));
+        check(profile.Message == "Project model profile saved." &&
+            failed.Message.Contains("Temporary") && !failed.Message.Contains("sensitive body") &&
+            reopened.Provider("work-deepseek")?.CredentialTarget == "Fixture Credential" &&
+            models.Message == "work-deepseek/example-model" && providers.Message.Contains("Temporary") &&
+            savedProfile.Message.Contains("example-model") &&
+            !state.Contains("synthetic-key") && !state.Contains("sensitive body"),
+            "failed provider refresh preserves catalog and profile with redacted diagnostics across restart");
     }
 
     private sealed class ContractTransport : HttpMessageHandler

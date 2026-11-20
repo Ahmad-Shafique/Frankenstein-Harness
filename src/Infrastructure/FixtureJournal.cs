@@ -7,7 +7,8 @@ public sealed class FixtureJournal
 {
     public sealed record State(FixtureRun? Run, Dictionary<Guid, Reply> Receipts, ModelAttempt[]? Attempts = null,
         Dictionary<string, ModelBinding>? Bindings = null, ToolAction[]? Actions = null, PlannedTask[]? Plan = null, VerifiedIntegration? FinalIntegration = null, bool FinalPublished = false, TokenBudget? TokenBudget = null, int WorkerLimit = 2, ProjectContext? Project = null,
-        Dictionary<string, ProjectModelProfile>? Profiles = null);
+        Dictionary<string, ProjectModelProfile>? Profiles = null, ProviderConnection[]? Providers = null,
+        ProviderCatalogStatus[]? ProviderCatalogs = null);
 
     private readonly string path;
     private State state;
@@ -16,7 +17,9 @@ public sealed class FixtureJournal
     private readonly bool coding;
     private WorkQueue? workQueue;
     private TaskCompletionSource limitChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private ModelRoute[] routes = [];
+    private ModelRoute[] fixtureRoutes = [];
+    private ModelRoute[] Routes() => [.. fixtureRoutes,
+        .. (state.ProviderCatalogs ?? []).SelectMany(entry => entry.Snapshot?.Models ?? []).Select(model => model.Route)];
     public FixtureJournal(string directory, bool coding = false)
     {
         this.coding = coding;
@@ -52,8 +55,13 @@ public sealed class FixtureJournal
             {
                 if (coding || run is { Steps: < 20 }) return new("Finish the active run before launching CSV.", run);
                 if (state.Project == null) return new("Select a Git project and base revision first.", run);
+                var profile = SelectedProfile();
+                var configured = new[] { profile?.Planner, profile?.Reviewer }.OfType<ModelRoute>()
+                    .Concat(profile?.Workers ?? []);
+                if (configured.Any(route => !fixtureRoutes.Contains(route)))
+                    return new("Offline CSV requires fixture model routes in the project profile.", run);
                 run = new FixtureRun(Guid.NewGuid(), "Verify a CSV round trip", 0, [],
-                    Project: state.Project, ProjectCsv: true, Models: SelectedProfile());
+                    Project: state.Project, ProjectCsv: true, Models: profile);
                 run = Append(run, "Goal", run.Goal);
                 var launch = new Reply("Offline CSV run queued.", run, Project: state.Project);
                 Save(state with
@@ -66,7 +74,7 @@ public sealed class FixtureJournal
             if (text == "/profile" || text.StartsWith("/profile ", StringComparison.Ordinal))
                 return ProjectProfile(command.Id, text, run);
             if (text == "/help")
-                return new("/goal <text>, /run-csv, /status, /workers, /usage, /budget, /models, /model, /profile, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /help, /steer planner|task:<id> <message>. Plain text adds direction.", run);
+                return new("/goal <text>, /run-csv, /status, /workers, /usage, /budget, /models, /model, /profile, /providers, /provider, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /help, /steer planner|task:<id> <message>. Plain text adds direction.", run);
             if (text == "/workers" || text.StartsWith("/workers ", StringComparison.Ordinal))
                 return Workers(command.Id, text, run);
             if (text == "/budget")
@@ -99,9 +107,19 @@ public sealed class FixtureJournal
                 return DecideApproval(command.Id, text, run);
             if (text is "/pause" or "/resume" or "/cancel" || text.StartsWith("/cancel ", StringComparison.Ordinal))
                 return ChangeLifecycle(command.Id, text, run);
+            if (text == "/providers")
+            {
+                var summaries = (state.Providers ?? []).Select(provider =>
+                {
+                    var catalog = (state.ProviderCatalogs ?? []).FirstOrDefault(item => item.Id == provider.Id);
+                    var freshness = catalog?.Failure ?? (catalog?.Snapshot == null ? "not refreshed" : "available");
+                    return $"{provider.Id} · DeepSeek · {freshness} · {catalog?.Snapshot?.Models.Count ?? 0} models";
+                }).ToArray();
+                return new(summaries.Length == 0 ? "No provider connections configured." : string.Join("\n", summaries), run);
+            }
             if (text == "/models" || (text.StartsWith("/models ", StringComparison.Ordinal) &&
                 IsBindingTarget(text[8..])))
-                return new(string.Join("\n", routes.Select(route => $"{route.ConnectionId}/{route.ModelId}")), run);
+                return new(string.Join("\n", Routes().Select(route => $"{route.ConnectionId}/{route.ModelId}")), run);
             if (text.StartsWith("/model ", StringComparison.Ordinal))
                 return SwitchModel(command.Id, text, run);
             if (text == "/status")
@@ -168,7 +186,7 @@ public sealed class FixtureJournal
         var selected = new List<ModelRoute>();
         foreach (var key in parts.Skip(2))
         {
-            var route = routes.FirstOrDefault(candidate => $"{candidate.ConnectionId}/{candidate.ModelId}" == key);
+            var route = Routes().FirstOrDefault(candidate => $"{candidate.ConnectionId}/{candidate.ModelId}" == key);
             if (route == null) return new($"Model route unavailable: {key}.", run);
             selected.Add(route);
         }
@@ -397,9 +415,57 @@ public sealed class FixtureJournal
         }
     }
 
+    public ProviderConnection? Provider(string id)
+    {
+        lock (gate) return (state.Providers ?? []).FirstOrDefault(provider => provider.Id == id);
+    }
+
+    public Reply SaveProvider(Guid commandId, ProviderConnection connection)
+    {
+        lock (gate)
+        {
+            if (state.Receipts.TryGetValue(commandId, out var saved)) return saved;
+            var run = state.Run;
+            if (fixtureRoutes.Any(route => route.ConnectionId == connection.Id))
+                return new("Choose a connection ID distinct from fixture connections.", run);
+            var previous = (state.Providers ?? []).FirstOrDefault(provider => provider.Id == connection.Id);
+            var catalog = state.ProviderCatalogs ?? [];
+            if (previous != null && previous.CredentialTarget != connection.CredentialTarget)
+                catalog = catalog.Where(item => item.Id != connection.Id).ToArray();
+            var reply = new Reply("Provider connection saved. Use /provider refresh " + connection.Id + ".", run);
+            Save(state with
+            {
+                Providers = [.. (state.Providers ?? []).Where(provider => provider.Id != connection.Id), connection],
+                ProviderCatalogs = catalog,
+                Receipts = new(state.Receipts) { [commandId] = reply }
+            });
+            return reply;
+        }
+    }
+
+    public Reply SaveProviderRefresh(Guid commandId, ProviderConnection connection, CatalogSnapshot? snapshot, string? failure)
+    {
+        lock (gate)
+        {
+            if (state.Receipts.TryGetValue(commandId, out var saved)) return saved;
+            if (!(state.Providers ?? []).Contains(connection)) return new("Provider configuration changed during refresh.", state.Run);
+            var catalogs = state.ProviderCatalogs ?? [];
+            var previous = catalogs.FirstOrDefault(item => item.Id == connection.Id);
+            var status = new ProviderCatalogStatus(connection.Id, snapshot ?? previous?.Snapshot, failure);
+            var reply = new Reply(failure == null ? $"Discovered {snapshot!.Models.Count} models for {connection.Id}." :
+                $"Refresh failed for {connection.Id} ({failure}). Cached catalog retained if available.", state.Run);
+            Save(state with
+            {
+                ProviderCatalogs = [.. catalogs.Where(item => item.Id != connection.Id), status],
+                Receipts = new(state.Receipts) { [commandId] = reply }
+            });
+            return reply;
+        }
+    }
+
     public void SetCatalog(IEnumerable<ModelRoute> entries)
     {
-        lock (gate) routes = entries.Distinct().ToArray();
+        lock (gate) fixtureRoutes = entries.Distinct().ToArray();
     }
 
     private static bool IsBindingTarget(string target) =>
@@ -411,8 +477,9 @@ public sealed class FixtureJournal
         var parts = text.Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length != 3 || !IsBindingTarget(parts[1]))
             return new("Use /model planner|reviewer|task:<id> <connection>/<model>.", run);
-        var route = routes.FirstOrDefault(route => $"{route.ConnectionId}/{route.ModelId}" == parts[2]);
-        if (route == null) return new("Model route is unavailable. Use /models.", run);
+        var route = Routes().FirstOrDefault(route => $"{route.ConnectionId}/{route.ModelId}" == parts[2]);
+        if (route == null || !fixtureRoutes.Contains(route))
+            return new("Model route is unavailable for this offline run. Use /models.", run);
 
         var bindings = new Dictionary<string, ModelBinding>(state.Bindings ?? [], StringComparer.Ordinal);
         var binding = bindings.GetValueOrDefault(parts[1]) ?? new(null, null, 0);
@@ -477,7 +544,7 @@ public sealed class FixtureJournal
                 throw new InvalidOperationException("The previous tool action is unresolved.");
 
             var selected = binding.Pending ?? binding.Effective ?? defaultRoute;
-            if (!routes.Contains(selected)) throw new InvalidOperationException("Selected model route is unavailable.");
+            if (!fixtureRoutes.Contains(selected)) throw new InvalidOperationException("Selected model route is unavailable.");
             var generation = checked(binding.Generation + 1);
             bindings[target] = new(selected, null, generation);
             if (binding.Pending != null)

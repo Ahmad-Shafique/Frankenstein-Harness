@@ -8,6 +8,9 @@ public sealed record Reply(string Message, FixtureRun? Run, UsageSummary? Usage 
 
 public sealed record ProjectModelProfile(ModelRoute? Planner = null, ModelRoute[]? Workers = null, ModelRoute? Reviewer = null);
 
+public sealed record ProviderConnection(string Id, string CredentialTarget);
+public sealed record ProviderCatalogStatus(string Id, CatalogSnapshot? Snapshot, string? Failure);
+
 public sealed record ProjectSelection(string Directory, string Revision);
 public sealed record ProjectContext(string Root, string BaseCommit, bool HasLocalEdits);
 
