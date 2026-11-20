@@ -158,12 +158,24 @@ public sealed class FixtureJournal
                     return new("Use /steer planner|task:<id> <message>.", run);
                 return RecordDirection(command.Id, run, parts[1], parts[2]);
             }
+            if (text == "/goal")
+                return new(run?.Goal ?? "No active goal.", run);
+            if ((coding || run is { ProjectCsv: true, Steps: < 20 }) &&
+                text.StartsWith("/goal ", StringComparison.Ordinal))
+            {
+                if (run == null || run.Steps == 20 || state.Plan != null)
+                    return new("Goal can be revised before the CSV plan is accepted.", run);
+                var revised = Append(run with { Goal = text[6..].Trim() }, "Goal", text[6..].Trim());
+                var revision = new Reply("Goal revised.", revised);
+                Save(state with { Run = revised, Receipts = new(state.Receipts) { [command.Id] = revision } });
+                return revision;
+            }
             if (text.Length == 0 || (text.StartsWith('/') && !text.StartsWith("/goal ", StringComparison.Ordinal)))
                 return new("Use /help for available commands.", run);
 
             if ((coding || activeProjectCancellation != null || run is { ProjectCsv: true, Steps: < 20 }) &&
                 text.StartsWith("/goal ", StringComparison.Ordinal))
-                return new("The CSV fixture goal is set when the coordinator starts.", run);
+                return new("Wait for the current CSV run to settle.", run);
             if ((coding || run is { ProjectCsv: true, Steps: < 20 }) && !text.StartsWith('/'))
                 return RecordDirection(command.Id, run, "planner", text);
 

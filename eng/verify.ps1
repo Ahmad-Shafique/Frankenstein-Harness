@@ -66,6 +66,7 @@ try {
             }
             if ($level -ge 3) {
                 Invoke-EvidenceCommand 'steering' './eng/test-steering.ps1' @($evidence)
+                Invoke-EvidenceCommand 'command-acceptance' './eng/test-acceptance.ps1' @($evidence)
             }
             if ($level -ge 4) {
                 foreach ($scenario in @(

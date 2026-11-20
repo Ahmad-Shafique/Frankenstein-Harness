@@ -31,6 +31,7 @@ internal static class CsvCodingFixture
     {
         Task Checkpoint() => journal?.WaitUntilRunningAsync(cancellationToken) ?? Task.CompletedTask;
         await Checkpoint();
+        string CurrentGoal() => journal?.Snapshot()?.Goal ?? "Verify a CSV round trip";
         const string header = "id,name";
         var integrationRef = runId is { } id ? $"refs/heads/harness/run-{id:N}" : "refs/heads/harness/csv-fixture";
         void Report(string message)
@@ -95,7 +96,7 @@ internal static class CsvCodingFixture
         {
             using var json = JsonDocument.Parse(input);
             var context = json.RootElement;
-            if (context.GetProperty("goal").GetString() != "Verify a CSV round trip" ||
+            if (context.GetProperty("goal").GetString() != CurrentGoal() ||
                 context.GetProperty("validationError").GetString()?.Contains("Unknown prerequisite missing",
                     StringComparison.Ordinal) != true ||
                 !context.GetProperty("direction").EnumerateArray().Any(message =>
@@ -172,7 +173,7 @@ internal static class CsvCodingFixture
         var turns = new TrackedModelTurns(router, journal, bounds);
         var planned = resume
             ? journal!.SavedPlan() ?? throw new InvalidOperationException("No durable CSV plan.")
-            : await ModelPlanner.PlanAsync(turns, profile?.Planner ?? new(planner.Id, "shared"), "Verify a CSV round trip",
+            : await ModelPlanner.PlanAsync(turns, profile?.Planner ?? new(planner.Id, "shared"), CurrentGoal,
             proposed =>
             {
                 if (proposed.Length != expected.Length || expected.Any(required =>
@@ -301,7 +302,7 @@ internal static class CsvCodingFixture
                 var baseRevision = await CodingRun.Git(tree, "rev-parse", "HEAD");
                 var input = JsonSerializer.Serialize(new
                 {
-                    goal = "Verify a CSV round trip", task, baseRevision, format, draft,
+                    goal = CurrentGoal(), task, baseRevision, format, draft,
                     completedActionIds = actions.Where(action => action.VerifiedSha256 != null).Select(action => action.Id),
                     pendingActionIds = actions.Where(action => action.VerifiedSha256 == null).Select(action => action.Id),
                     direction = messages.Length == 0 ? direction : string.Join("\n", messages.Select(message => message.Text))
