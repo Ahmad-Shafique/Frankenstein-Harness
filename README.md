@@ -52,3 +52,5 @@ Run eng/verify.ps1 -Scope Policy -Milestone M4 from a clean committed checkout t
 ## Verified text edits
 
 With a Git project selected, the coordinator client accepts edit-project followed by the pipe name, command ID, project-relative file path, original text, and replacement text. It verifies that the original text occurs exactly once in the selected committed version of a regular tracked UTF-8 file. The accepted revision appears in /report. The current checkout stays available for normal review and adoption.
+
+Use propose-edit with the same pipe and command ID, followed by the file path, original fragment, instruction, and required replacement text. This uses the first configured provider worker and sends the selected fragment to that provider. Use /approvals to read the proposed replacement, then /approve or /deny with its action ID. An approved replacement is verified before integration.
