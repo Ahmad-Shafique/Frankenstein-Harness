@@ -59,6 +59,7 @@ try {
             Invoke-EvidenceCommand 'approval-denial' './eng/test-steering.ps1' @($evidence,'deny')
             Invoke-EvidenceCommand 'process-cancellation' './eng/test-steering.ps1' @($evidence,'cancel-child')
             Invoke-EvidenceCommand 'budget' './eng/test-steering.ps1' @($evidence,'budget')
+            Invoke-EvidenceCommand 'workers' './eng/test-steering.ps1' @($evidence,'workers')
         }
         $manifest.status = 'passed'
     } catch {

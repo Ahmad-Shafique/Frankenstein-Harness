@@ -6,13 +6,15 @@ namespace Harness.Infrastructure;
 public sealed class FixtureJournal
 {
     public sealed record State(FixtureRun? Run, Dictionary<Guid, Reply> Receipts, ModelAttempt[]? Attempts = null,
-        Dictionary<string, ModelBinding>? Bindings = null, ToolAction[]? Actions = null, PlannedTask[]? Plan = null, VerifiedIntegration? FinalIntegration = null, bool FinalPublished = false, TokenBudget? TokenBudget = null);
+        Dictionary<string, ModelBinding>? Bindings = null, ToolAction[]? Actions = null, PlannedTask[]? Plan = null, VerifiedIntegration? FinalIntegration = null, bool FinalPublished = false, TokenBudget? TokenBudget = null, int WorkerLimit = 2);
 
     private readonly string path;
     private State state;
     private readonly object gate = new();
 
     private readonly bool coding;
+    private WorkQueue? workQueue;
+    private TaskCompletionSource limitChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private ModelRoute[] routes = [];
     public FixtureJournal(string directory, bool coding = false)
     {
@@ -34,7 +36,9 @@ public sealed class FixtureJournal
             if (state.Receipts.TryGetValue(command.Id, out var saved))
                 return saved;
             if (text == "/help")
-                return new("/goal <text>, /status, /usage, /budget, /models, /model, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /help, /steer planner|task:<id> <message>. Plain text adds direction.", run);
+                return new("/goal <text>, /status, /workers, /usage, /budget, /models, /model, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /help, /steer planner|task:<id> <message>. Plain text adds direction.", run);
+            if (text == "/workers" || text.StartsWith("/workers ", StringComparison.Ordinal))
+                return Workers(command.Id, text, run);
             if (text == "/budget")
             {
                 var budget = SummarizeBudget();
@@ -114,6 +118,44 @@ public sealed class FixtureJournal
             Save(state with { Run = run, Receipts = receipts });
             return reply;
         }
+    }
+
+    private Reply Workers(Guid id, string text, FixtureRun? run)
+    {
+        var active = workQueue?.Occupancy.Active ?? 0;
+        if (text == "/workers")
+        {
+            var status = new WorkerStatus(active, state.WorkerLimit);
+            return new($"Workers {status.Active}/{status.Limit}{(status.Draining ? " draining" : "")}.", run, Workers: status);
+        }
+        if (!int.TryParse(text.AsSpan(9), System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out var limit) || limit is < 1 or > 20)
+            return new("Use /workers with an integer from 1 through 20.", run);
+        if (run == null || run.Steps == 20) return new("No active run.", run);
+
+        var updated = new WorkerStatus(active, limit);
+        run = Append(run, "Worker limit", limit.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        var reply = new Reply($"Workers {active}/{limit}{(updated.Draining ? " draining" : "")}.", run, Workers: updated);
+        Save(state with { Run = run, WorkerLimit = limit, Receipts = new(state.Receipts) { [id] = reply } });
+        workQueue?.SetLimit(limit);
+        var signal = limitChanged;
+        limitChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        signal.TrySetResult();
+        return reply;
+    }
+
+    public void AttachQueue(WorkQueue? queue)
+    {
+        lock (gate)
+        {
+            queue?.SetLimit(state.WorkerLimit);
+            workQueue = queue;
+        }
+    }
+
+    public Task WorkerLimitChanged()
+    {
+        lock (gate) return limitChanged.Task;
     }
 
     private Reply DecideApproval(Guid commandId, string text, FixtureRun? run)

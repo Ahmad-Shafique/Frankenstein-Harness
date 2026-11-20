@@ -8,17 +8,19 @@ internal sealed class CodingRun(string repository, string scratch, string integr
 {
     public async Task<bool> ExecuteAsync(IReadOnlyList<CodingTask> plan, Action<string> report, string? resumedTask = null,
         string? resumedTree = null, Func<VerifiedIntegration, Task>? beforeFinalPublish = null,
-        Func<VerifiedIntegration, Task>? afterFinalPublish = null, Func<Task>? checkpoint = null)
+        Func<VerifiedIntegration, Task>? afterFinalPublish = null, Func<Task>? checkpoint = null, FixtureJournal? journal = null)
     {
         var queue = new WorkQueue(plan.Select(task => task.Plan), limit);
         var tasks = plan.ToDictionary(task => task.Plan.Id);
         var workers = new Dictionary<Task<string>, WorkLease>();
         var integration = new GitIntegration(repository, scratch);
         var remaining = tasks.Count;
+        journal?.AttachQueue(queue);
         try
         {
             while (remaining > 0)
             {
+                var limitChange = journal?.WorkerLimitChanged();
                 while (true)
                 {
                     if (checkpoint != null) await checkpoint();
@@ -30,7 +32,10 @@ internal sealed class CodingRun(string repository, string scratch, string integr
                 }
 
                 if (workers.Count == 0) throw new InvalidOperationException("No eligible tasks remain.");
-                var finished = await Task.WhenAny(workers.Keys);
+                var completion = Task.WhenAny(workers.Keys);
+                if (limitChange != null && await Task.WhenAny(completion, limitChange) == limitChange && !completion.IsCompleted)
+                    continue;
+                var finished = await completion;
                 var completed = workers[finished];
                 workers.Remove(finished);
                 var candidate = await finished;
@@ -70,7 +75,8 @@ internal sealed class CodingRun(string repository, string scratch, string integr
         }
         finally
         {
-            await Task.WhenAll(workers.Keys);
+            try { await Task.WhenAll(workers.Keys); }
+            finally { journal?.AttachQueue(null); }
         }
 
         async Task<string> WorkAsync(CodingTask task, string tree, string head, bool resumed)

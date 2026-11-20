@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string] $Evidence, [ValidateSet("none","before","after","ref-before","ref-after","ref-diverged","pause","cancel","approve","deny","cancel-child","budget")][string] $Recovery = "none")
+param([Parameter(Mandatory)][string] $Evidence, [ValidateSet("none","before","after","ref-before","ref-after","ref-diverged","pause","cancel","approve","deny","cancel-child","budget","workers")][string] $Recovery = "none")
 $ErrorActionPreference = 'Stop'
 $coordinator = (Resolve-Path "$PSScriptRoot/../src/Coordinator/bin/Debug/net9.0/Coordinator.dll").ProviderPath
 $dotnet = (Get-Command dotnet).Source
@@ -21,6 +21,7 @@ $hold = switch ($Recovery) {
     'deny' { '--approve-draft' }
     'cancel-child' { '--hold-child-process' }
     'budget' { '--budget-fixture' }
+    'workers' { '--worker-limit-fixture' }
     'ref-before' { '--hold-before-ref' }
     'ref-after' { '--hold-after-ref' }
     'ref-diverged' { '--hold-before-ref' }
@@ -56,6 +57,14 @@ try {
     }
     $reviewSwitch = Send '/model reviewer fixture-review-alt/shared'
     if ($reviewSwitch.Run.Events[-1].Kind -ne 'Model switch queued') { throw 'Reviewer binding was not queued.' }
+    if ($Recovery -eq 'workers') {
+        foreach ($value in '0','21','1.5') {
+            if ((Send "/workers $value").Message -notmatch 'integer from 1 through 20') {
+                throw "Invalid worker limit accepted: $value"
+            }
+        }
+        if ((Send '/workers 1').Workers.Limit -ne 1) { throw 'Initial worker limit was not stored.' }
+    }
     $plannerDirection = Send 'Preserve quoted fields.'
     if ($Recovery -eq 'budget') {
         $blocked = Wait-Snapshot { param($events) $events.Text -contains 'budget exhausted' }
@@ -71,6 +80,24 @@ try {
         }
         Write-Output "PASS two worker slots competed, four turns ran, budget settled $($budget.Settled) reserved $($budget.Reserved)"
         return
+    }
+    if ($Recovery -eq 'workers') {
+        $limited = Wait-Snapshot { param($events) $events.Text -contains 'write draft schema' }
+        if (@($limited.Run.Events.Text -match '^started export ').Count -ne 0 -or (Send '/workers').Workers.Active -ne 1) {
+            throw 'Single-worker limit admitted the exporter early.'
+        }
+        $raiseId = [guid]::NewGuid()
+        $raised = Send '/workers 20' $raiseId
+        $replay = Send '/workers 20' $raiseId
+        if ($raised.Workers.Limit -ne 20 -or $replay.Run.Events[-1].Number -ne $raised.Run.Events[-1].Number) {
+            throw 'Worker limit update did not return an idempotent receipt.'
+        }
+        $null = Wait-Snapshot { param($events) @($events.Text -match '^started export ').Count -eq 1 }
+        $draining = Send '/workers 1'
+        if ($draining.Workers.Active -ne 2 -or !$draining.Workers.Draining) {
+            throw 'Lowering the limit did not drain the two occupied slots.'
+        }
+        $null = Send '/steer task:export Continue.'
     }
     $parallel = Wait-Snapshot { param($events) @($events.Text -match '^integrated export ').Count -eq 1 -and ($events.Text -contains 'write draft schema') }
     if (@($parallel.Run.Events.Text -match '^started import ').Count -ne 1 -or
@@ -106,6 +133,20 @@ try {
         Stop-Process -Id $server.Id
         $server.WaitForExit()
         $server = Start-Coordinator
+    }
+    if ($Recovery -eq 'workers') {
+        $deadline = [DateTime]::UtcNow.AddSeconds(5)
+        do {
+            $drained = (Send '/workers').Workers
+            if (!$drained.Draining) { break }
+            Start-Sleep -Milliseconds 100
+        } while ([DateTime]::UtcNow -lt $deadline)
+        if ($drained.Active -ne 1 -or $drained.Draining) { throw 'Export did not drain to one active worker.' }
+        Stop-Process -Id $server.Id
+        $server.WaitForExit()
+        $server = Start-Coordinator
+        if ((Send '/workers').Workers.Limit -ne 1) { throw 'Worker limit did not survive restart.' }
+        Write-Output 'PASS worker limit raised to 20, drained to 1, and survived restart'
     }
     $id = [guid]::NewGuid()
     $message = '/steer task:import Keep the column order.'

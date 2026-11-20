@@ -41,6 +41,11 @@ public sealed class WorkQueue
         }
     }
 
+    public (int Active, int Limit) Occupancy
+    {
+        get { lock (gate) return (active.Count, limit); }
+    }
+
     public void SetLimit(int value)
     {
         if (value is < 1 or > 20) throw new ArgumentOutOfRangeException(nameof(value));

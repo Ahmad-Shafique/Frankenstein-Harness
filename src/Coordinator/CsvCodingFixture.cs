@@ -183,7 +183,8 @@ internal static class CsvCodingFixture
             Func<Task>? synchronize = null, string? direction = null) =>
             new(task, async tree =>
             {
-                if (!resume && synchronize != null) await synchronize();
+                if (journal == null && !resume && synchronize != null) await synchronize();
+                if (hold == "--worker-limit-fixture" && task.Id == "export") await WaitForDirectionAsync("task:export");
                 var formatPath = Path.Combine(tree, "format.schema");
                 var format = File.Exists(formatPath) ? await File.ReadAllTextAsync(formatPath) : null;
                 var target = $"task:{task.Id}";
@@ -298,6 +299,8 @@ internal static class CsvCodingFixture
             _ => new CodingTask(task, _ => Task.CompletedTask, tree => Task.FromResult(RoundTrip(tree)), ReviewAsync)
         }).ToArray();
 
+        if (hold == "--worker-limit-fixture")
+            plan = plan.OrderBy(task => task.Plan.Id == "import" ? 0 : 1).ToArray();
         var runner = new CodingRun(repository, scratch, integrationRef, 2);
         var passed = await runner.ExecuteAsync(plan, Report, resume ? "import" : null, resumedTree,
             journal == null ? null : async intent =>
@@ -313,7 +316,7 @@ internal static class CsvCodingFixture
                     await Task.Delay(Timeout.Infinite, cancellationToken);
                 }
                 journal.MarkIntegrationPublished(intent.Candidate);
-            }, Checkpoint);
+            }, Checkpoint, journal);
         var accepted = await CodingRun.Git(repository, "rev-parse", integrationRef);
         Report($"accepted {accepted}");
         return passed ? 0 : 3;
