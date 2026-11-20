@@ -1,9 +1,9 @@
 # Build state
 
-Milestone M2 passed on a4f22774c86ae782cdaff8a46a9ac1fe47d9ddb6. The M2 receipt records provider proposal recovery from pending approval with no repeat model request. The full release remains open.
+The targeted Windows project checks passed on 9cfdbbe. M2 records both the test argument correction and the passing follow-up. The full release remains open.
 
-## Resume explicit project checks
+## Resume project check recovery
 
-Attach explicit user-selected verification to prepared project candidates and exercise ordinary source edits with passing and failing checks. Preserve exact candidate evidence and the original checkout. General tool policy and credentialed verification remain open.
+Run Milestone M2 on the integrated candidate. Extend checked project edits to reconcile the final integration intent across restart and make provider proposal checks selectable through the public command surface.
 
 Run & ./eng/verify.ps1 -Scope Milestone -Milestone M2 in regular same-user Windows PowerShell. No verification process is in flight.
