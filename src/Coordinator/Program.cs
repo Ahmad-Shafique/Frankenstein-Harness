@@ -24,22 +24,26 @@ if (args is ["select-project", var projectPipe, var selectionId, var projectDire
     return 0;
 }
 
-if (args is ["propose-edit", var proposalPipe, var proposalId, var target, var original, var instruction, var required])
+if (args is ["propose-edit", var proposalPipe, var proposalId, var target, var original, var instruction, var required, .. var proposalCheckArgs])
 {
+    if (!TryReadCheck(proposalCheckArgs, out var check))
+    {
+        Console.Error.WriteLine("Use propose-edit <pipe> <id> <file> <before> <instruction> <required> [--check <exe> [args...]].");
+        return 2;
+    }
     var reply = await FixtureClient.SendAsync(proposalPipe,
-        new Command(Guid.Parse(proposalId), "", EditProject: new(target, original, "", instruction, required)), default);
+        new Command(Guid.Parse(proposalId), "", EditProject: new(target, original, "", instruction, required, check)), default);
     Console.WriteLine(JsonSerializer.Serialize(reply));
     return 0;
 }
 
 if (args is ["edit-project", var editPipe, var editId, var file, var before, var after, .. var checkArgs])
 {
-    if (checkArgs.Length == 1 || (checkArgs.Length > 0 && checkArgs[0] != "--check"))
+    if (!TryReadCheck(checkArgs, out var check))
     {
         Console.Error.WriteLine("Use edit-project <pipe> <id> <file> <before> <after> [--check <exe> [args...]].");
         return 2;
     }
-    var check = checkArgs.Length == 0 ? null : new ProjectCheck(checkArgs[1], checkArgs[2..]);
     var reply = await FixtureClient.SendAsync(editPipe,
         new Command(Guid.Parse(editId), "", EditProject: new(file, before, after, Check: check)), default);
     Console.WriteLine(JsonSerializer.Serialize(reply));
@@ -71,3 +75,12 @@ var model = snapshot.Models[0];
 var turn = await connection.TurnAsync(model.Route.ModelId, "hello", default);
 Console.WriteLine(turn.Text);
 return 0;
+
+static bool TryReadCheck(string[] arguments, out ProjectCheck? check)
+{
+    check = null;
+    if (arguments.Length == 0) return true;
+    if (arguments is not ["--check", var executable, .. var parameters]) return false;
+    check = new(executable, parameters);
+    return true;
+}

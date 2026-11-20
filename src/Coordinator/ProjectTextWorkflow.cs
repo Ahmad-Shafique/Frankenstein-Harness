@@ -10,6 +10,36 @@ internal static class ProjectTextWorkflow
         FixtureJournal journal, CancellationToken cancellationToken,
         Func<ProviderConnection, IModelConnection>? connect = null)
     {
+        var integrationRef = $"refs/heads/harness/run-{runId:N}";
+        if (journal.IntegrationCheckpoint() is { Intent: { } intent } checkpoint)
+        {
+            if (intent.Ref != integrationRef || intent.Previous != project.BaseCommit ||
+                !string.Equals(Path.GetDirectoryName(intent.Worktree), Path.TrimEndingDirectorySeparator(scratch),
+                    StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("The integration intent does not belong to the checked edit.");
+            await journal.WaitUntilRunningAsync(cancellationToken);
+
+            if (Directory.Exists(intent.Worktree))
+            {
+                if (await CodingRun.Git(intent.Worktree, "rev-parse", "HEAD") != intent.Candidate ||
+                    await CodingRun.Git(intent.Worktree, "rev-parse", "--path-format=absolute", "--git-common-dir") !=
+                    await CodingRun.Git(project.Root, "rev-parse", "--path-format=absolute", "--git-common-dir") ||
+                    (await CodingRun.Git(intent.Worktree, "status", "--porcelain")).Length != 0)
+                    throw new InvalidDataException("The verification worktree changed.");
+            }
+
+            var git = new GitIntegration(project.Root, scratch);
+            var mode = checkpoint.Published
+                ? await CodingRun.Git(project.Root, "rev-parse", "--verify", intent.Ref) == intent.Candidate
+                    ? "observed" : throw new IOException("Published integration ref diverged.")
+                : await git.ReconcileAsync(intent);
+            journal.MarkIntegrationPublished(intent.Candidate);
+            if (Directory.Exists(intent.Worktree))
+                await CodingRun.Git(project.Root, "worktree", "remove", "--", intent.Worktree);
+            journal.RecordCodingEvent($"recovered integration {intent.Candidate} {mode}");
+            return true;
+        }
+
         if (edit.Check is { } check &&
             (!Path.IsPathFullyQualified(check.Executable) || !File.Exists(check.Executable) ||
                 (OperatingSystem.IsWindows() && !string.Equals(Path.GetExtension(check.Executable), ".exe", StringComparison.OrdinalIgnoreCase))))
@@ -51,10 +81,6 @@ internal static class ProjectTextWorkflow
                 "Propose a replacement for the supplied fragment. Return only the exact replacement text without Markdown.");
         }
 
-        var integrationRef = $"refs/heads/harness/run-{runId:N}";
-        var checkpoint = journal.IntegrationCheckpoint();
-        if (checkpoint.Intent != null)
-            throw new InvalidOperationException("This edit already reached its integration checkpoint.");
         await journal.WaitUntilRunningAsync(cancellationToken);
         string? recoveryTree = null;
         if (savedAction == null)

@@ -35,6 +35,7 @@ QueueContracts.Run(Check);
 if (args is [var fixture])
 {
     await GitContracts.RunAsync(fixture, Check);
+    await ProjectRecoveryContracts.RunAsync(fixture, Check);
     await DeepSeekContracts.VerifyRunAsync(fixture, Check);
     await DeepSeekContracts.VerifyCancellationAsync(fixture, Check);
     await DeepSeekContracts.VerifyProposalAsync(Path.GetDirectoryName(fixture)!, Check);
