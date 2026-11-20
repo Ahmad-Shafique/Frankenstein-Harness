@@ -17,8 +17,8 @@ $mutations = @(
        old = 'SummarizeBudget()!.Remaining < reserve'; new = 'SummarizeBudget()!.Remaining < 0';
        expected = 'concurrent workers cannot double-reserve budget' },
     @{ id = 'stale-tool-settlement'; path = 'src/Infrastructure/FixtureJournal.cs';
-       old = 'action.Generation != state.Bindings?.GetValueOrDefault(action.Target)?.Generation';
-       new = 'action.Generation < 0'; expected = 'Expected Stale tool action.' }
+       old = 'if (action.Generation != state.Bindings?.GetValueOrDefault(action.Target)?.Generation)';
+       new = 'if (action.Generation < 0)'; expected = 'Expected Stale tool action.' }
 )
 $results = @()
 $report = Join-Path $evidencePath 'policy-mutations.json'
