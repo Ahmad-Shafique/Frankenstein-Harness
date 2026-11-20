@@ -54,6 +54,8 @@ internal static class Program
         settings.Children.Add(projectLabel);
         settings.Children.Add(projectRow);
         settings.Children.Add(workerRow);
+        var usageLabel = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        settings.Children.Add(usageLabel);
         var notice = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var timeline = new ListBox();
         var command = new TextBox { MinHeight = 30, Margin = new Thickness(0, 10, 8, 0), ToolTip = "Enter /help for commands" };
@@ -66,10 +68,11 @@ internal static class Program
         DockPanel.SetDock(status, Dock.Top);
         DockPanel.SetDock(composer, Dock.Bottom);
         DockPanel.SetDock(settings, Dock.Top);
-        DockPanel.SetDock(notice, Dock.Bottom);
+        var noticePanel = new ScrollViewer { Content = notice, MaxHeight = 100, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        DockPanel.SetDock(noticePanel, Dock.Bottom);
         layout.Children.Add(settings);
         layout.Children.Add(status);
-        layout.Children.Add(notice);
+        layout.Children.Add(noticePanel);
         layout.Children.Add(composer);
         layout.Children.Add(timeline);
         window.Content = layout;
@@ -106,6 +109,8 @@ internal static class Program
                 if (reply.Project is { } project)
                     projectLabel.Text = $"{project.Root} · {project.BaseCommit[..Math.Min(12, project.BaseCommit.Length)]}" +
                         (project.HasLocalEdits ? " · Local edits at selection" : "");
+                if (request.Text == "/status" && reply.Usage is { } currentUsage)
+                    usageLabel.Text = UsageText.Compact(currentUsage);
                 if (reply.Workers is { } workerStatus)
                     workers.Text = $"Workers {workerStatus.Active}/{workerStatus.Limit}" +
                         (workerStatus.Draining ? " · draining" : "");

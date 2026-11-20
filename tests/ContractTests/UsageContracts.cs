@@ -32,6 +32,14 @@ internal static class UsageContracts
             usage.UnknownUsage == 1 && usage.Unresolved == 0,
             "durable usage deduplicates completion and groups retries");
 
+        var grouped = reopened.Execute(new(Guid.NewGuid(), "/usage --by model --role worker --task import"));
+        var groups = grouped.Breakdown!.Groups;
+        check(groups.Length == 2 && groups[0] is { Key: "one/model", Usage: { RateLimited: 1, KnownTotal: null } } &&
+            groups[1] is { Key: "two/model", Usage: { Retries: 1, KnownTotal: 70 } } &&
+            grouped.Usage is { Attempts: 2, Retries: 1 } &&
+            reopened.Execute(new(Guid.NewGuid(), "/usage --role worker --model two/model")).Usage is { Retries: 1 },
+            "model-filtered usage retains physical retry attribution across routes");
+
         var unresolved = reopened.BeginAttempt(Guid.NewGuid(), initial, "worker", "export");
         reopened.MarkInvoked(unresolved);
         var recovered = new FixtureJournal(directory, coding: true).Execute(new(Guid.NewGuid(), "/usage")).Usage!;

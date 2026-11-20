@@ -364,6 +364,24 @@ try {
         ($usage | ConvertTo-Json -Compress) -ne ($again | ConvertTo-Json -Compress)) {
         throw 'Offline usage failed to reconcile model attempts.'
     }
+    if ($Recovery -eq 'none') {
+        $dashboard = Send '/status'
+        $report = Send '/report'
+        $grouped = Send '/usage --by role --role worker'
+        if (($dashboard.Usage | ConvertTo-Json -Compress) -ne ($usage | ConvertTo-Json -Compress) -or
+            ($report.Report.Usage | ConvertTo-Json -Compress) -ne ($usage | ConvertTo-Json -Compress) -or
+            $report.Report.AcceptedCommit -ne $accepted -or $report.Report.RunId -ne $done.Run.Id -or
+            $grouped.Breakdown.Groups[0].Key -ne 'worker' -or $grouped.Usage.Attempts -ne 4) {
+            throw 'Usage or final commit disagreed across dashboard, command, and report.'
+        }
+        Stop-Process -Id $server.Id
+        $server.WaitForExit()
+        $server = Start-Coordinator
+        $reopened = Send '/report'
+        if (($reopened.Report | ConvertTo-Json -Compress -Depth 8) -ne
+            ($report.Report | ConvertTo-Json -Compress -Depth 8)) { throw 'Report did not survive restart.' }
+        Write-Output 'PASS dashboard, usage filters, and final report share durable ledger totals'
+    }
     Write-Output 'PASS offline usage reports fixture tokens and missing usage without new model turns'
     Write-Output "PASS durable steering for $id on $($delivered[0].RequestId) while exporter progressed"
 } finally {

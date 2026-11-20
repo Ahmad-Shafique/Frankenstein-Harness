@@ -15,11 +15,11 @@ public sealed record UsageSummary(int Operations, int Attempts, int Retries, int
 {
     public long? KnownTotal => Input == null && Output == null ? null : checked((Input ?? 0) + (Output ?? 0));
 
-    public static UsageSummary From(IEnumerable<ModelAttempt> records)
+    public static UsageSummary From(IEnumerable<ModelAttempt> records, IReadOnlySet<Guid>? retryIds = null)
     {
         var attempts = records.Where(record => record.Outcome is not (AttemptOutcome.Pending or AttemptOutcome.NotSent)).ToArray();
         var operations = attempts.Select(record => record.OperationId).Distinct().Count();
-        return new(operations, attempts.Length, attempts.Length - operations,
+        return new(operations, attempts.Length, retryIds == null ? attempts.Length - operations : attempts.Count(attempt => retryIds.Contains(attempt.Id)),
             attempts.Count(record => record.Tokens?.Input == null || record.Tokens?.Output == null),
             attempts.Count(record => record.Outcome is AttemptOutcome.Invoked or AttemptOutcome.Unknown or AttemptOutcome.Cancelled),
             attempts.Count(record => record.Outcome == AttemptOutcome.RateLimited),
@@ -33,6 +33,22 @@ public sealed record UsageSummary(int Operations, int Attempts, int Retries, int
         var known = values.OfType<long>().ToArray();
         return known.Length == 0 ? null : known.Sum();
     }
+}
+
+public sealed record UsageGroup(string Key, UsageSummary Usage);
+public sealed record UsageBreakdown(string? GroupBy, UsageGroup[] Groups, string? Role, string? Model, string? Task);
+public sealed record RunReport(Guid RunId, RunLifecycle Lifecycle, string? AcceptedCommit, UsageSummary Usage);
+
+public static class UsageText
+{
+    public static string Compact(UsageSummary usage) =>
+        $"{usage.Attempts} model attempts · {usage.KnownTotal?.ToString() ?? "unknown"} known tokens · " +
+        $"{usage.UnknownUsage} missing · {usage.Unresolved} unresolved";
+
+    public static string Detailed(UsageSummary usage) =>
+        $"{Compact(usage)} · {usage.Operations} operations · {usage.Retries} retries · {usage.RateLimited} rate-limited" +
+        $" · input {usage.Input?.ToString() ?? "unavailable"}, output {usage.Output?.ToString() ?? "unavailable"}" +
+        $" · sources {(usage.Sources.Length == 0 ? "unavailable" : string.Join(", ", usage.Sources))}";
 }
 
 public sealed record TokenBudget(long Limit, long ReservePerAttempt);

@@ -98,7 +98,7 @@ public sealed class FixtureJournal
             if (text == "/profile" || text.StartsWith("/profile ", StringComparison.Ordinal))
                 return ProjectProfile(command.Id, text, run);
             if (text == "/help")
-                return new("/goal <text>, /run-csv, /run-csv-live, /status, /workers, /usage, /budget, /models, /model, /profile, /providers, /provider, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /help, /steer planner|task:<id> <message>. Plain text adds direction.", run);
+                return new("/goal <text>, /run-csv, /run-csv-live, /status, /workers, /usage, /report, /budget, /models, /model, /profile, /providers, /provider, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /help, /steer planner|task:<id> <message>. Plain text adds direction.", run);
             if (text == "/workers" || text.StartsWith("/workers ", StringComparison.Ordinal))
                 return Workers(command.Id, text, run);
             if (text == "/budget")
@@ -108,16 +108,16 @@ public sealed class FixtureJournal
                     $"Token limit {budget.Limit}. Settled {budget.Settled}, reserved {budget.Reserved}, remaining {budget.Remaining}.",
                     run, Budget: budget);
             }
-            if (text == "/usage")
+            if (text == "/usage" || text.StartsWith("/usage ", StringComparison.Ordinal))
+                return QueryUsage(text, run);
+            if (text == "/report")
             {
-                var usage = UsageSummary.From((state.Attempts ?? []).Where(attempt => attempt.RunId == run?.Id));
-                return new(
-                    $"Run usage: {usage.Attempts} model attempts, {usage.Retries} retries, " +
-                    $"input {usage.Input?.ToString() ?? "unavailable"}, output {usage.Output?.ToString() ?? "unavailable"}, " +
-                    $"known total {usage.KnownTotal?.ToString() ?? "unavailable"}, {usage.RateLimited} rate-limited. " +
-                    $"{usage.UnknownUsage} with missing token counts, {usage.Unresolved} unresolved. " +
-                    $"Sources: {(usage.Sources.Length == 0 ? "unavailable" : string.Join(", ", usage.Sources))}.",
-                    run, usage);
+                if (run == null || run.Steps < 20) return new("The run has no final report yet.", run);
+                var usage = UsageSummary.From(UsageFor(run));
+                var revision = state.FinalPublished ? state.FinalIntegration?.Candidate : null;
+                var report = new RunReport(run.Id, run.Lifecycle, revision, usage);
+                return new($"{run.Lifecycle}. Accepted commit {revision ?? "unavailable"}. {UsageText.Detailed(usage)}",
+                    run, usage, Report: report);
             }
             if (text == "/approvals")
             {
@@ -149,7 +149,7 @@ public sealed class FixtureJournal
             if (text == "/status")
                 return new(run == null ? "No fixture run." : run.Lifecycle != RunLifecycle.Running ?
                     run.Lifecycle.ToString() : (coding || run.ProjectCsv) ? run.Events[^1].Text : $"Checkpoint {run.Steps}/20", run,
-                    Workers: new WorkerStatus(workQueue?.Occupancy.Active ?? 0, state.WorkerLimit), Project: state.Project);
+                    Usage: UsageSummary.From(UsageFor(run)), Workers: new WorkerStatus(workQueue?.Occupancy.Active ?? 0, state.WorkerLimit), Project: state.Project);
             if (text.StartsWith("/steer ", StringComparison.Ordinal))
             {
                 var parts = text.Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
@@ -192,6 +192,46 @@ public sealed class FixtureJournal
             Save(state with { Run = run, Receipts = receipts });
             return reply;
         }
+    }
+
+    private ModelAttempt[] UsageFor(FixtureRun? run) =>
+        (state.Attempts ?? []).Where(attempt => attempt.RunId == run?.Id &&
+            attempt.Outcome is not (AttemptOutcome.Pending or AttemptOutcome.NotSent)).ToArray();
+
+    private Reply QueryUsage(string text, FixtureRun? run)
+    {
+        var fields = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var filters = new Dictionary<string, string>(StringComparer.Ordinal);
+        const string help = "Use /usage [--by model|role] [--role planner|worker|reviewer] [--model connection/model] [--task id].";
+        for (var offset = 1; offset < fields.Length; offset += 2)
+        {
+            if (offset + 1 >= fields.Length || fields[offset] is not ("--by" or "--role" or "--model" or "--task") ||
+                fields[offset + 1].StartsWith("--", StringComparison.Ordinal) ||
+                !filters.TryAdd(fields[offset], fields[offset + 1]))
+                return new(help, run);
+        }
+        var by = filters.GetValueOrDefault("--by");
+        var role = filters.GetValueOrDefault("--role");
+        var model = filters.GetValueOrDefault("--model");
+        var task = filters.GetValueOrDefault("--task");
+        if (by is not (null or "model" or "role") || role is not (null or "planner" or "worker" or "reviewer"))
+            return new(help, run);
+
+        var all = UsageFor(run);
+        var firstByOperation = new HashSet<Guid>();
+        var retryIds = all.Where(attempt => !firstByOperation.Add(attempt.OperationId)).Select(attempt => attempt.Id).ToHashSet();
+        var selected = all.Where(attempt => (role == null || attempt.Role == role) &&
+            (model == null || ModelKey(attempt) == model) && (task == null || attempt.TaskId == task)).ToArray();
+        var usage = UsageSummary.From(selected, retryIds);
+        var groups = by == null ? [] : selected.GroupBy(attempt => by == "role" ? attempt.Role : ModelKey(attempt))
+            .OrderBy(group => group.Key, StringComparer.Ordinal)
+            .Select(group => new UsageGroup(group.Key, UsageSummary.From(group, retryIds))).ToArray();
+        var message = string.Join(Environment.NewLine, new[] { UsageText.Detailed(usage) }.Concat(
+            groups.Select(group => $"{group.Key} · {UsageText.Detailed(group.Usage)}")));
+        return new(message, run, usage, Breakdown: new(by, groups, role, model, task));
+
+        static string ModelKey(ModelAttempt attempt) =>
+            $"{attempt.Route.ConnectionId}/{attempt.ResolvedModel ?? attempt.Route.ModelId}";
     }
 
     private ProjectModelProfile? SelectedProfile() =>
