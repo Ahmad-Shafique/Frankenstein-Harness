@@ -189,7 +189,60 @@ internal static class CsvCodingFixture
 
         string? resumedTree = null;
         ToolAction? interrupted = null;
-        if (resume && journal!.FormatCheckpoint() is { Intent: { } formatIntent } formatCheckpoint &&
+        var publications = resume ? journal!.TaskPublications() : [];
+        if (publications.Length > 0)
+        {
+            var completed = new HashSet<string>(StringComparer.Ordinal) { "format" };
+            var events = journal!.Snapshot()!.Events;
+            var previous = journal.FormatCheckpoint().Intent?.Candidate ??
+                events.LastOrDefault(entry => entry.Text.StartsWith("integrated format ", StringComparison.Ordinal))?.Text.Split(' ')[2] ??
+                throw new InvalidDataException("Task publication requires a format checkpoint.");
+            // Older journals can have an accepted exporter recorded only in the event stream.
+            if (publications[0].Task == "import" &&
+                events.Any(entry => entry.Text == $"integrated export {publications[0].Intent.Previous}") &&
+                publications[0].Intent.Previous != previous)
+            {
+                completed.Add("export");
+                previous = publications[0].Intent.Previous;
+            }
+            foreach (var publication in publications)
+            {
+                if (publication.Task is not ("export" or "import") || !completed.Add(publication.Task) ||
+                    publication.Intent.Previous != previous)
+                    throw new InvalidDataException("The intermediate publication chain changed.");
+                previous = publication.Intent.Candidate;
+            }
+
+            var last = publications[^1];
+            var taskIntent = last.Intent;
+            if (taskIntent.Ref != integrationRef || !InScratch(taskIntent.Worktree))
+                throw new InvalidDataException("The task integration intent does not belong to this run.");
+            await Checkpoint();
+            if (Directory.Exists(taskIntent.Worktree))
+                await ValidateTree(taskIntent.Worktree, taskIntent.Candidate, clean: true);
+            var git = new GitIntegration(repository, scratch);
+            var mode = last.Published
+                ? await CodingRun.Git(repository, "rev-parse", "--verify", integrationRef) == taskIntent.Candidate
+                    ? "observed" : throw new IOException("Published task ref diverged.")
+                : await git.ReconcileAsync(taskIntent);
+            journal.MarkTaskPublished(last.Task, taskIntent.Candidate);
+            if (Directory.Exists(taskIntent.Worktree))
+                await CodingRun.Git(repository, "worktree", "remove", "--", taskIntent.Worktree);
+            var eventText = $"integrated {last.Task} {taskIntent.Candidate}";
+            if (!journal.Snapshot()!.Events.Any(entry => entry.Text == eventText))
+                Report(eventText);
+            Report($"recovered {last.Task} {taskIntent.Candidate} {mode}");
+            if (!completed.Contains("import") &&
+                events.Any(entry => entry.Text.StartsWith("started import ", StringComparison.Ordinal)))
+                (resumedTree, interrupted) = await RestoreImporterAsync();
+            if (!completed.Contains("export") && journal.ActionsFor("task:export").Length > 0)
+                throw new InvalidOperationException("Interrupted exporter requires effect reconciliation.");
+
+            planned = planned.Where(task => !completed.Contains(task.Id))
+                .Select(task => task with { Prerequisites = task.Prerequisites.Where(id => !completed.Contains(id)).ToArray() })
+                .ToArray();
+        }
+        else if (resume && journal!.FormatCheckpoint() is { Intent: { } formatIntent } formatCheckpoint &&
             !journal.Snapshot()!.Events.Any(entry => entry.Text.StartsWith("started export ", StringComparison.Ordinal) ||
                 entry.Text.StartsWith("started import ", StringComparison.Ordinal)))
         {
@@ -225,21 +278,10 @@ internal static class CsvCodingFixture
         {
             var events = journal!.Snapshot()!.Events;
             var checkpoint = events.LastOrDefault(entry => entry.Text.StartsWith("integrated ", StringComparison.Ordinal));
-            var started = events.SingleOrDefault(entry => entry.Text.StartsWith("started import ", StringComparison.Ordinal));
-            var parts = started?.Text.Split(' ', 4);
-            var actions = journal.ActionsFor("task:import");
             if (checkpoint == null || !checkpoint.Text.StartsWith("integrated export ", StringComparison.Ordinal) ||
-                parts?.Length != 4 || actions is not [{ Operation: "write draft schema", VerifiedSha256: null }])
-                throw new InvalidOperationException("Recovery requires an accepted export and interrupted import draft.");
-            interrupted = actions[0];
-            resumedTree = Path.GetFullPath(parts[3]);
-            if (!string.Equals(Path.GetDirectoryName(resumedTree), Path.TrimEndingDirectorySeparator(scratch),
-                    StringComparison.OrdinalIgnoreCase) ||
-                await CodingRun.Git(repository, "rev-parse", "--verify", integrationRef) != checkpoint.Text.Split(' ')[2] ||
-                await CodingRun.Git(resumedTree, "rev-parse", "HEAD") != parts[2] ||
-                await CodingRun.Git(resumedTree, "rev-parse", "--path-format=absolute", "--git-common-dir") !=
-                    await CodingRun.Git(repository, "rev-parse", "--path-format=absolute", "--git-common-dir"))
-                throw new InvalidOperationException("Recovered worktree or integration revision changed.");
+                await CodingRun.Git(repository, "rev-parse", "--verify", integrationRef) != checkpoint.Text.Split(' ')[2])
+                throw new InvalidOperationException("Recovered integration revision changed.");
+            (resumedTree, interrupted) = await RestoreImporterAsync();
             planned = planned.Where(task => task.Id is "import" or "roundtrip")
                 .Select(task => task with { Prerequisites = task.Id == "import" ? [] : ["import"] }).ToArray();
         }
@@ -404,7 +446,22 @@ internal static class CsvCodingFixture
                 journal.MarkIntegrationPublished(intent.Candidate);
             }, Checkpoint, journal, intermediatePublication: journal == null ? null : async (task, intent, published) =>
             {
-                if (task != "format") return;
+                if (task != "format")
+                {
+                    if (!published)
+                    {
+                        journal.RecordTaskPublication(task, intent);
+                        if (hold == $"--hold-before-{task}-ref") await Task.Delay(Timeout.Infinite, cancellationToken);
+                        return;
+                    }
+                    if (hold == $"--hold-after-{task}-ref")
+                    {
+                        Report($"{task} ref updated");
+                        await Task.Delay(Timeout.Infinite, cancellationToken);
+                    }
+                    journal.MarkTaskPublished(task, intent.Candidate);
+                    return;
+                }
                 if (!published)
                 {
                     journal.RecordFormatIntent(intent);
@@ -421,6 +478,31 @@ internal static class CsvCodingFixture
         var accepted = await CodingRun.Git(repository, "rev-parse", integrationRef);
         Report($"accepted {accepted}");
         return passed ? 0 : 3;
+
+        bool InScratch(string path) =>
+            string.Equals(Path.GetDirectoryName(path), Path.TrimEndingDirectorySeparator(scratch), StringComparison.OrdinalIgnoreCase);
+
+        async Task ValidateTree(string tree, string revision, bool clean)
+        {
+            if (!InScratch(tree) || await CodingRun.Git(tree, "rev-parse", "HEAD") != revision ||
+                await CodingRun.Git(tree, "rev-parse", "--path-format=absolute", "--git-common-dir") !=
+                await CodingRun.Git(repository, "rev-parse", "--path-format=absolute", "--git-common-dir") ||
+                (clean && (await CodingRun.Git(tree, "status", "--porcelain")).Length != 0))
+                throw new InvalidDataException("Recovered worktree or integration revision changed.");
+        }
+
+        async Task<(string Tree, ToolAction Draft)> RestoreImporterAsync()
+        {
+            var started = journal!.Snapshot()!.Events.SingleOrDefault(entry =>
+                entry.Text.StartsWith("started import ", StringComparison.Ordinal));
+            var parts = started?.Text.Split(' ', 4);
+            var actions = journal.ActionsFor("task:import");
+            if (parts?.Length != 4 || actions is not [{ Operation: "write draft schema", VerifiedSha256: null }])
+                throw new InvalidOperationException("Recovery requires an interrupted import draft.");
+            var tree = Path.GetFullPath(parts[3]);
+            await ValidateTree(tree, parts[2], clean: false);
+            return (tree, actions[0]);
+        }
 
         async Task WaitForDirectionAsync(string target)
         {

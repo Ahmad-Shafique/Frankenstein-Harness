@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string] $Evidence, [ValidateSet("none","before","after","ref-before","ref-after","ref-diverged","format-before","format-after","pause","cancel","approve","deny","cancel-child","budget","workers")][string] $Recovery = "none")
+param([Parameter(Mandatory)][string] $Evidence, [ValidateSet("none","before","after","ref-before","ref-after","ref-diverged","format-before","format-after","export-before","export-after","import-before","import-after","pause","cancel","approve","deny","cancel-child","budget","workers")][string] $Recovery = "none")
 $ErrorActionPreference = 'Stop'
 $coordinator = (Resolve-Path "$PSScriptRoot/../src/Coordinator/bin/Debug/net9.0/Coordinator.dll").ProviderPath
 $dotnet = (Get-Command dotnet).Source
@@ -24,6 +24,10 @@ $hold = switch ($Recovery) {
     'cancel-child' { '--hold-child-process' }
     'budget' { '--budget-fixture' }
     'workers' { '--worker-limit-fixture' }
+    'export-before' { '--hold-before-export-ref' }
+    'export-after' { '--hold-after-export-ref' }
+    'import-before' { '--hold-before-import-ref' }
+    'import-after' { '--hold-after-import-ref' }
     'format-before' { '--hold-before-format-ref' }
     'format-after' { '--hold-after-format-ref' }
     'ref-before' { '--hold-before-ref' }
@@ -121,6 +125,33 @@ try {
         }
         Stop-Process -Id $server.Id
         $server.WaitForExit()
+        $server = Start-Coordinator
+    }
+    $taskBoundary = if ($Recovery -match '^(export|import)-(before|after)$') { $Matches[1] }
+    $afterTask = $Recovery -like '*-after'
+    function Restart-TaskPublication {
+        $paused = Wait-Snapshot {
+            param($events)
+            @($events | Where-Object { $_.Kind -eq 'Task integration intent' -and $_.Target -eq $taskBoundary }).Count -eq 1 -and
+                (!$afterTask -or $events.Text -contains "$taskBoundary ref updated") -and
+                ($taskBoundary -ne 'export' -or $events.Text -contains 'write draft schema')
+        }
+        $candidate = ($paused.Run.Events | Where-Object {
+            $_.Kind -eq 'Task integration intent' -and $_.Target -eq $taskBoundary
+        }).Text
+        $branch = 'refs/heads/harness/csv-fixture'
+        $prior = @($paused.Run.Events.Text -match '^integrated (format|export) ')[-1] -replace '^integrated \S+ ', ''
+        $expected = if ($afterTask) { $candidate } else { $prior }
+        if ((git -C $repository rev-parse $branch) -ne $expected -or
+            @($paused.Run.Events | Where-Object { $_.Kind -eq 'Task integration published' -and $_.Target -eq $taskBoundary }).Count -ne 0) {
+            throw "Unexpected ref or journal at $Recovery."
+        }
+        Stop-Process -Id $server.Id
+        $server.WaitForExit()
+        $candidate
+    }
+    if ($taskBoundary -eq 'export') {
+        $taskCandidate = Restart-TaskPublication
         $server = Start-Coordinator
     }
     $parallel = Wait-Snapshot { param($events) @($events.Text -match '^integrated export ').Count -eq 1 -and ($events.Text -contains 'write draft schema') }
@@ -330,7 +361,25 @@ try {
         }
         Write-Output "PASS integration crash $Recovery recovered candidate $candidate as $mode"
     }
+    if ($taskBoundary -eq 'import') {
+        $taskCandidate = Restart-TaskPublication
+        $server = Start-Coordinator
+    }
     $done = Wait-Snapshot { param($events) $events.Text -contains 'completed' }
+    if ($taskBoundary) {
+        $mode = if ($afterTask) { 'observed' } else { 'published' }
+        $settledTask = @($done.Run.Events | Where-Object {
+            $_.Kind -eq 'Task integration published' -and $_.Target -eq $taskBoundary
+        })
+        git -C $repository merge-base --is-ancestor $taskCandidate refs/heads/harness/csv-fixture
+        if ($LASTEXITCODE -ne 0 -or $settledTask.Count -ne 1 -or $settledTask[0].Text -ne $taskCandidate -or
+            @($done.Run.Events.Text -eq "recovered $taskBoundary $taskCandidate $mode").Count -ne 1 -or
+            @($done.Run.Events.Text -match '^started (format|export|import|roundtrip) ').Count -ne 4 -or
+            @(git -C $repository worktree list).Count -ne 1) {
+            throw "Task publication recovery failed at $Recovery."
+        }
+        Write-Output "PASS $Recovery recovered $taskCandidate as $mode and completed the same run"
+    }
     if ($Recovery -in 'format-before','format-after') {
         $mode = if ($afterFormat) { 'observed' } else { 'published' }
         $settled = @($done.Run.Events | Where-Object Kind -eq 'Format integration published')
