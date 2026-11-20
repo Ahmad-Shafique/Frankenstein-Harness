@@ -33,6 +33,12 @@ try {
         $manifest | ConvertTo-Json -Depth 6 | Set-Content "$manifestPath.tmp"
         [IO.File]::Replace("$manifestPath.tmp", $manifestPath, "$manifestPath.previous")
     }
+    function Assert-VerificationSource {
+        $currentSha = git rev-parse HEAD
+        if ($LASTEXITCODE -ne 0 -or $currentSha -ne $manifest.sha) {
+            throw 'The checkout commit changed during verification. Rerun verification for the current commit.'
+        }
+    }
     function Invoke-EvidenceCommand([string] $Name, [string] $Executable, [string[]] $Arguments) {
         $log = Join-Path $evidence "$Name.log"
         $entry = [ordered]@{ executable = $Executable; arguments = $Arguments; exitCode = $null; log = "$Name.log" }
@@ -92,14 +98,17 @@ try {
             }
         }
         if ($Scope -in 'Policy','Release') {
+            Assert-VerificationSource
             Invoke-EvidenceCommand 'policy-mutations' './eng/test-policy-mutations.ps1' @($evidence)
         }
         if ($Scope -in 'Package','Release' -or ($Scope -eq 'Milestone' -and $level -eq 5)) {
+            Assert-VerificationSource
             Invoke-EvidenceCommand 'package' './eng/package.ps1' @($evidence)
             $archive = @(Get-ChildItem -LiteralPath $evidence -Filter 'CustomHarness-*-windows.zip' -File)
             if ($archive.Count -ne 1) { throw 'Expected one verified package.' }
             $manifest.package = @{ file = $archive[0].Name; sha256 = (Get-FileHash -LiteralPath $archive[0].FullName).Hash }
         }
+        Assert-VerificationSource
         if ($Scope -eq 'Release') {
             $checklist = (Get-Content 'docs/HARNESS-HANDOVER.md' -Raw) -split '(?m)^## (?:9|10)\. '
             if ($checklist.Count -lt 3) { throw 'Runbook release checklist is missing.' }
