@@ -1,9 +1,7 @@
 # Build state
 
-Package verification passed on d3c56c2. The packaged launcher supports coordinator-only startup and reconnects to the same coordinator. See docs/checkpoints/M5.md. No verification process is in flight.
+Package verification passed on clean candidate `9bc5e6ca96ea88f7e086ab3e49d3d15a4b7aaef3`. The packaged launcher supports coordinator-only startup, reuses a running coordinator, and recovers persisted state when the sign-in shortcut target starts a new coordinator. See docs/checkpoints/M5.md.
 
-## M5 · sign-in shortcut execution
-
-On `build/sign-in-launcher`, extend `eng/test-package.ps1` to execute the saved Startup shortcut and verify it reopens the same persisted run after the coordinator stops. Use `eng/verify.ps1 -Scope Package` on Windows with named-pipe access. A Release baseline for `ed23b46` is in flight under `artifacts/evidence/M5/7481922394ad46fa80fb110f939ee042`.
+The package receipt is under `artifacts/evidence/M5/fdda7134be794c1d91a150d596ab75f3`. On Windows with current-user named-pipe access, run `powershell -NoProfile -File eng/verify.ps1 -Scope Package` to repeat it.
 
 Tray reopening and a real sign-in transition require an interactive Windows surface with taskbar access. The remaining release requirements are in `docs/RELEASE-STATUS.md`.
