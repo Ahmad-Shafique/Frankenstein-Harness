@@ -10,6 +10,11 @@ internal static class ProjectTextWorkflow
         FixtureJournal journal, CancellationToken cancellationToken,
         Func<ProviderConnection, IModelConnection>? connect = null)
     {
+        if (edit.Check is { } check &&
+            (!Path.IsPathFullyQualified(check.Executable) || !File.Exists(check.Executable) ||
+                (OperatingSystem.IsWindows() && !string.Equals(Path.GetExtension(check.Executable), ".exe", StringComparison.OrdinalIgnoreCase))))
+            throw new InvalidDataException("Choose an existing executable by absolute path for the project check.");
+
         var path = edit.Path.Replace('\\', '/');
         var segments = path.Split('/');
         if (segments.Any(segment => string.IsNullOrEmpty(segment) || segment is "." or ".." ||
@@ -133,9 +138,35 @@ internal static class ProjectTextWorkflow
                         Hash(observed));
                 }
             },
-            async tree => expected != null &&
-                (await File.ReadAllBytesAsync(ResolveFile(tree, segments), cancellationToken)).AsSpan()
-                    .SequenceEqual(expected));
+            async tree =>
+            {
+                if (expected == null || !(await File.ReadAllBytesAsync(ResolveFile(tree, segments), cancellationToken))
+                    .AsSpan().SequenceEqual(expected))
+                    return false;
+                if (edit.Check == null) return true;
+
+                var revision = await CodingRun.Git(tree, "rev-parse", "HEAD");
+                await journal.WaitUntilRunningAsync(cancellationToken);
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                timeout.CancelAfter(TimeSpan.FromMinutes(2));
+                try
+                {
+                    var start = SupervisedProcess.StartInfo(edit.Check.Executable, tree, edit.Check.Arguments);
+                    var result = await SupervisedProcess.RunAsync(start, timeout.Token);
+                    journal.RecordCodingEvent($"project check {revision} exit {result.ExitCode}");
+                    return result.ExitCode == 0;
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    journal.RecordCodingEvent($"project check {revision} timed out");
+                    return false;
+                }
+                catch (System.ComponentModel.Win32Exception)
+                {
+                    journal.RecordCodingEvent($"project check {revision} did not start");
+                    return false;
+                }
+            });
 
         return await runner.ExecuteAsync([task], message => journal.RecordCodingEvent(message),
             resumedTask: recoveryTree == null ? null : "edit", resumedTree: recoveryTree,

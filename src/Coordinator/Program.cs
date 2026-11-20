@@ -32,10 +32,16 @@ if (args is ["propose-edit", var proposalPipe, var proposalId, var target, var o
     return 0;
 }
 
-if (args is ["edit-project", var editPipe, var editId, var file, var before, var after])
+if (args is ["edit-project", var editPipe, var editId, var file, var before, var after, .. var checkArgs])
 {
+    if (checkArgs.Length == 1 || (checkArgs.Length > 0 && checkArgs[0] != "--check"))
+    {
+        Console.Error.WriteLine("Use edit-project <pipe> <id> <file> <before> <after> [--check <exe> [args...]].");
+        return 2;
+    }
+    var check = checkArgs.Length == 0 ? null : new ProjectCheck(checkArgs[1], checkArgs[2..]);
     var reply = await FixtureClient.SendAsync(editPipe,
-        new Command(Guid.Parse(editId), "", EditProject: new(file, before, after)), default);
+        new Command(Guid.Parse(editId), "", EditProject: new(file, before, after, Check: check)), default);
     Console.WriteLine(JsonSerializer.Serialize(reply));
     return 0;
 }

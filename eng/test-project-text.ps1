@@ -33,7 +33,8 @@ function Wait-Terminal {
 try {
     $null = Call @('select-project',$pipe,[guid]::NewGuid().ToString(),$repo,$head)
     $id = [guid]::NewGuid().ToString()
-    $argsForEdit = @('edit-project',$pipe,$id,'greeting.cs','hello','welcome')
+    $git = (Get-Command git.exe).Source
+    $argsForEdit = @('edit-project',$pipe,$id,'greeting.cs','hello','welcome','--check',,'grep','--quiet','welcome','HEAD','--','greeting.cs')
     $launch = Call $argsForEdit
     $replay = Call $argsForEdit
     $done = Wait-Terminal
@@ -45,7 +46,20 @@ try {
         (git -C $repo rev-parse HEAD) -ne $head -or (Get-FileHash -LiteralPath $file).Hash -ne $hash) {
         throw 'Verified edit, immutable base, or checkout preservation failed.'
     }
-    Write-Output "PASS non-CSV project edit published $($report.AcceptedCommit)"
+    if ($done.Run.Events.Text -notcontains "project check $($report.AcceptedCommit) exit 0") {
+        throw 'Passing check was not recorded against the exact accepted commit.'
+    }
+    Write-Output "PASS non-CSV project edit published $($report.AcceptedCommit) after its check"
+    $failing = Call @('edit-project',$pipe,[guid]::NewGuid().ToString(),'greeting.cs','hello','welcome',
+        '--check',$git,'grep','--quiet','missing-criterion','HEAD','--','greeting.cs')
+    $rejected = Wait-Terminal
+    $failedRef = 'refs/heads/harness/run-' + ([guid] $failing.Run.Id).ToString('N')
+    if ($rejected.Run.Id -ne $failing.Run.Id -or $rejected.Message -ne 'Rejected' -or
+        @($rejected.Run.Events.Text -match '^project check [a-f0-9]{40} exit 1$').Count -ne 1 -or
+        (git -C $repo rev-parse $failedRef) -ne $head -or (Send '/report').Report.AcceptedCommit) {
+        throw 'A failing project check advanced the integration ref.'
+    }
+    Write-Output 'PASS failing project check left its integration ref at the base'
     $invalid = Call @('edit-project',$pipe,[guid]::NewGuid().ToString(),'../greeting.cs','hello','invalid')
     $stopped = Wait-Terminal
     if ($stopped.Run.Id -ne $invalid.Run.Id -or $stopped.Message -ne 'Rejected' -or (Send '/report').Report.AcceptedCommit) {
