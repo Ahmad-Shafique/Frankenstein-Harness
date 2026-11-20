@@ -26,3 +26,9 @@ Append an exact model ID from that list to send one live text completion. The co
 The adapter uses DeepSeek's single-page model listing and non-streaming Chat Completions endpoints. Offline verification uses an in-process HTTP fixture. A live credentialed probe is pending.
 
 [DeepSeek model listing](https://api-docs.deepseek.com/api/list-models/) · [DeepSeek Chat Completions](https://api-docs.deepseek.com/api/create-chat-completion/)
+
+## Offline project model profiles
+
+Use /models to see exact connection and model IDs. With a project selected, use /profile planner, /profile workers, and /profile reviewer followed by route IDs. The worker pool accepts an ordered list of up to 20 routes. Use /profile to inspect the current project defaults. Active runs keep the profile captured at launch. Use /model for an explicit change to an active run target.
+
+The selectable project catalog currently contains offline fixture routes. The separate DeepSeek probe tests a credentialed connection when configured.

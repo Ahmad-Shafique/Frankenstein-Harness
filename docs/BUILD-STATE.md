@@ -1,9 +1,9 @@
 # Build state
 
-The local implementation repository is C:/Users/User/Desktop/Harnesses/custom-harness. Quick passed on 900f587. Follow-up b3a069a passed a build and the targeted project-launch test. The M5 receipt records exact evidence paths. The release remains open.
+The local implementation repository is C:/Users/User/Desktop/Harnesses/custom-harness. Quick passed on 556fce65a1b12a0422d0d0c0d1e9eab465a8fac1. The M5 receipt records the project model-profile scenarios and their evidence. The release remains open.
 
-## Resume project model profiles
+## Resume provider connection configuration
 
-Connect project launch to configuration for selected provider connection, planner, worker pool, and reviewer. Begin with explicit selection and fixture-based route coverage. The current dashboard launches only the deterministic offline CSV workflow on the committed base. Credentialed verification requires an explicitly configured provider credential and entitlement.
+Add coordinator-owned provider connection configuration and shared catalog refresh, using Windows credential references and preserving project defaults across discovery errors. Exercise authenticated transport with offline HTTP fixtures. Live mode remains dependent on an explicitly configured credential and provider entitlement.
 
 Run & ./eng/verify.ps1 -Scope Quick -Milestone M5 in regular same-user Windows PowerShell. No verification process is in flight.
