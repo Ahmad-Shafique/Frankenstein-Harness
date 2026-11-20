@@ -1,9 +1,9 @@
 # Build state
 
-The implementation repository is C:/Users/User/Desktop/Harnesses/custom-harness. Quick passed on clean candidate 9ea41b89277f712a18ffaef408f7303bb1fb3f9e. M5 records the portable preview, dashboard lifetime, live concurrency, and durable project intake. The full release remains open.
+The local implementation repository is C:/Users/User/Desktop/Harnesses/custom-harness. Quick passed on 900f587. Follow-up b3a069a passed a build and the targeted project-launch test. The M5 receipt records exact evidence paths. The release remains open.
 
-## Resume coordinator project launch
+## Resume project model profiles
 
-Connect the saved project and pinned base to a run launch from the normal dashboard. Verify that the launch uses its snapshotted setup even when project selection changes and that the user's checkout survives. Use trusted offline fixtures for Git execution evidence and keep live-provider validation distinct.
+Connect project launch to configuration for selected provider connection, planner, worker pool, and reviewer. Begin with explicit selection and fixture-based route coverage. The current dashboard launches only the deterministic offline CSV workflow on the committed base. Credentialed verification requires an explicitly configured provider credential and entitlement.
 
 Run & ./eng/verify.ps1 -Scope Quick -Milestone M5 in regular same-user Windows PowerShell. No verification process is in flight.
