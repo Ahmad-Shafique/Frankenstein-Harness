@@ -247,9 +247,11 @@ internal static class DeepSeekContracts
         };
         using var http = new HttpClient(transport);
         var pipe = "HarnessProposal." + Guid.NewGuid().ToString("N");
-        var server = FixtureServer.RunAsync(Path.Combine(directory, "proposal-state"), pipe,
+        using var originalStop = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+        var state = Path.Combine(directory, "proposal-state");
+        var server = FixtureServer.RunAsync(state, pipe,
             providerFactory: provider => new DeepSeekConnection(provider.Id, http, () => "synthetic-key"),
-            serverToken: timeout.Token);
+            serverToken: originalStop.Token);
         Task<Reply> Send(string text) => FixtureClient.SendAsync(pipe, new(Guid.NewGuid(), text), timeout.Token);
         try
         {
@@ -267,13 +269,24 @@ internal static class DeepSeekContracts
             check(pending.ProposedText == "welcome" && pending.Target == "task:edit" &&
                 await File.ReadAllTextAsync(pending.WorkspacePath!, timeout.Token) == original,
                 "provider proposal is visible while the exact worktree file remains unwritten");
+            await originalStop.CancelAsync();
+            try { await server; }
+            catch (OperationCanceledException) when (originalStop.IsCancellationRequested) { }
+            server = FixtureServer.RunAsync(state, pipe,
+                providerFactory: _ => throw new InvalidOperationException("Recovered proposal contacted the provider."),
+                serverToken: timeout.Token);
+            var recovered = (await Send("/approvals")).Approvals?.SingleOrDefault();
+            check(recovered?.Id == pending.Id && recovered.ExpectedSha256 == pending.ExpectedSha256 &&
+                recovered.ProposedText == pending.ProposedText && transport.CompletionRequests == 1,
+                "restart preserves the proposal and approval without repeating provider dispatch");
             await Send($"/approve {pending.Id}");
             Reply report;
             while ((report = await Send("/report")).Report == null)
                 await Task.Delay(50, timeout.Token);
             var revision = report.Report.AcceptedCommit;
             check(revision != null && report.Report.RunId == run.Id &&
-                report.Report.Usage is { Attempts: 1, KnownTotal: 140 } &&
+                report.Report.Usage is { Attempts: 1, KnownTotal: 140 } && transport.CompletionRequests == 1 &&
+                report.Run!.Events.Any(item => item.Text == $"recovered proposal {pending.Id} written") &&
                 (await CodingRun.Git(repository, "show", $"{revision}:{file}")).Contains("\"welcome\"") &&
                 await File.ReadAllTextAsync(Path.Combine(repository, file), timeout.Token) == original &&
                 await CodingRun.Git(repository, "rev-parse", "HEAD") == basis,

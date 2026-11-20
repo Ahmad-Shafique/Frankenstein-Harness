@@ -28,7 +28,7 @@ public enum ApprovalDecision { NotRequired, Pending, Allowed, Denied }
 
 public sealed record ToolAction(Guid Id, Guid RunId, string Target, long Generation, Guid AttemptId,
     string Operation, string ExpectedSha256, string? VerifiedSha256 = null, ApprovalDecision Approval = ApprovalDecision.NotRequired,
-    string? WorkspacePath = null, string? ProposedText = null);
+    string? WorkspacePath = null, string? ProposedText = null, string? OriginalSha256 = null);
 
 public static class FixtureProtocol
 {

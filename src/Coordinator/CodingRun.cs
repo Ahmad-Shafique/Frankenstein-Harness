@@ -8,7 +8,8 @@ internal sealed class CodingRun(string repository, string scratch, string integr
 {
     public async Task<bool> ExecuteAsync(IReadOnlyList<CodingTask> plan, Action<string> report, string? resumedTask = null,
         string? resumedTree = null, Func<VerifiedIntegration, Task>? beforeFinalPublish = null,
-        Func<VerifiedIntegration, Task>? afterFinalPublish = null, Func<Task>? checkpoint = null, FixtureJournal? journal = null)
+        Func<VerifiedIntegration, Task>? afterFinalPublish = null, Func<Task>? checkpoint = null, FixtureJournal? journal = null,
+        Func<bool>? retainInterruptedWorktree = null)
     {
         var queue = new WorkQueue(plan.Select(task => task.Plan), limit);
         var tasks = plan.ToDictionary(task => task.Plan.Id);
@@ -98,7 +99,7 @@ internal sealed class CodingRun(string repository, string scratch, string integr
             }
             finally
             {
-                if (committed || !resumed) await Git(repository, "worktree", "remove", "--force", "--", tree);
+                if (committed || (retainInterruptedWorktree == null ? !resumed : !retainInterruptedWorktree())) await Git(repository, "worktree", "remove", "--force", "--", tree);
             }
         }
     }

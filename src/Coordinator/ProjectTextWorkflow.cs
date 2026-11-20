@@ -26,7 +26,12 @@ internal static class ProjectTextWorkflow
         var run = journal.Snapshot()!;
         TrackedModelTurns? proposalTurns = null;
         ModelRoute? proposalRoute = null;
-        if (edit.Instruction != null)
+        var savedAction = journal.ActionsFor("task:edit").SingleOrDefault();
+        if (savedAction != null && (savedAction.ProposedText == null || savedAction.OriginalSha256 == null ||
+            savedAction.WorkspacePath == null || savedAction.Operation != "apply proposed replacement"))
+            throw new InvalidDataException("The previous proposal lacks recovery evidence.");
+
+        if (edit.Instruction != null && savedAction == null)
         {
             var configuration = run.RunProviders?.Single() ?? throw new InvalidOperationException("Provider unavailable.");
             proposalRoute = run.Models!.Workers![0];
@@ -46,22 +51,52 @@ internal static class ProjectTextWorkflow
         if (checkpoint.Intent != null)
             throw new InvalidOperationException("This edit already reached its integration checkpoint.");
         await journal.WaitUntilRunningAsync(cancellationToken);
-        await CodingRun.Git(project.Root, "update-ref", integrationRef, project.BaseCommit, new string('0', project.BaseCommit.Length));
+        string? recoveryTree = null;
+        if (savedAction == null)
+        {
+            await CodingRun.Git(project.Root, "update-ref", integrationRef, project.BaseCommit,
+                new string('0', project.BaseCommit.Length));
+        }
+        else
+        {
+            var folder = journal.Snapshot()!.Events.Single(item => item.Text.StartsWith("started edit ", StringComparison.Ordinal))
+                .Text.Split(' ', 4)[3];
+            recoveryTree = Path.GetFullPath(folder);
+            if (!string.Equals(Path.GetDirectoryName(recoveryTree), Path.TrimEndingDirectorySeparator(scratch),
+                    StringComparison.OrdinalIgnoreCase) ||
+                await CodingRun.Git(recoveryTree, "rev-parse", "HEAD") != project.BaseCommit ||
+                await CodingRun.Git(project.Root, "rev-parse", "--verify", integrationRef) != project.BaseCommit ||
+                await CodingRun.Git(recoveryTree, "rev-parse", "--path-format=absolute", "--git-common-dir") !=
+                    await CodingRun.Git(project.Root, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+                throw new InvalidDataException("The proposal worktree or integration ref changed.");
+        }
         Directory.CreateDirectory(scratch);
         var runner = new CodingRun(project.Root, scratch, integrationRef, 1);
-        string? expected = null;
+        byte[]? expected = null;
         var task = new CodingTask(new("edit", $"Edit {path}", [], "Verify the exact replacement in the candidate"),
             async tree =>
             {
                 var target = ResolveFile(tree, segments);
                 var bytes = await File.ReadAllBytesAsync(target, cancellationToken);
-                string original;
-                try { original = Utf8.GetString(bytes); }
-                catch (DecoderFallbackException) { throw new InvalidDataException("Choose a UTF-8 text file."); }
-                var index = original.IndexOf(edit.Before, StringComparison.Ordinal);
-                if (index < 0 || original.IndexOf(edit.Before, index + 1, StringComparison.Ordinal) >= 0 ||
-                    original.Contains('\0'))
-                    throw new InvalidDataException("The selected text must occur exactly once in the UTF-8 source.");
+                if (savedAction != null)
+                {
+                    if (!string.Equals(target, savedAction.WorkspacePath, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("The proposal file path changed.");
+                    await VerifyScopeAsync(tree);
+                    var hash = Hash(bytes);
+                    var alreadyWritten = hash == savedAction.ExpectedSha256;
+                    if (!alreadyWritten && hash != savedAction.OriginalSha256)
+                        throw new InvalidDataException("The interrupted proposal file changed.");
+                    await journal.WaitForApprovalAsync(savedAction.Id, cancellationToken);
+                    expected = alreadyWritten ? bytes : Replace(bytes, savedAction.ProposedText!);
+                    if (Hash(expected) != savedAction.ExpectedSha256)
+                        throw new InvalidDataException("The recovered bytes do not match the proposal.");
+                    if (!alreadyWritten) await File.WriteAllBytesAsync(target, expected, cancellationToken);
+                    journal.SettleAction(savedAction.Id, Hash(await File.ReadAllBytesAsync(target, cancellationToken)));
+                    journal.RecordCodingEvent($"recovered proposal {savedAction.Id} {(alreadyWritten ? "observed" : "written")}");
+                    return;
+                }
+                _ = Replace(bytes, edit.Before);
                 var replacement = edit.After;
                 string? requestId = null;
                 if (proposalTurns != null)
@@ -78,29 +113,32 @@ internal static class ProjectTextWorkflow
                         throw new InvalidDataException("The proposal did not meet the replacement requirement.");
                     requestId = turn.RequestId;
                 }
-                expected = original[..index] + replacement + original[(index + edit.Before.Length)..];
-                var candidate = Utf8.GetBytes(expected);
+                expected = Replace(bytes, replacement);
                 ToolAction? action = null;
                 if (requestId != null)
                 {
-                    var expectedHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(candidate));
+                    var expectedHash = Hash(expected);
                     action = journal.BeginAction("task:edit", requestId, "apply proposed replacement", expectedHash,
-                        target, requireApproval: true, proposedText: replacement);
+                        target, requireApproval: true, proposedText: replacement, originalSha256: Hash(bytes));
                     await journal.WaitForApprovalAsync(action.Id, cancellationToken);
                 }
-                await File.WriteAllBytesAsync(target, candidate, cancellationToken);
+                await VerifyScopeAsync(tree);
+                if (Hash(await File.ReadAllBytesAsync(target, cancellationToken)) != Hash(bytes))
+                    throw new InvalidDataException("The target changed while waiting for approval.");
+                await File.WriteAllBytesAsync(target, expected, cancellationToken);
                 if (action != null)
                 {
                     var observed = await File.ReadAllBytesAsync(target, cancellationToken);
                     journal.SettleAction(action.Id,
-                        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(observed)));
+                        Hash(observed));
                 }
             },
             async tree => expected != null &&
                 (await File.ReadAllBytesAsync(ResolveFile(tree, segments), cancellationToken)).AsSpan()
-                    .SequenceEqual(Utf8.GetBytes(expected)));
+                    .SequenceEqual(expected));
 
         return await runner.ExecuteAsync([task], message => journal.RecordCodingEvent(message),
+            resumedTask: recoveryTree == null ? null : "edit", resumedTree: recoveryTree,
             beforeFinalPublish: intent =>
             {
                 journal.RecordIntegrationIntent(intent);
@@ -111,7 +149,29 @@ internal static class ProjectTextWorkflow
                 journal.MarkIntegrationPublished(intent.Candidate);
                 return Task.CompletedTask;
             },
-            checkpoint: () => journal.WaitUntilRunningAsync(cancellationToken), journal: journal);
+            checkpoint: () => journal.WaitUntilRunningAsync(cancellationToken), journal: journal,
+            retainInterruptedWorktree: () => cancellationToken.IsCancellationRequested &&
+                journal.Snapshot()?.Lifecycle != RunLifecycle.Cancelled &&
+                journal.ActionsFor("task:edit").Length > 0);
+
+        async Task VerifyScopeAsync(string tree)
+        {
+            var otherChanges = await CodingRun.Git(tree, "status", "--porcelain", "--", ".", ":(exclude,literal)" + path);
+            if (otherChanges.Length != 0) throw new InvalidDataException("The proposal worktree has unrelated changes.");
+        }
+
+        byte[] Replace(byte[] source, string replacement)
+        {
+            string text;
+            try { text = Utf8.GetString(source); }
+            catch (DecoderFallbackException) { throw new InvalidDataException("Choose a UTF-8 text file."); }
+            var offset = text.IndexOf(edit.Before, StringComparison.Ordinal);
+            if (offset < 0 || text.IndexOf(edit.Before, offset + 1, StringComparison.Ordinal) >= 0 || text.Contains('\0'))
+                throw new InvalidDataException("The selected text must occur exactly once in the UTF-8 source.");
+            return Utf8.GetBytes(text[..offset] + replacement + text[(offset + edit.Before.Length)..]);
+        }
+
+        static string Hash(byte[] source) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(source));
     }
 
     private static string ResolveFile(string tree, string[] segments)

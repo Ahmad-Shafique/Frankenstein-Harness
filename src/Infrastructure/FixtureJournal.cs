@@ -704,7 +704,7 @@ public sealed class FixtureJournal
     }
 
     public ToolAction BeginAction(string target, string requestId, string operation, string expectedSha256,
-        string? workspacePath = null, bool requireApproval = false, string? proposedText = null)
+        string? workspacePath = null, bool requireApproval = false, string? proposedText = null, string? originalSha256 = null)
     {
         lock (gate)
         {
@@ -719,7 +719,7 @@ public sealed class FixtureJournal
                 throw new InvalidOperationException("Tool action was already recorded.");
             var entry = new ToolAction(Guid.NewGuid(), run.Id, target, attempt.BindingGeneration,
                 attempt.Id, operation, expectedSha256, Approval: requireApproval ? ApprovalDecision.Pending : ApprovalDecision.NotRequired,
-                WorkspacePath: workspacePath, ProposedText: proposedText);
+                WorkspacePath: workspacePath, ProposedText: proposedText, OriginalSha256: originalSha256);
             Save(state with
             {
                 Run = Append(run, "Tool intent", operation, target, requestId: requestId, actionId: entry.Id),
