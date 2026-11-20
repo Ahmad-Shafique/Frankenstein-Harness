@@ -1,4 +1,5 @@
-param([string] $StateDirectory = (Join-Path $env:LOCALAPPDATA 'CustomHarness/fixture'))
+param([string] $StateDirectory = (Join-Path $env:LOCALAPPDATA 'CustomHarness/fixture'),
+    [switch] $CoordinatorOnly, [switch] $PassThru)
 $ErrorActionPreference = 'Stop'
 $statePath = [IO.Path]::GetFullPath($StateDirectory)
 New-Item -ItemType Directory -Force -Path $statePath | Out-Null
@@ -17,9 +18,13 @@ if (Test-Path -LiteralPath $lockPath) {
         $running = $true
     }
 }
+$server = $null
 if (!$running) {
-    Start-Process -FilePath "$PSScriptRoot/coordinator/Coordinator.exe" -ArgumentList @(
+    $server = Start-Process -PassThru -FilePath "$PSScriptRoot/coordinator/Coordinator.exe" -ArgumentList @(
         'serve', ('"' + $statePath.TrimEnd('\','/') + '"'), $pipe
     ) -WindowStyle Hidden
 }
-Start-Process -FilePath "$PSScriptRoot/desktop/Desktop.exe" -ArgumentList $pipe
+if (!$CoordinatorOnly) {
+    Start-Process -FilePath "$PSScriptRoot/desktop/Desktop.exe" -ArgumentList $pipe
+}
+if ($PassThru) { [pscustomobject]@{ Pipe = $pipe; Coordinator = $server } }

@@ -11,16 +11,23 @@ foreach ($file in $manifest.files) {
 $coordinator = Join-Path $unpacked 'coordinator/Coordinator.exe'
 $desktop = Join-Path $unpacked 'desktop/Desktop.exe'
 $state = Join-Path $Evidence 'portable-state'
-$pipe = 'HarnessPackage.' + [guid]::NewGuid().ToString('N')
+$launcher = Join-Path $unpacked 'Start-Harness.ps1'
+$launch = & $launcher -StateDirectory $state -CoordinatorOnly -PassThru
+$pipe = $launch.Pipe
+$server = $launch.Coordinator
+if (!$server) { throw 'The launcher did not start a coordinator for the fresh state directory.' }
 function Send([string] $Command) {
     $raw = & $coordinator send $pipe ([guid]::NewGuid()) $Command
     if ($LASTEXITCODE) { throw 'Packaged coordinator client failed.' }
     $raw | ConvertFrom-Json
 }
-$server = Start-Process -FilePath $coordinator -ArgumentList @('serve', ('"' + $state + '"'), $pipe) -PassThru -WindowStyle Hidden
 try {
     $first = Send '/goal Packaged reconnect'
     if ($null -eq $first.Run.Id) { throw 'The unpacked coordinator did not start a run.' }
+    $reconnect = & $launcher -StateDirectory $state -CoordinatorOnly -PassThru
+    if ($reconnect.Coordinator -or $reconnect.Pipe -ne $pipe) {
+        throw 'The launcher did not reuse the running coordinator.'
+    }
     $client = Start-Process -FilePath $desktop -ArgumentList @('--smoke', $pipe, $first.Run.Id) -PassThru -WindowStyle Hidden
     try {
         if (!$client.WaitForExit(15000)) { throw 'Packaged desktop connectivity check timed out.' }
