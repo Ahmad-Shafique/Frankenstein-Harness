@@ -1,7 +1,7 @@
 # Build state
 
-Policy passed on d2acb5a5b7edddb6f7a3c992842aff15d90424b5. The baseline passed and all six targeted mutants were killed, including replayed completion and both included token categories. See docs/checkpoints/M4.md. No verification process is in flight.
+Policy passed on 56b02f1ff3cbdae146cedc5d94b32d8d7a25dfed. The baseline passed and nine targeted mutants were killed. The M4 receipt records the exact approval, denial, and worker admission evidence. No verification process is in flight.
 
 ## Resume release work
 
-Expand critical-policy coverage to the exact action approval binding and worker slot boundary. Use eng/test-policy-mutations.ps1 and the journal and queue contracts. Run & ./eng/verify.ps1 -Scope Policy on a clean candidate. Track broader gaps in docs/RELEASE-STATUS.md.
+Add a crash scenario with a pending provider response after dispatch. Retain the original run and invoked attempt across coordinator termination. Verify uncertainty, unchanged Git ref, and no repeated provider request after restart. Reuse the DeepSeek contract fixture and run the Windows M4 suite. Track broader gaps in docs/RELEASE-STATUS.md.
