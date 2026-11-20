@@ -1,9 +1,9 @@
 # Build state
 
-Package verification passed on clean candidate `a82f9628bc410ef574a223033626ffb941ab329f`. The packaged launcher supports coordinator-only startup, reuses a running coordinator, and recovers persisted state when the sign-in shortcut target starts a new coordinator. See docs/checkpoints/M5.md.
+All 36 automated Release commands passed on clean candidate `2c728a20ff08d9fbf5bc70abb56f78e582bf791f`. Release exited with a blocked receipt because the full runbook checklist is still open. No verification process is in flight. See docs/checkpoints/M5.md.
 
-The package receipt is under `artifacts/evidence/M5/792b9ba9464045b4abca9600fbb57c8f`. On Windows with current-user named-pipe access, run `powershell -NoProfile -File eng/verify.ps1 -Scope Package` to repeat it.
+The package and Release receipt are under `artifacts/evidence/M5/1e2b126662de46dc8548d87a02b2646f`. On Windows with current-user named-pipe access, run `powershell -NoProfile -File eng/verify.ps1 -Scope Release` from a stable checkout to repeat the automated checks.
 
-The Release attempt under `artifacts/evidence/M5/7481922394ad46fa80fb110f939ee042` began on `ed23b46` and overlapped later commits. Use its logs for diagnostics and run `powershell -NoProfile -File eng/verify.ps1 -Scope Release` from a stable checkout for a release receipt.
+The earlier Release attempts under `artifacts/evidence/M5/7481922394ad46fa80fb110f939ee042` and `artifacts/evidence/M5/4028da92d3274d5b86568f59f0b4ff41` are diagnostic only. The first exposed a null process exit code under Windows PowerShell. The second stopped when the verifier detected the commit change for that fix.
 
 Tray reopening and a real sign-in transition require an interactive Windows surface with taskbar access. The remaining release requirements are in `docs/RELEASE-STATUS.md`.
