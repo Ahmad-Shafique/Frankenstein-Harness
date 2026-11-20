@@ -73,7 +73,7 @@ try {
                 foreach ($scenario in @(
                     @('recovery-before','before'), @('recovery-after','after'),
                     @('export-before','export-before'), @('export-after','export-after'),
-                    @('import-before','import-before'), @('import-after','import-after'),
+                    @('import-before','import-before'), @('import-after','import-after'), @('import-first','import-first'),
                     @('format-before','format-before'), @('format-after','format-after'),
                     @('ref-before','ref-before'), @('ref-after','ref-after'), @('ref-diverged','ref-diverged'),
                     @('pause-resume','pause'), @('cancellation','cancel'), @('approval-restart','approve'),

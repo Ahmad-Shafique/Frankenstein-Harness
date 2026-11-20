@@ -9,7 +9,9 @@ internal sealed class CodingRun(string repository, string scratch, string integr
     public async Task<bool> ExecuteAsync(IReadOnlyList<CodingTask> plan, Action<string> report, string? resumedTask = null,
         string? resumedTree = null, Func<VerifiedIntegration, Task>? beforeFinalPublish = null,
         Func<VerifiedIntegration, Task>? afterFinalPublish = null, Func<Task>? checkpoint = null, FixtureJournal? journal = null,
-        Func<bool>? retainInterruptedWorktree = null, Func<string, VerifiedIntegration, bool, Task>? intermediatePublication = null)
+        Func<bool>? retainInterruptedWorktree = null, Func<string, VerifiedIntegration, bool, Task>? intermediatePublication = null,
+        IReadOnlyDictionary<string, string>? resumedCandidates = null,
+        Func<FixtureJournal.WorkerCandidate, Task>? candidateReady = null)
     {
         var queue = new WorkQueue(plan.Select(task => task.Plan), limit);
         var tasks = plan.ToDictionary(task => task.Plan.Id);
@@ -26,6 +28,11 @@ internal sealed class CodingRun(string repository, string scratch, string integr
                 {
                     if (checkpoint != null) await checkpoint();
                     if (queue.ClaimTask() is not { } lease) break;
+                    if (resumedCandidates?.TryGetValue(lease.AssignmentId, out var commit) == true)
+                    {
+                        workers.Add(Task.FromResult(commit), lease);
+                        continue;
+                    }
                     var head = await Git(repository, "rev-parse", "--verify", integrationRef);
                     var resumed = lease.AssignmentId == resumedTask;
                     var tree = resumed ? resumedTree! : Path.Combine(scratch, Guid.NewGuid().ToString("N"));
@@ -97,6 +104,11 @@ internal sealed class CodingRun(string repository, string scratch, string integr
                 await Git(tree, "-c", "user.name=Harness", "-c", "user.email=harness@example.invalid",
                     "commit", "--allow-empty", "-m", task.Plan.Outcome);
                 var revision = await Git(tree, "rev-parse", "HEAD");
+                if (candidateReady != null)
+                {
+                    var basis = await Git(tree, "rev-parse", "HEAD^");
+                    await candidateReady(new(task.Plan.Id, basis, revision, tree));
+                }
                 committed = true;
                 return revision;
             }

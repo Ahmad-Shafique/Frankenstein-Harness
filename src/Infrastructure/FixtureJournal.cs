@@ -8,7 +8,30 @@ public sealed class FixtureJournal
     public sealed record State(FixtureRun? Run, Dictionary<Guid, Reply> Receipts, ModelAttempt[]? Attempts = null,
         Dictionary<string, ModelBinding>? Bindings = null, ToolAction[]? Actions = null, PlannedTask[]? Plan = null, VerifiedIntegration? FinalIntegration = null, bool FinalPublished = false, TokenBudget? TokenBudget = null, int WorkerLimit = 2, ProjectContext? Project = null,
         Dictionary<string, ProjectModelProfile>? Profiles = null, ProviderConnection[]? Providers = null,
-        ProviderCatalogStatus[]? ProviderCatalogs = null, VerifiedIntegration? FormatIntegration = null, bool FormatPublished = false, TaskPublication[]? TaskPublications = null);
+        ProviderCatalogStatus[]? ProviderCatalogs = null, VerifiedIntegration? FormatIntegration = null, bool FormatPublished = false, TaskPublication[]? TaskPublications = null, WorkerCandidate[]? WorkerCandidates = null);
+
+    public sealed record WorkerCandidate(string Task, string Base, string Commit, string Worktree);
+
+    public WorkerCandidate[] WorkerCandidates()
+    {
+        lock (gate) return (state.WorkerCandidates ?? []).ToArray();
+    }
+
+    public void RecordWorkerCandidate(WorkerCandidate candidate)
+    {
+        lock (gate)
+        {
+            var run = state.Run ?? throw new InvalidOperationException("No coding run.");
+            var candidates = state.WorkerCandidates ?? [];
+            if (candidates.Any(entry => entry.Task == candidate.Task))
+                throw new InvalidOperationException("Worker candidate already recorded.");
+            Save(state with
+            {
+                WorkerCandidates = [.. candidates, candidate],
+                Run = Append(run, "Worker candidate ready", candidate.Commit, candidate.Task)
+            });
+        }
+    }
 
     public sealed record TaskPublication(string Task, VerifiedIntegration Intent, bool Published = false);
 
@@ -82,7 +105,7 @@ public sealed class FixtureJournal
                 var launch = new Reply("Project edit queued.", run, Project: state.Project);
                 Save(state with
                 {
-                    Run = run, Plan = null, FinalIntegration = null, FinalPublished = false, FormatIntegration = null, FormatPublished = false, TaskPublications = null,
+                    Run = run, Plan = null, FinalIntegration = null, FinalPublished = false, FormatIntegration = null, FormatPublished = false, TaskPublications = null, WorkerCandidates = null,
                     Bindings = null, TokenBudget = bounds == null ? null : new(bounds.TokenLimit, 0), Receipts = new(state.Receipts) { [command.Id] = launch }
                 });
                 return launch;
@@ -124,7 +147,7 @@ public sealed class FixtureJournal
                 var launch = new Reply(providers == null ? "Offline CSV run queued." : "Provider-backed CSV run queued.", run, Project: state.Project);
                 Save(state with
                 {
-                    Run = run, Plan = null, FinalIntegration = null, FinalPublished = false, FormatIntegration = null, FormatPublished = false, TaskPublications = null,
+                    Run = run, Plan = null, FinalIntegration = null, FinalPublished = false, FormatIntegration = null, FormatPublished = false, TaskPublications = null, WorkerCandidates = null,
                     Bindings = null, TokenBudget = bounds == null ? null : new(bounds.TokenLimit, 0), Receipts = new(state.Receipts) { [command.Id] = launch }
                 });
                 return launch;

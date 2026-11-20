@@ -189,6 +189,7 @@ internal static class CsvCodingFixture
 
         string? resumedTree = null;
         ToolAction? interrupted = null;
+        var recoveredCandidates = new Dictionary<string, string>(StringComparer.Ordinal);
         var publications = resume ? journal!.TaskPublications() : [];
         if (publications.Length > 0)
         {
@@ -232,10 +233,25 @@ internal static class CsvCodingFixture
             if (!journal.Snapshot()!.Events.Any(entry => entry.Text == eventText))
                 Report(eventText);
             Report($"recovered {last.Task} {taskIntent.Candidate} {mode}");
-            if (!completed.Contains("import") &&
+            foreach (var candidate in journal.WorkerCandidates().Where(entry => !completed.Contains(entry.Task)))
+            {
+                if (candidate.Task is not ("export" or "import") || !InScratch(candidate.Worktree) ||
+                    await CodingRun.Git(repository, "rev-parse", "--verify", $"{candidate.Commit}^") != candidate.Base ||
+                    (await GitIntegration.RunAsync(repository, "merge-base", "--is-ancestor", candidate.Base,
+                        taskIntent.Candidate)).ExitCode != 0)
+                    throw new InvalidDataException("The recorded worker candidate changed.");
+                if (Directory.Exists(candidate.Worktree))
+                {
+                    await ValidateTree(candidate.Worktree, candidate.Commit, clean: true);
+                    await CodingRun.Git(repository, "worktree", "remove", "--", candidate.Worktree);
+                }
+                recoveredCandidates.Add(candidate.Task, candidate.Commit);
+                Report($"recovered worker candidate {candidate.Task} {candidate.Commit}");
+            }
+            if (!completed.Contains("import") && !recoveredCandidates.ContainsKey("import") &&
                 events.Any(entry => entry.Text.StartsWith("started import ", StringComparison.Ordinal)))
                 (resumedTree, interrupted) = await RestoreImporterAsync();
-            if (!completed.Contains("export") && journal.ActionsFor("task:export").Length > 0)
+            if (!completed.Contains("export") && !recoveredCandidates.ContainsKey("export") && journal.ActionsFor("task:export").Length > 0)
                 throw new InvalidOperationException("Interrupted exporter requires effect reconciliation.");
 
             planned = planned.Where(task => !completed.Contains(task.Id))
@@ -454,7 +470,7 @@ internal static class CsvCodingFixture
                         if (hold == $"--hold-before-{task}-ref") await Task.Delay(Timeout.Infinite, cancellationToken);
                         return;
                     }
-                    if (hold == $"--hold-after-{task}-ref")
+                    if (hold == $"--hold-after-{task}-ref" || (task == "import" && hold == "--hold-import-first"))
                     {
                         Report($"{task} ref updated");
                         await Task.Delay(Timeout.Infinite, cancellationToken);
@@ -474,6 +490,12 @@ internal static class CsvCodingFixture
                     await Task.Delay(Timeout.Infinite, cancellationToken);
                 }
                 journal.MarkFormatPublished(intent.Candidate);
+            }, resumedCandidates: recoveredCandidates, candidateReady: journal == null ? null : async candidate =>
+            {
+                if (candidate.Task is not ("export" or "import")) return;
+                journal.RecordWorkerCandidate(candidate);
+                if (candidate.Task == "export" && hold == "--hold-import-first")
+                    await Task.Delay(Timeout.Infinite, cancellationToken);
             });
         var accepted = await CodingRun.Git(repository, "rev-parse", integrationRef);
         Report($"accepted {accepted}");

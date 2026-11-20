@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string] $Evidence, [ValidateSet("none","before","after","ref-before","ref-after","ref-diverged","format-before","format-after","export-before","export-after","import-before","import-after","pause","cancel","approve","deny","cancel-child","budget","workers")][string] $Recovery = "none")
+param([Parameter(Mandatory)][string] $Evidence, [ValidateSet("none","before","after","ref-before","ref-after","ref-diverged","format-before","format-after","export-before","export-after","import-before","import-after","import-first","pause","cancel","approve","deny","cancel-child","budget","workers")][string] $Recovery = "none")
 $ErrorActionPreference = 'Stop'
 $coordinator = (Resolve-Path "$PSScriptRoot/../src/Coordinator/bin/Debug/net9.0/Coordinator.dll").ProviderPath
 $dotnet = (Get-Command dotnet).Source
@@ -27,6 +27,7 @@ $hold = switch ($Recovery) {
     'export-before' { '--hold-before-export-ref' }
     'export-after' { '--hold-after-export-ref' }
     'import-before' { '--hold-before-import-ref' }
+    'import-first' { '--hold-import-first' }
     'import-after' { '--hold-after-import-ref' }
     'format-before' { '--hold-before-format-ref' }
     'format-after' { '--hold-after-format-ref' }
@@ -126,6 +127,44 @@ try {
         Stop-Process -Id $server.Id
         $server.WaitForExit()
         $server = Start-Coordinator
+    }
+    if ($Recovery -eq 'import-first') {
+        $ready = Wait-Snapshot {
+            param($events)
+            $events.Text -contains 'write draft schema' -and
+                @($events | Where-Object { $_.Kind -eq 'Worker candidate ready' -and $_.Target -eq 'export' }).Count -eq 1
+        }
+        $export = ($ready.Run.Events | Where-Object { $_.Kind -eq 'Worker candidate ready' -and $_.Target -eq 'export' }).Text
+        $null = Send '/steer task:import Keep the column order.'
+        $held = Wait-Snapshot { param($events) $events.Text -contains 'import ref updated' }
+        $import = ($held.Run.Events | Where-Object { $_.Kind -eq 'Task integration intent' -and $_.Target -eq 'import' }).Text
+        $ref = 'refs/heads/harness/csv-fixture'
+        $head = git -C $repository rev-parse HEAD
+        if ((git -C $repository rev-parse $ref) -ne $import -or
+            @($held.Run.Events.Text -match '^integrated export ').Count -ne 0) {
+            throw 'Importer did not publish before the completed exporter.'
+        }
+
+        Stop-Process -Id $server.Id
+        $server.WaitForExit()
+        $server = Start-Coordinator
+        $done = Wait-Snapshot { param($events) $events.Text -contains 'completed' }
+        git -C $repository merge-base --is-ancestor $export $ref
+        $exportRetained = $LASTEXITCODE -eq 0
+        git -C $repository merge-base --is-ancestor $import $ref
+        $importRetained = $LASTEXITCODE -eq 0
+        if (!$exportRetained -or !$importRetained -or $done.Run.Id -ne $held.Run.Id -or
+            @($done.Run.Events.Text -eq "recovered worker candidate export $export").Count -ne 1 -or
+            @($done.Run.Events.Text -eq "recovered import $import observed").Count -ne 1 -or
+            @($done.Run.Events.Text -match '^model export ').Count -ne 1 -or
+            @($done.Run.Events.Text -match '^model import ').Count -ne 1 -or
+            @($done.Run.Events | Where-Object { $_.Kind -eq 'Tool settled' -and $_.Target -eq 'task:export' }).Count -ne 1 -or
+            @($done.Run.Events | Where-Object { $_.Kind -eq 'Tool settled' -and $_.Target -eq 'task:import' }).Count -ne 2 -or
+            @(git -C $repository worktree list).Count -ne 1 -or (git -C $repository rev-parse HEAD) -ne $head) {
+            throw 'Import-first recovery lost or repeated an original worker effect.'
+        }
+        Write-Output "PASS import-first recovery retained exporter $export and importer $import without replay"
+        return
     }
     $taskBoundary = if ($Recovery -match '^(export|import)-(before|after)$') { $Matches[1] }
     $afterTask = $Recovery -like '*-after'
