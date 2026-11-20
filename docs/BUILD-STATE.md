@@ -1,9 +1,9 @@
 # Build state
 
-The implementation repository is C:/Users/User/Desktop/Harnesses/custom-harness. Quick passed on clean candidate 2078591c356307b7e220d1777f252cc846e60761. The M5 receipt records the portable preview, Windows desktop lifetime, and live concurrency verification. The full release remains open.
+The implementation repository is C:/Users/User/Desktop/Harnesses/custom-harness. Quick passed on clean candidate 9ea41b89277f712a18ffaef408f7303bb1fb3f9e. M5 records the portable preview, dashboard lifetime, live concurrency, and durable project intake. The full release remains open.
 
-## Resume dashboard and project intake
+## Resume coordinator project launch
 
-Expose a configured run and worker-limit status through the normal dashboard. Add durable project and base-revision selection before widening model-backed execution. The release matrix tracks the remaining Windows, provider, and acceptance checks.
+Connect the saved project and pinned base to a run launch from the normal dashboard. Verify that the launch uses its snapshotted setup even when project selection changes and that the user's checkout survives. Use trusted offline fixtures for Git execution evidence and keep live-provider validation distinct.
 
 Run & ./eng/verify.ps1 -Scope Quick -Milestone M5 in regular same-user Windows PowerShell. No verification process is in flight.
