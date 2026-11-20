@@ -42,3 +42,7 @@ Provider routes can be saved in project profiles. The offline CSV launch require
 Provider-backed CSV launch accepts /run-csv-live <token-limit> <max-output-tokens>. Without arguments it uses 8192 total tokens and 1024 output tokens per request. /budget shows settled tokens, reservations, and available capacity. Reservations use a prompt-size estimate plus the requested output cap. Measured provider usage replaces the reservation when available. The estimate is a local admission control rather than a provider billing limit.
 
 Use /usage --by model or /usage --by role for grouped totals. Add --role, --model, or --task to filter. The dashboard shows the current run's aggregate. /report shows the final run summary and accepted commit when available.
+
+## Verification scopes
+
+Run eng/verify.ps1 with -Scope Quick for the automated suite, or -Scope Milestone -Milestone M0 through M5 for cumulative milestone coverage. M5 adds the unpacked package check. -Scope Package builds and smoke-tests only the preview package. -Scope Release runs the automated and packaging checks and reports open runbook requirements in its manifest. A blocked release exits nonzero. Use a clean checkout when a scope builds the package.

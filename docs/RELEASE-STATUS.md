@@ -5,11 +5,11 @@ The Windows package has a verified offline smoke test. The full release checklis
 | Runbook item | Evidence on hand | Remaining verification |
 |---|---|---|
 | Mid-run steering | M2 through M4 pipe tests record delivery and carry a correction to a replacement worker. | Tray interaction and recovery between replanning and message acknowledgement. |
-| Usage arithmetic and attribution | M2 ledger verifies operation and attempt counts, replay, throttling, 210 known tokens, and unknown usage after reopen. | Streaming replay, grouped views, dashboard and report parity, and currency reconciliation. |
+| Usage arithmetic and attribution | M2 ledger verifies operation and attempt counts, replay, throttling, 210 known tokens, and unknown usage after reopen. | M5 verifies grouped usage and report and status payload parity. Streaming replay, interactive usage display, and currency reconciliation remain open. |
 | Commands as an entry point | M1 through M4 tests cover goal, status, usage, steering, model switches, and command replay. | Executable Gherkin and direct tray reconnect. |
 | Background lifetime | M5 interactive test verified progress with the window hidden and after terminating the dashboard, then showed the same completed run in a fresh dashboard. | Reopen directly from the tray. |
 | Catalog parity across roles | M0 tests pagination and duplicates. M3 tests a shared catalog across planner, worker, and reviewer command targets. | Desktop pickers, manual import, and live provider role combinations. |
-| Configurable models | M3 tests queued and next-turn changes. | Project defaults, pools, capabilities, and profile revision history. |
+| Configurable models | M3 tests queued and next-turn changes. | M5 verifies project defaults and pools. Capability handling, app defaults, and profile revision history remain open. |
 | Live handoff | M3 transfers a draft and tool action identity across a switch. | General tool calls, planner change after task creation, and live provider switches. |
 | Parallel correctness | M2 verifies overlapping worktrees, prerequisite ordering, and rejection of the combined regression. | Conflict repair integrated with model-backed execution. |
 | Concurrency range | M2 exercises admission at every limit, including a one-slot reviewer transfer. | M5 verifies live changes, persistence, and protocol errors. Dedicated UI controls and validation remain open. |
@@ -17,6 +17,6 @@ The Windows package has a verified offline smoke test. The full release checklis
 | Operational control | M4 tests pause, resume, process cancellation, scoped denial, and synthetic token budgets. | Live charge reconciliation and process recovery after abrupt coordinator death. |
 | Windows lifecycle | M5 tests unpacked binaries on the development host. | Account and power transitions, start-at-sign-in, and a separate Windows profile. |
 | Provider evidence | M2 verifies the DeepSeek HTTP contract with a local fixture. | Credentialed discovery, completion, and role capabilities. |
-| Checkout and secrets | M2 checks the fixture checkout and M4 verifies cancellation cleanup. | Pre-existing user edits and cross-user pipe isolation in a separate Windows profile. |
+| Checkout and secrets | M2 checks the fixture checkout and M4 verifies cancellation cleanup. | M5 preserves pre-existing edits through selection and launch. Cross-user pipe isolation in a separate Windows profile remains open. |
 
 Release also requires critical-policy mutation evidence, executable acceptance coverage, and a verified handover bundle.
