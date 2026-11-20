@@ -147,8 +147,68 @@ internal static class DeepSeekContracts
             "provider-backed project routes each role through HTTP and publishes the verified commit");
     }
 
+    public static async Task VerifyCancellationAsync(string repository, Action<bool, string> check)
+    {
+        var directory = Path.Combine(Path.GetDirectoryName(repository)!, "provider-cancel");
+        var pipe = "HarnessProviderCancel." + Guid.NewGuid().ToString("N");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var transport = new ContractTransport { HoldCompletion = true };
+        using var http = new HttpClient(transport);
+        var server = FixtureServer.RunAsync(directory, pipe,
+            providerFactory: provider => new DeepSeekConnection(provider.Id, http, () => "synthetic-key"),
+            serverToken: timeout.Token);
+
+        Task<Reply> Send(string text, Guid? id = null) =>
+            FixtureClient.SendAsync(pipe, new Command(id ?? Guid.NewGuid(), text), timeout.Token);
+        try
+        {
+            var basis = await CodingRun.Git(repository, "rev-parse", "HEAD");
+            await FixtureClient.SendAsync(pipe, new(Guid.NewGuid(), "", new(repository, basis)), timeout.Token);
+            await Send("/provider add-deepseek cancel-test TestCredential");
+            await Send("/provider refresh cancel-test");
+            foreach (var role in new[] { "planner", "workers", "reviewer" })
+                await Send($"/profile {role} cancel-test/example-model");
+            var run = (await Send("/run-csv-live")).Run!;
+            await transport.CompletionStarted.Task.WaitAsync(timeout.Token);
+            var prompt = await Send("/cancel");
+            check(prompt.Message.Contains(run.Id.ToString()) && !transport.CompletionCancelled.Task.IsCompleted,
+                "provider cancellation waits for run ID confirmation");
+            var id = Guid.NewGuid();
+            var cancelled = await Send($"/cancel {run.Id}", id);
+            await transport.CompletionCancelled.Task.WaitAsync(timeout.Token);
+            UsageSummary? usage;
+            do
+            {
+                var status = await Send("/status");
+                usage = (await Send("/usage")).Usage;
+                if (status.Run?.Events.Any(entry => entry.Text == "cancel settled") == true) break;
+                await Task.Delay(50, timeout.Token);
+            } while (true);
+            var replay = await Send($"/cancel {run.Id}", id);
+            var reopened = new FixtureJournal(directory).Execute(new(Guid.NewGuid(), "/usage")).Usage;
+            var integration = await GitIntegration.RunAsync(repository, "show-ref", "--verify", $"refs/heads/harness/run-{run.Id:N}");
+            check(cancelled.Run?.Lifecycle == RunLifecycle.Cancelled && replay.Message == cancelled.Message &&
+                replay.Run?.Events.Length == cancelled.Run.Events.Length &&
+                usage is { Attempts: 1, Unresolved: 1, UnknownUsage: 1, KnownTotal: null } &&
+                reopened is { Attempts: 1, Unresolved: 1, UnknownUsage: 1, KnownTotal: null } &&
+                transport.CompletionRequests == 1 && integration.ExitCode != 0 && !server.IsCompleted,
+                "confirmed pipe cancellation aborts one HTTP request and preserves unknown usage without publishing");
+        }
+        finally
+        {
+            await timeout.CancelAsync();
+            try { await server; }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested) { }
+        }
+    }
+
     private sealed class ContractTransport : HttpMessageHandler
     {
+        public bool HoldCompletion { get; init; }
+        public TaskCompletionSource CompletionStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource CompletionCancelled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int completionRequests;
+        public int CompletionRequests => Volatile.Read(ref completionRequests);
         public Func<string, string>? Complete { get; init; }
         public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
 
@@ -165,6 +225,13 @@ internal static class DeepSeekContracts
             if (request.Method != HttpMethod.Post || request.RequestUri.AbsolutePath != "/chat/completions" ||
                 request.Content == null)
                 throw new InvalidOperationException("Wrong chat endpoint.");
+            Interlocked.Increment(ref completionRequests);
+            if (HoldCompletion)
+            {
+                CompletionStarted.TrySetResult();
+                try { await Task.Delay(Timeout.Infinite, cancellationToken); }
+                finally { CompletionCancelled.TrySetResult(); }
+            }
             using var input = JsonDocument.Parse(await request.Content.ReadAsStringAsync(cancellationToken));
             var prompt = input.RootElement.GetProperty("messages")[0].GetProperty("content").GetString()!;
             if (Complete != null && input.RootElement.GetProperty("model").GetString() == "example-model")

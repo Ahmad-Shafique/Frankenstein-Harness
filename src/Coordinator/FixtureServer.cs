@@ -6,7 +6,8 @@ using Harness.Infrastructure;
 
 internal static class FixtureServer
 {
-    public static async Task<int> RunAsync(string directory, string pipeName, string? csvRepository = null, string? scratch = null, string? hold = null)
+    public static async Task<int> RunAsync(string directory, string pipeName, string? csvRepository = null, string? scratch = null, string? hold = null,
+        Func<ProviderConnection, IModelConnection>? providerFactory = null, CancellationToken serverToken = default)
     {
         Directory.CreateDirectory(directory);
         using var singleton = new FileStream(
@@ -17,12 +18,13 @@ internal static class FixtureServer
         using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(45) };
         IModelConnection Connect(ProviderConnection configuration)
         {
+            if (providerFactory != null) return providerFactory(configuration);
             if (!OperatingSystem.IsWindows()) throw new IOException("Windows Credential Manager is unavailable.");
             var password = WindowsCredential.ReadGenericPassword(configuration.CredentialTarget);
             return new DeepSeekConnection(configuration.Id, http, () => password);
         }
         var providers = new ProviderCommands(journal, Connect);
-        using var stop = new CancellationTokenSource();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(serverToken);
         using var runStop = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
         var progress = csvRepository == null
             ? TickAsync(journal, directory, Connect, stop.Token)
@@ -52,8 +54,11 @@ internal static class FixtureServer
                         var reply = command.SelectProject == null && command.Text.TrimStart().StartsWith("/provider ", StringComparison.Ordinal)
                             ? await providers.ExecuteAsync(command, iteration.Token)
                             : await ProjectIntake.ExecuteAsync(journal, command);
-                        if (csvRepository != null && reply.Run?.Lifecycle == RunLifecycle.Cancelled)
-                            await runStop.CancelAsync();
+                        if (reply.Run is { Lifecycle: RunLifecycle.Cancelled } cancelled)
+                        {
+                            if (csvRepository != null) await runStop.CancelAsync();
+                            else await journal.NotifyProjectCancellation(cancelled.Id);
+                        }
                         await writer.WriteLineAsync(JsonSerializer.Serialize(reply).AsMemory(), iteration.Token);
                     }
                 }
@@ -112,17 +117,19 @@ internal static class FixtureServer
         {
             if (journal.Snapshot() is { Steps: < 20, ProjectCsv: true, Project: { } project } run)
             {
+                using var execution = journal.StartProjectExecution(run.Id, cancellationToken);
+                if (execution == null) continue;
                 try
                 {
                     var seed = await CodingRun.Git(project.Root, "show", $"{project.BaseCommit}:people.csv");
                     if (!seed.StartsWith("id,name", StringComparison.Ordinal))
                         throw new InvalidDataException("The chosen base does not contain the expected CSV fixture.");
                     var scratch = Path.Combine(directory, "runs", run.Id.ToString("N"));
-                    var result = await CsvCodingFixture.RunAsync(project.Root, scratch, false, journal, cancellationToken,
+                    var result = await CsvCodingFixture.RunAsync(project.Root, scratch, false, journal, execution.Token,
                         resume: journal.SavedPlan() != null, project: project, runId: run.Id, connect: connect);
                     journal.RecordCodingEvent(result == 0 ? "completed" : "CSV run stopped", terminal: true);
                 }
-                catch (RunCancelledException)
+                catch (OperationCanceledException) when (journal.Snapshot()?.Lifecycle == RunLifecycle.Cancelled)
                 {
                     journal.RecordCodingEvent("cancel settled");
                 }
@@ -130,6 +137,7 @@ internal static class FixtureServer
                 {
                     journal.RecordCodingEvent($"CSV run stopped ({error.GetType().Name})", terminal: true);
                 }
+                finally { journal.FinishProjectExecution(execution); }
             }
             else
             {

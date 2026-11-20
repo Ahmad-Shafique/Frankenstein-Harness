@@ -21,7 +21,7 @@ public sealed record UsageSummary(int Operations, int Attempts, int Retries, int
         var operations = attempts.Select(record => record.OperationId).Distinct().Count();
         return new(operations, attempts.Length, attempts.Length - operations,
             attempts.Count(record => record.Tokens?.Input == null || record.Tokens?.Output == null),
-            attempts.Count(record => record.Outcome is AttemptOutcome.Invoked or AttemptOutcome.Unknown),
+            attempts.Count(record => record.Outcome is AttemptOutcome.Invoked or AttemptOutcome.Unknown or AttemptOutcome.Cancelled),
             attempts.Count(record => record.Outcome == AttemptOutcome.RateLimited),
             Sum(attempts.Select(record => record.Tokens?.Input)),
             Sum(attempts.Select(record => record.Tokens?.Output)),

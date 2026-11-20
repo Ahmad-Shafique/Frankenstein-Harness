@@ -16,6 +16,7 @@ public sealed class FixtureJournal
 
     private readonly bool coding;
     private WorkQueue? workQueue;
+    private CancellationTokenSource? activeProjectCancellation;
     private TaskCompletionSource limitChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private ModelRoute[] fixtureRoutes = [];
     private ModelRoute[] runProviderRoutes = [];
@@ -54,7 +55,7 @@ public sealed class FixtureJournal
             }
             if (text is "/run-csv" or "/run-csv-live")
             {
-                if (coding || run is { Steps: < 20 }) return new("Finish the active run before launching CSV.", run);
+                if (coding || activeProjectCancellation != null || run is { Steps: < 20 }) return new("Finish the active run before launching CSV.", run);
                 if (state.Project == null) return new("Select a Git project and base revision first.", run);
                 var profile = SelectedProfile();
                 var configured = new[] { profile?.Planner, profile?.Reviewer }.OfType<ModelRoute>()
@@ -150,7 +151,8 @@ public sealed class FixtureJournal
             if (text.Length == 0 || (text.StartsWith('/') && !text.StartsWith("/goal ", StringComparison.Ordinal)))
                 return new("Use /help for available commands.", run);
 
-            if ((coding || run is { ProjectCsv: true, Steps: < 20 }) && text.StartsWith("/goal ", StringComparison.Ordinal))
+            if ((coding || activeProjectCancellation != null || run is { ProjectCsv: true, Steps: < 20 }) &&
+                text.StartsWith("/goal ", StringComparison.Ordinal))
                 return new("The CSV fixture goal is set when the coordinator starts.", run);
             if ((coding || run is { ProjectCsv: true, Steps: < 20 }) && !text.StartsWith('/'))
                 return RecordDirection(command.Id, run, "planner", text);
@@ -314,6 +316,35 @@ public sealed class FixtureJournal
         var reply = new Reply(next.ToString(), run);
         Save(state with { Run = run, Receipts = new(state.Receipts) { [id] = reply } });
         return reply;
+    }
+
+    public CancellationTokenSource? StartProjectExecution(Guid runId, CancellationToken serverToken)
+    {
+        lock (gate)
+        {
+            if (state.Run is not { ProjectCsv: true, Steps: < 20 } run || run.Id != runId)
+                return null;
+            if (activeProjectCancellation != null) throw new InvalidOperationException("A project run is already executing.");
+            activeProjectCancellation = CancellationTokenSource.CreateLinkedTokenSource(serverToken);
+            return activeProjectCancellation;
+        }
+    }
+
+    public Task NotifyProjectCancellation(Guid runId)
+    {
+        lock (gate)
+        {
+            return state.Run is { Lifecycle: RunLifecycle.Cancelled } run && run.Id == runId &&
+                activeProjectCancellation != null ? activeProjectCancellation.CancelAsync() : Task.CompletedTask;
+        }
+    }
+
+    public void FinishProjectExecution(CancellationTokenSource execution)
+    {
+        lock (gate)
+        {
+            if (ReferenceEquals(activeProjectCancellation, execution)) activeProjectCancellation = null;
+        }
     }
 
     public async Task WaitUntilRunningAsync(CancellationToken cancellationToken)

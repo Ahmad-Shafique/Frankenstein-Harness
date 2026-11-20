@@ -29,6 +29,7 @@ if (args is [var fixture])
 {
     await GitContracts.RunAsync(fixture, Check);
     await DeepSeekContracts.VerifyRunAsync(fixture, Check);
+    await DeepSeekContracts.VerifyCancellationAsync(fixture, Check);
     await DeepSeekContracts.VerifyConfigurationAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "provider-contract"), Check);
     UsageContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "usage-contract"), Check);
 }
