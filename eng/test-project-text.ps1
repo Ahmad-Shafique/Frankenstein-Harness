@@ -34,7 +34,7 @@ try {
     $null = Call @('select-project',$pipe,[guid]::NewGuid().ToString(),$repo,$head)
     $id = [guid]::NewGuid().ToString()
     $git = (Get-Command git.exe).Source
-    $argsForEdit = @('edit-project',$pipe,$id,'greeting.cs','hello','welcome','--check',,'grep','--quiet','welcome','HEAD','--','greeting.cs')
+    $argsForEdit = @('edit-project',$pipe,$id,'greeting.cs','hello','welcome','--check',$git,'grep','--quiet','welcome','HEAD','--','greeting.cs')
     $launch = Call $argsForEdit
     $replay = Call $argsForEdit
     $done = Wait-Terminal
