@@ -11,6 +11,7 @@ internal static class FixtureServer
         using var singleton = new FileStream(
             Path.Combine(directory, "coordinator.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         var journal = new FixtureJournal(directory, csvRepository != null);
+        journal.SetCatalog(CsvCodingFixture.AvailableRoutes(projectLaunch: csvRepository == null));
         using var stop = new CancellationTokenSource();
         using var runStop = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
         var progress = csvRepository == null

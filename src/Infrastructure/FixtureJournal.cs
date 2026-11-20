@@ -6,7 +6,8 @@ namespace Harness.Infrastructure;
 public sealed class FixtureJournal
 {
     public sealed record State(FixtureRun? Run, Dictionary<Guid, Reply> Receipts, ModelAttempt[]? Attempts = null,
-        Dictionary<string, ModelBinding>? Bindings = null, ToolAction[]? Actions = null, PlannedTask[]? Plan = null, VerifiedIntegration? FinalIntegration = null, bool FinalPublished = false, TokenBudget? TokenBudget = null, int WorkerLimit = 2, ProjectContext? Project = null);
+        Dictionary<string, ModelBinding>? Bindings = null, ToolAction[]? Actions = null, PlannedTask[]? Plan = null, VerifiedIntegration? FinalIntegration = null, bool FinalPublished = false, TokenBudget? TokenBudget = null, int WorkerLimit = 2, ProjectContext? Project = null,
+        Dictionary<string, ProjectModelProfile>? Profiles = null);
 
     private readonly string path;
     private State state;
@@ -52,7 +53,7 @@ public sealed class FixtureJournal
                 if (coding || run is { Steps: < 20 }) return new("Finish the active run before launching CSV.", run);
                 if (state.Project == null) return new("Select a Git project and base revision first.", run);
                 run = new FixtureRun(Guid.NewGuid(), "Verify a CSV round trip", 0, [],
-                    Project: state.Project, ProjectCsv: true);
+                    Project: state.Project, ProjectCsv: true, Models: SelectedProfile());
                 run = Append(run, "Goal", run.Goal);
                 var launch = new Reply("Offline CSV run queued.", run, Project: state.Project);
                 Save(state with
@@ -62,8 +63,10 @@ public sealed class FixtureJournal
                 });
                 return launch;
             }
+            if (text == "/profile" || text.StartsWith("/profile ", StringComparison.Ordinal))
+                return ProjectProfile(command.Id, text, run);
             if (text == "/help")
-                return new("/goal <text>, /run-csv, /status, /workers, /usage, /budget, /models, /model, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /help, /steer planner|task:<id> <message>. Plain text adds direction.", run);
+                return new("/goal <text>, /run-csv, /status, /workers, /usage, /budget, /models, /model, /profile, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /help, /steer planner|task:<id> <message>. Plain text adds direction.", run);
             if (text == "/workers" || text.StartsWith("/workers ", StringComparison.Ordinal))
                 return Workers(command.Id, text, run);
             if (text == "/budget")
@@ -146,6 +149,42 @@ public sealed class FixtureJournal
             Save(state with { Run = run, Receipts = receipts });
             return reply;
         }
+    }
+
+    private ProjectModelProfile? SelectedProfile() =>
+        state.Project == null ? null : state.Profiles?.GetValueOrDefault(state.Project.Root.ToUpperInvariant());
+
+    private Reply ProjectProfile(Guid id, string text, FixtureRun? run)
+    {
+        if (state.Project == null) return new("Select a project first.", run);
+        var profile = SelectedProfile() ?? new ProjectModelProfile();
+        if (text == "/profile")
+            return new(JsonSerializer.Serialize(profile), run);
+        var parts = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length < 3 || parts[1] is not ("planner" or "workers" or "reviewer") ||
+            (parts[1] != "workers" && parts.Length != 3) || parts.Length > 22)
+            return new("Use /profile planner|workers|reviewer <connection>/<model> [...].", run);
+
+        var selected = new List<ModelRoute>();
+        foreach (var key in parts.Skip(2))
+        {
+            var route = routes.FirstOrDefault(candidate => $"{candidate.ConnectionId}/{candidate.ModelId}" == key);
+            if (route == null) return new($"Model route unavailable: {key}.", run);
+            selected.Add(route);
+        }
+        profile = parts[1] switch
+        {
+            "planner" => profile with { Planner = selected[0] },
+            "workers" => profile with { Workers = selected.ToArray() },
+            _ => profile with { Reviewer = selected[0] }
+        };
+        var profiles = new Dictionary<string, ProjectModelProfile>(state.Profiles ?? [])
+        {
+            [state.Project.Root.ToUpperInvariant()] = profile
+        };
+        var reply = new Reply("Project model profile saved.", run);
+        Save(state with { Profiles = profiles, Receipts = new(state.Receipts) { [id] = reply } });
+        return reply;
     }
 
     private Reply Workers(Guid id, string text, FixtureRun? run)

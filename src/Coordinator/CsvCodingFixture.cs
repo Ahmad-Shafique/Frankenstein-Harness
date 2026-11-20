@@ -8,6 +8,22 @@ using Microsoft.VisualBasic.FileIO;
 
 internal static class CsvCodingFixture
 {
+    private const string Planner = "fixture-planner";
+    private const string PlannerAlt = "fixture-planner-alt";
+    private const string Repair = "fixture-repair";
+    private const string Format = "fixture-format";
+    private const string Export = "fixture-export";
+    private const string Import = "fixture-import";
+    private const string Successor = "fixture-successor";
+    private const string Reviewer = "fixture-review";
+    private const string ReviewerAlt = "fixture-review-alt";
+
+    public static ModelRoute[] AvailableRoutes(bool projectLaunch) =>
+        (projectLaunch
+            ? new[] { Planner, PlannerAlt, Repair, Format, Export, Import, Successor, Reviewer, ReviewerAlt }
+            : [Planner, Repair, Format, Export, Import, Successor, Reviewer, ReviewerAlt])
+        .Select(connection => new ModelRoute(connection, "shared")).ToArray();
+
     public static async Task<int> RunAsync(string repository, string scratch, bool regress,
         FixtureJournal? journal = null, CancellationToken cancellationToken = default, bool rejectReview = false,
         bool resume = false, string? hold = null, ProjectContext? project = null, Guid? runId = null)
@@ -63,7 +79,7 @@ internal static class CsvCodingFixture
             new("import", "Write the importer schema", ["format"], "Verify importer compatibility"),
             new("roundtrip", "Verify combined CSV", ["export", "import"], "CSV round trip")
         };
-        var planner = new ScriptedConnection("fixture-planner", "shared", input =>
+        string PlannerReply(string input)
         {
             using var json = JsonDocument.Parse(input);
             var error = json.RootElement.GetProperty("validationError").GetString();
@@ -72,8 +88,9 @@ internal static class CsvCodingFixture
             if (!error.Contains("Unknown prerequisite missing", StringComparison.Ordinal))
                 throw new InvalidDataException("Planner did not receive the validation feedback.");
             return JsonSerializer.Serialize(expected);
-        });
-        var repairPlanner = new ScriptedConnection("fixture-repair", "shared", input =>
+        }
+        var planner = new ScriptedConnection(Planner, "shared", PlannerReply);
+        var repairPlanner = new ScriptedConnection(Repair, "shared", input =>
         {
             using var json = JsonDocument.Parse(input);
             var context = json.RootElement;
@@ -85,15 +102,15 @@ internal static class CsvCodingFixture
                 throw new InvalidDataException("Replacement planner did not receive the goal, feedback, and direction.");
             return JsonSerializer.Serialize(expected);
         });
-        var formatWorker = new ScriptedConnection("fixture-format", "shared", input =>
+        var formatWorker = new ScriptedConnection(Format, "shared", input =>
         {
             using var json = JsonDocument.Parse(input);
             if (json.RootElement.GetProperty("task").GetProperty("Id").GetString() != "format")
                 throw new InvalidDataException("Queued worker assignment lost the format task.");
             return header;
         }, new(5, 2, "synthetic fixture"));
-        var exportWorker = new ScriptedConnection("fixture-export", "shared", _ => header, new(5, 2, "synthetic fixture"));
-        var importWorker = new ScriptedConnection("fixture-import", "shared", input =>
+        var exportWorker = new ScriptedConnection(Export, "shared", _ => header, new(5, 2, "synthetic fixture"));
+        var importWorker = new ScriptedConnection(Import, "shared", input =>
         {
             using var json = JsonDocument.Parse(input);
             var context = json.RootElement;
@@ -102,7 +119,7 @@ internal static class CsvCodingFixture
                 throw new InvalidDataException("Importer did not receive the accepted format and its direction.");
             return regress ? "name,id" : header;
         });
-        var successor = new ScriptedConnection("fixture-successor", "shared", input =>
+        var successor = new ScriptedConnection(Successor, "shared", input =>
         {
             using var json = JsonDocument.Parse(input);
             var context = json.RootElement;
@@ -113,8 +130,8 @@ internal static class CsvCodingFixture
                 throw new InvalidDataException("Successor did not receive the draft and pending direction.");
             return header;
         });
-        var reviewer = new ScriptedConnection("fixture-review", "shared", ReviewReply);
-        var alternateReviewer = new ScriptedConnection("fixture-review-alt", "shared", ReviewReply);
+        var reviewer = new ScriptedConnection(Reviewer, "shared", ReviewReply);
+        var alternateReviewer = new ScriptedConnection(ReviewerAlt, "shared", ReviewReply);
         string ReviewReply(string input)
         {
             using var json = JsonDocument.Parse(input);
@@ -126,13 +143,15 @@ internal static class CsvCodingFixture
             return rejectReview ? "reject" : "approve";
         }
         IModelConnection[] connections = [planner, repairPlanner, formatWorker, exportWorker, importWorker, successor, reviewer, alternateReviewer];
+        if (runId != null) connections = [.. connections, new ScriptedConnection(PlannerAlt, "shared", PlannerReply)];
+        var profile = journal?.Snapshot()?.Models;
         var catalog = new ModelCatalog();
         var snapshots = await Task.WhenAll(connections.Select(connection => catalog.RefreshAsync(connection)));
         journal?.SetCatalog(snapshots.SelectMany(snapshot => snapshot.Models).Select(model => model.Route));
         var turns = new TrackedModelTurns(new ModelRouter(catalog, connections), journal);
         var planned = resume
             ? journal!.SavedPlan() ?? throw new InvalidOperationException("No durable CSV plan.")
-            : await ModelPlanner.PlanAsync(turns, new(planner.Id, "shared"), "Verify a CSV round trip",
+            : await ModelPlanner.PlanAsync(turns, profile?.Planner ?? new(planner.Id, "shared"), "Verify a CSV round trip",
             proposed =>
             {
                 if (proposed.Length != expected.Length || expected.Any(required =>
@@ -179,6 +198,13 @@ internal static class CsvCodingFixture
         }
         var exporter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var importer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        ModelRoute WorkerRoute(string task, ScriptedConnection fallback)
+        {
+            if (profile?.Workers is not { Length: > 0 } pool) return new(fallback.Id, "shared");
+            var index = task switch { "format" => 0, "export" => 1, _ => 2 };
+            return pool[index % pool.Length];
+        }
+
         CodingTask Write(PlannedTask task, ScriptedConnection worker, Func<string, Task<bool>> check,
             Func<Task>? synchronize = null, string? direction = null) =>
             new(task, async tree =>
@@ -238,7 +264,7 @@ internal static class CsvCodingFixture
                 else if (journal != null && task.Id == "import" && hold != "--budget-fixture")
                 {
                     var first = JsonSerializer.Serialize(new { task, format, direction });
-                    var (initial, initialTurn) = await turns.TurnAsync(new(worker.Id, "shared"), first, "worker",
+                    var (initial, initialTurn) = await turns.TurnAsync(WorkerRoute(task.Id, worker), first, "worker",
                         task.Id, cancellationToken);
                     await WriteActionAsync(initialTurn, "write draft schema", holdDraft: true);
                     Report($"draft {task.Id} {initial.ConnectionId} {initial.ModelId} {initialTurn.RequestId}");
@@ -259,7 +285,7 @@ internal static class CsvCodingFixture
                     pendingActionIds = actions.Where(action => action.VerifiedSha256 == null).Select(action => action.Id),
                     direction = messages.Length == 0 ? direction : string.Join("\n", messages.Select(message => message.Text))
                 });
-                var (actual, turn) = await turns.TurnAsync(new(worker.Id, "shared"), input, "worker", task.Id, cancellationToken);
+                var (actual, turn) = await turns.TurnAsync(WorkerRoute(task.Id, worker), input, "worker", task.Id, cancellationToken);
                 await WriteActionAsync(turn, "write final schema");
                 journal?.MarkDelivered(messages, turn.RequestId);
                 Report($"model {task.Id} {actual.ConnectionId} {actual.ModelId} {turn.RequestId}");
@@ -276,7 +302,7 @@ internal static class CsvCodingFixture
             var combinedFormat = await Task.WhenAll(new[] { "format", "export", "import" }.Select(name =>
                 File.ReadAllTextAsync(Path.Combine(tree, name + ".schema"), cancellationToken)));
             var input = JsonSerializer.Serialize(new { revision, combinedFormat, acceptance = "CSV round trip" });
-            var (actual, turn) = await turns.TurnAsync(new(reviewer.Id, "shared"), input, "reviewer",
+            var (actual, turn) = await turns.TurnAsync(profile?.Reviewer ?? new(reviewer.Id, "shared"), input, "reviewer",
                 cancellationToken: cancellationToken);
             var approved = turn.Text == "approve";
             Report($"review {revision} {(approved ? "approved" : "rejected")} {actual.ConnectionId} {actual.ModelId} {turn.RequestId}");

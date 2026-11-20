@@ -18,7 +18,10 @@ $coordinator = (Resolve-Path "$PSScriptRoot/../src/Coordinator/bin/Debug/net9.0/
 $state = Join-Path $Evidence 'project-launch-state'
 $pipe = 'HarnessProject.' + [guid]::NewGuid().ToString('N')
 $dotnet = (Get-Command dotnet).Source
-$server = Start-Process $dotnet -ArgumentList @('"' + $coordinator + '"','serve','"' + $state + '"',$pipe) -PassThru -WindowStyle Hidden
+function Start-Coordinator {
+    Start-Process $dotnet -ArgumentList @('"' + $coordinator + '"','serve','"' + $state + '"',$pipe) -PassThru -WindowStyle Hidden
+}
+$server = Start-Coordinator
 function Call-Coordinator([string[]] $Arguments) {
     $raw = & $dotnet $coordinator @Arguments
     if ($LASTEXITCODE) { throw 'Coordinator command failed.' }
@@ -44,11 +47,26 @@ try {
     if ((Send '/run-csv').Message -notmatch 'Select a Git project') { throw 'Launch accepted without a project.' }
     $selected = Select-Project $project $baseRevision
     if ($selected.Project.BaseCommit -ne $baseRevision -or !$selected.Project.HasLocalEdits) { throw 'Project selection failed.' }
+    $unavailable = Send '/profile planner unavailable/shared'
+    if ($unavailable.Message -notmatch 'unavailable') { throw 'Unadvertised default was accepted.' }
+    foreach ($command in @('/profile planner fixture-planner-alt/shared',
+        '/profile workers fixture-format/shared fixture-export/shared fixture-import/shared',
+        '/profile reviewer fixture-review-alt/shared')) {
+        if ((Send $command).Message -ne 'Project model profile saved.') { throw 'Could not save model default.' }
+    }
+    Stop-Process -Id $server.Id
+    $server.WaitForExit()
+    $server = Start-Coordinator
+    $defaults = (Send '/profile').Message | ConvertFrom-Json
+    if ($defaults.Planner.ConnectionId -ne 'fixture-planner-alt' -or $defaults.Workers.Count -ne 3 -or
+        $defaults.Reviewer.ConnectionId -ne 'fixture-review-alt') { throw 'Profile did not survive restart.' }
     $id = [guid]::NewGuid()
     $launch = Send '/run-csv' $id
     $replay = Send '/run-csv' $id
     if (!$launch.Run.ProjectCsv -or $launch.Run.Id -ne $replay.Run.Id) { throw 'Launch was not idempotent.' }
+    $null = Send '/profile reviewer fixture-review/shared'
     $null = Select-Project $other HEAD
+    if ($null -ne (((Send '/profile').Message | ConvertFrom-Json).Reviewer)) { throw 'Profile leaked to another project.' }
     $null = Wait-For { param($status) $status.Run.Events.Text -contains 'plan-invalid 1' }
     $null = Send 'Preserve quoted fields.'
     $null = Wait-For { param($status) $status.Run.Events.Text -contains 'write draft schema' }
@@ -65,6 +83,14 @@ try {
         (Get-FileHash -LiteralPath $localFile).Hash -ne $originalHash) {
         throw 'Project launch did not preserve the snapshotted base or checkout.'
     }
+    if (@($done.Run.Events.Text -match '^model planner fixture-planner-alt shared ').Count -ne 2 -or
+        @($done.Run.Events.Text -match '^model format fixture-format shared ').Count -ne 1 -or
+        @($done.Run.Events.Text -match '^model export fixture-export shared ').Count -ne 1 -or
+        @($done.Run.Events.Text -match '^model import fixture-import shared ').Count -ne 1 -or
+        @($done.Run.Events.Text -match "^review $accepted approved fixture-review-alt shared ").Count -ne 1) {
+        throw 'Run did not use its original planner, worker pool, and reviewer profile.'
+    }
+    Write-Output 'PASS durable project defaults route planner, worker pool, and reviewer from the run snapshot'
     Write-Output "PASS project launch $($done.Run.Id) used pinned base $baseRevision and accepted $accepted"
     Set-Content -LiteralPath (Join-Path $other 'people.csv') 'wrong,header'
     git -C $other add people.csv
