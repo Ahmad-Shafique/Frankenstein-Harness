@@ -18,6 +18,7 @@ public sealed class FixtureJournal
     private WorkQueue? workQueue;
     private TaskCompletionSource limitChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private ModelRoute[] fixtureRoutes = [];
+    private ModelRoute[] runProviderRoutes = [];
     private ModelRoute[] Routes() => [.. fixtureRoutes,
         .. (state.ProviderCatalogs ?? []).SelectMany(entry => entry.Snapshot?.Models ?? []).Select(model => model.Route)];
     public FixtureJournal(string directory, bool coding = false)
@@ -51,19 +52,31 @@ public sealed class FixtureJournal
                 Save(state with { Project = resolvedProject, Receipts = new(state.Receipts) { [command.Id] = selectedProject } });
                 return selectedProject;
             }
-            if (text == "/run-csv")
+            if (text is "/run-csv" or "/run-csv-live")
             {
                 if (coding || run is { Steps: < 20 }) return new("Finish the active run before launching CSV.", run);
                 if (state.Project == null) return new("Select a Git project and base revision first.", run);
                 var profile = SelectedProfile();
                 var configured = new[] { profile?.Planner, profile?.Reviewer }.OfType<ModelRoute>()
                     .Concat(profile?.Workers ?? []);
-                if (configured.Any(route => !fixtureRoutes.Contains(route)))
+                ProviderConnection[]? providers = null;
+                if (text == "/run-csv-live")
+                {
+                    if (profile is not { Planner: not null, Reviewer: not null, Workers.Length: > 0 } ||
+                        configured.Any(route => fixtureRoutes.Contains(route) || !Routes().Contains(route)))
+                        return new("Select discovered provider routes for planner, workers, and reviewer first.", run);
+                    var connectionIds = configured.Select(route => route.ConnectionId).ToHashSet();
+                    providers = (state.Providers ?? []).Where(provider => connectionIds.Contains(provider.Id)).ToArray();
+                    if (providers.Length != connectionIds.Count)
+                        return new("Provider configuration is incomplete.", run);
+                }
+                else if (configured.Any(route => !fixtureRoutes.Contains(route)))
                     return new("Offline CSV requires fixture model routes in the project profile.", run);
                 run = new FixtureRun(Guid.NewGuid(), "Verify a CSV round trip", 0, [],
-                    Project: state.Project, ProjectCsv: true, Models: profile);
+                    Project: state.Project, ProjectCsv: true, Models: profile, RunProviders: providers);
                 run = Append(run, "Goal", run.Goal);
-                var launch = new Reply("Offline CSV run queued.", run, Project: state.Project);
+                runProviderRoutes = [];
+                var launch = new Reply(providers == null ? "Offline CSV run queued." : "Provider-backed CSV run queued.", run, Project: state.Project);
                 Save(state with
                 {
                     Run = run, Plan = null, FinalIntegration = null, FinalPublished = false,
@@ -74,7 +87,7 @@ public sealed class FixtureJournal
             if (text == "/profile" || text.StartsWith("/profile ", StringComparison.Ordinal))
                 return ProjectProfile(command.Id, text, run);
             if (text == "/help")
-                return new("/goal <text>, /run-csv, /status, /workers, /usage, /budget, /models, /model, /profile, /providers, /provider, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /help, /steer planner|task:<id> <message>. Plain text adds direction.", run);
+                return new("/goal <text>, /run-csv, /run-csv-live, /status, /workers, /usage, /budget, /models, /model, /profile, /providers, /provider, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /help, /steer planner|task:<id> <message>. Plain text adds direction.", run);
             if (text == "/workers" || text.StartsWith("/workers ", StringComparison.Ordinal))
                 return Workers(command.Id, text, run);
             if (text == "/budget")
@@ -463,6 +476,13 @@ public sealed class FixtureJournal
         }
     }
 
+    public void SetRunProviderRoutes(IEnumerable<ModelRoute> routes)
+    {
+        lock (gate) runProviderRoutes = routes.Distinct().ToArray();
+    }
+
+    private ModelRoute[] RunRoutes() => state.Run?.RunProviders == null ? fixtureRoutes : runProviderRoutes;
+
     public void SetCatalog(IEnumerable<ModelRoute> entries)
     {
         lock (gate) fixtureRoutes = entries.Distinct().ToArray();
@@ -478,8 +498,8 @@ public sealed class FixtureJournal
         if (parts.Length != 3 || !IsBindingTarget(parts[1]))
             return new("Use /model planner|reviewer|task:<id> <connection>/<model>.", run);
         var route = Routes().FirstOrDefault(route => $"{route.ConnectionId}/{route.ModelId}" == parts[2]);
-        if (route == null || !fixtureRoutes.Contains(route))
-            return new("Model route is unavailable for this offline run. Use /models.", run);
+        if (route == null || !RunRoutes().Contains(route))
+            return new("Model route is unavailable for this run. Use /models.", run);
 
         var bindings = new Dictionary<string, ModelBinding>(state.Bindings ?? [], StringComparer.Ordinal);
         var binding = bindings.GetValueOrDefault(parts[1]) ?? new(null, null, 0);
@@ -544,7 +564,7 @@ public sealed class FixtureJournal
                 throw new InvalidOperationException("The previous tool action is unresolved.");
 
             var selected = binding.Pending ?? binding.Effective ?? defaultRoute;
-            if (!fixtureRoutes.Contains(selected)) throw new InvalidOperationException("Selected model route is unavailable.");
+            if (!RunRoutes().Contains(selected)) throw new InvalidOperationException("Selected model route is unavailable.");
             var generation = checked(binding.Generation + 1);
             bindings[target] = new(selected, null, generation);
             if (binding.Pending != null)

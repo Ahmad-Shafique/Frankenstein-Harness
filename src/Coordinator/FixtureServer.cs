@@ -14,17 +14,18 @@ internal static class FixtureServer
         var journal = new FixtureJournal(directory, csvRepository != null);
         journal.SetCatalog(CsvCodingFixture.AvailableRoutes(projectLaunch: csvRepository == null));
         using var handler = new HttpClientHandler { AllowAutoRedirect = false };
-        using var http = new HttpClient(handler);
-        var providers = new ProviderCommands(journal, configuration =>
+        using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(45) };
+        IModelConnection Connect(ProviderConnection configuration)
         {
             if (!OperatingSystem.IsWindows()) throw new IOException("Windows Credential Manager is unavailable.");
             var password = WindowsCredential.ReadGenericPassword(configuration.CredentialTarget);
             return new DeepSeekConnection(configuration.Id, http, () => password);
-        });
+        }
+        var providers = new ProviderCommands(journal, Connect);
         using var stop = new CancellationTokenSource();
         using var runStop = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
         var progress = csvRepository == null
-            ? TickAsync(journal, directory, stop.Token)
+            ? TickAsync(journal, directory, Connect, stop.Token)
             : RunCodingAsync(journal, csvRepository, scratch!, hold, runStop.Token, stop.Token);
         try
         {
@@ -103,7 +104,8 @@ internal static class FixtureServer
         await Task.Delay(Timeout.Infinite, serverToken);
     }
 
-    private static async Task TickAsync(FixtureJournal journal, string directory, CancellationToken cancellationToken)
+    private static async Task TickAsync(FixtureJournal journal, string directory,
+        Func<ProviderConnection, IModelConnection> connect, CancellationToken cancellationToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
         while (await timer.WaitForNextTickAsync(cancellationToken))
@@ -117,7 +119,7 @@ internal static class FixtureServer
                         throw new InvalidDataException("The chosen base does not contain the expected CSV fixture.");
                     var scratch = Path.Combine(directory, "runs", run.Id.ToString("N"));
                     var result = await CsvCodingFixture.RunAsync(project.Root, scratch, false, journal, cancellationToken,
-                        resume: journal.SavedPlan() != null, project: project, runId: run.Id);
+                        resume: journal.SavedPlan() != null, project: project, runId: run.Id, connect: connect);
                     journal.RecordCodingEvent(result == 0 ? "completed" : "CSV run stopped", terminal: true);
                 }
                 catch (RunCancelledException)

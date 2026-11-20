@@ -1,11 +1,25 @@
 using Harness.Core;
 using Harness.Infrastructure;
 
-internal sealed class TrackedModelTurns(ModelRouter router, FixtureJournal? journal)
+internal sealed class TrackedModelTurns(ModelRouter router, FixtureJournal? journal, bool providerBacked = false)
 {
     public async Task<(ModelRoute Route, ModelTurn Turn)> TurnAsync(ModelRoute route, string input, string role, string? taskId = null,
         CancellationToken cancellationToken = default)
     {
+        if (providerBacked)
+        {
+            var instruction = role switch
+            {
+                "planner" => """
+                    Return only a JSON array of four objects. Each object must have string Id, Outcome, Acceptance
+                    and an array of string Prerequisites. IDs are format, export, import, roundtrip. Format has no
+                    prerequisites, export and import each require format, and roundtrip requires export and import.
+                    """,
+                "reviewer" => "Verify the three schema headers agree with id,name. Return only approve or reject.",
+                _ => "Return only the CSV header id,name as plain text for the selected fixture task."
+            };
+            input = instruction + "\n\n" + input;
+        }
         cancellationToken.ThrowIfCancellationRequested();
         if (journal == null) return (route, await router.Bind(route)(input, cancellationToken));
         await journal.WaitUntilRunningAsync(cancellationToken);

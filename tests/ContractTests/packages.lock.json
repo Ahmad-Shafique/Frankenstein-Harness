@@ -2,19 +2,27 @@
   "version": 1,
   "dependencies": {
     "net9.0": {
+      "coordinator": {
+        "type": "Project",
+        "dependencies": {
+          "Core": "[0.1.0-preview.1, )",
+          "Infrastructure": "[0.1.0-preview.1, )",
+          "Providers": "[0.1.0-preview.1, )"
+        }
+      },
       "core": {
         "type": "Project"
       },
       "infrastructure": {
         "type": "Project",
         "dependencies": {
-          "Core": "[1.0.0, )"
+          "Core": "[0.1.0-preview.1, )"
         }
       },
       "providers": {
         "type": "Project",
         "dependencies": {
-          "Core": "[1.0.0, )"
+          "Core": "[0.1.0-preview.1, )"
         }
       }
     }

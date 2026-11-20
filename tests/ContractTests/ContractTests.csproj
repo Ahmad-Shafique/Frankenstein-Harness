@@ -4,6 +4,7 @@
     <ProjectReference Include="..\..\src\Core\Core.csproj" />
     <ProjectReference Include="..\..\src\Providers\Providers.csproj" />
     <ProjectReference Include="..\..\src\Infrastructure\Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Coordinator\Coordinator.csproj" />
   </ItemGroup>
 
   <PropertyGroup>

@@ -26,7 +26,8 @@ internal static class CsvCodingFixture
 
     public static async Task<int> RunAsync(string repository, string scratch, bool regress,
         FixtureJournal? journal = null, CancellationToken cancellationToken = default, bool rejectReview = false,
-        bool resume = false, string? hold = null, ProjectContext? project = null, Guid? runId = null)
+        bool resume = false, string? hold = null, ProjectContext? project = null, Guid? runId = null,
+        Func<ProviderConnection, IModelConnection>? connect = null)
     {
         Task Checkpoint() => journal?.WaitUntilRunningAsync(cancellationToken) ?? Task.CompletedTask;
         await Checkpoint();
@@ -144,11 +145,26 @@ internal static class CsvCodingFixture
         }
         IModelConnection[] connections = [planner, repairPlanner, formatWorker, exportWorker, importWorker, successor, reviewer, alternateReviewer];
         if (runId != null) connections = [.. connections, new ScriptedConnection(PlannerAlt, "shared", PlannerReply)];
-        var profile = journal?.Snapshot()?.Models;
+        var run = journal?.Snapshot();
+        var profile = run?.Models;
+        var live = run?.RunProviders != null;
+        if (run?.RunProviders is { } providers)
+            connections = providers.Select(connect ?? throw new InvalidOperationException("Provider factory unavailable.")).ToArray();
         var catalog = new ModelCatalog();
-        var snapshots = await Task.WhenAll(connections.Select(connection => catalog.RefreshAsync(connection)));
-        journal?.SetCatalog(snapshots.SelectMany(snapshot => snapshot.Models).Select(model => model.Route));
-        var turns = new TrackedModelTurns(new ModelRouter(catalog, connections), journal);
+        var snapshots = await Task.WhenAll(connections.Select(connection => catalog.RefreshAsync(connection, cancellationToken)));
+        var routes = snapshots.SelectMany(snapshot => snapshot.Models).Select(model => model.Route).ToArray();
+        if (live)
+        {
+            var configured = new[] { profile!.Planner!, profile.Reviewer! }.Concat(profile.Workers!);
+            if (configured.Any(route => !routes.Contains(route)))
+                throw new InvalidOperationException("A selected model is absent from fresh provider discovery.");
+            journal!.SetRunProviderRoutes(routes);
+        }
+        else
+        {
+            journal?.SetCatalog(routes);
+        }
+        var turns = new TrackedModelTurns(new ModelRouter(catalog, connections), journal, live);
         var planned = resume
             ? journal!.SavedPlan() ?? throw new InvalidOperationException("No durable CSV plan.")
             : await ModelPlanner.PlanAsync(turns, profile?.Planner ?? new(planner.Id, "shared"), "Verify a CSV round trip",
@@ -160,7 +176,7 @@ internal static class CsvCodingFixture
                     throw new ArgumentException("The CSV plan must preserve the format and round-trip dependencies.");
             }, Report, () => journal?.Pending("planner") ?? [],
             (messages, request) => journal?.MarkDelivered(messages, request),
-            journal == null ? null : async () =>
+            journal == null || live ? null : async () =>
             {
                 await WaitForDirectionAsync("planner");
             }, cancellationToken);
@@ -261,7 +277,7 @@ internal static class CsvCodingFixture
                     journal!.SettleAction(interrupted.Id, Convert.ToHexString(SHA256.HashData(bytes)));
                     Report($"recovered draft {interrupted.Id} {(exists ? "observed" : "written")}");
                 }
-                else if (journal != null && task.Id == "import" && hold != "--budget-fixture")
+                else if (!live && journal != null && task.Id == "import" && hold != "--budget-fixture")
                 {
                     var first = JsonSerializer.Serialize(new { task, format, direction });
                     var (initial, initialTurn) = await turns.TurnAsync(WorkerRoute(task.Id, worker), first, "worker",
@@ -270,7 +286,7 @@ internal static class CsvCodingFixture
                     Report($"draft {task.Id} {initial.ConnectionId} {initial.ModelId} {initialTurn.RequestId}");
                 }
                 var messages = journal?.Pending(target) ?? [];
-                while (journal != null && task.Id == "import" && hold != "--budget-fixture" && messages.Length == 0)
+                while (!live && journal != null && task.Id == "import" && hold != "--budget-fixture" && messages.Length == 0)
                 {
                     await WaitForDirectionAsync(target);
                     messages = journal.Pending(target);
@@ -286,6 +302,12 @@ internal static class CsvCodingFixture
                     direction = messages.Length == 0 ? direction : string.Join("\n", messages.Select(message => message.Text))
                 });
                 var (actual, turn) = await turns.TurnAsync(WorkerRoute(task.Id, worker), input, "worker", task.Id, cancellationToken);
+                if (live)
+                {
+                    if (!string.Equals(turn.Text.Trim(), header, StringComparison.Ordinal))
+                        throw new InvalidDataException("Provider returned an invalid CSV schema.");
+                    turn = turn with { Text = header };
+                }
                 await WriteActionAsync(turn, "write final schema");
                 journal?.MarkDelivered(messages, turn.RequestId);
                 Report($"model {task.Id} {actual.ConnectionId} {actual.ModelId} {turn.RequestId}");
@@ -304,7 +326,7 @@ internal static class CsvCodingFixture
             var input = JsonSerializer.Serialize(new { revision, combinedFormat, acceptance = "CSV round trip" });
             var (actual, turn) = await turns.TurnAsync(profile?.Reviewer ?? new(reviewer.Id, "shared"), input, "reviewer",
                 cancellationToken: cancellationToken);
-            var approved = turn.Text == "approve";
+            var approved = turn.Text.Trim() == "approve";
             Report($"review {revision} {(approved ? "approved" : "rejected")} {actual.ConnectionId} {actual.ModelId} {turn.RequestId}");
             return approved;
         }

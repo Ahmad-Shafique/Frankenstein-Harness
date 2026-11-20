@@ -86,8 +86,70 @@ internal static class DeepSeekContracts
             "failed provider refresh preserves catalog and profile with redacted diagnostics across restart");
     }
 
+    public static async Task VerifyRunAsync(string repository, Action<bool, string> check)
+    {
+        var directory = Path.Combine(Path.GetDirectoryName(repository)!, "provider-run");
+        var journal = new FixtureJournal(directory);
+        journal.SetCatalog(CsvCodingFixture.AvailableRoutes(projectLaunch: true));
+        var basis = await CodingRun.Git(repository, "rev-parse", "HEAD");
+        journal.Execute(new(Guid.NewGuid(), "", new(repository, basis)), new(repository, basis, false));
+        var denied = journal.Execute(new(Guid.NewGuid(), "/run-csv-live"));
+        check(denied.Run == null, "provider launch requires explicit routes for all roles");
+        var roles = new System.Collections.Concurrent.ConcurrentBag<string>();
+        using var transport = new ContractTransport
+        {
+            Complete = input =>
+            {
+                var separator = input.IndexOf("\n\n", StringComparison.Ordinal);
+                using var request = JsonDocument.Parse(input[(separator + 2)..]);
+                if (request.RootElement.TryGetProperty("validationError", out _))
+                {
+                    roles.Add("planner");
+                    return JsonSerializer.Serialize(new PlannedTask[]
+                    {
+                        new("format", "Shared schema", [], "Validate header"),
+                        new("export", "Exporter schema", ["format"], "Verify exporter"),
+                        new("import", "Importer schema", ["format"], "Verify importer"),
+                        new("roundtrip", "Round trip", ["export", "import"], "Round trip")
+                    });
+                }
+                if (request.RootElement.TryGetProperty("revision", out _))
+                {
+                    roles.Add("reviewer");
+                    return "approve";
+                }
+                roles.Add("worker");
+                return "id,name";
+            }
+        };
+        using var http = new HttpClient(transport);
+        IModelConnection Connect(ProviderConnection route)
+        {
+            if (route.CredentialTarget != "Test Credential") throw new InvalidOperationException("Wrong credential target.");
+            return new DeepSeekConnection(route.Id, http, () => "synthetic-key");
+        }
+        var commands = new ProviderCommands(journal, Connect);
+        await commands.ExecuteAsync(new(Guid.NewGuid(), "/provider add-deepseek coding Test Credential"), default);
+        await commands.ExecuteAsync(new(Guid.NewGuid(), "/provider refresh coding"), default);
+        foreach (var role in new[] { "planner", "workers", "reviewer" })
+            journal.Execute(new(Guid.NewGuid(), $"/profile {role} coding/example-model"));
+        var launch = journal.Execute(new(Guid.NewGuid(), "/run-csv-live"));
+        var run = launch.Run ?? throw new InvalidOperationException(launch.Message);
+        var result = await CsvCodingFixture.RunAsync(repository, Path.Combine(directory, "trees"), false, journal,
+            project: run.Project, runId: run.Id, connect: Connect);
+        var usage = journal.Execute(new(Guid.NewGuid(), "/usage")).Usage;
+        var revision = await CodingRun.Git(repository, "rev-parse", $"refs/heads/harness/run-{run.Id:N}");
+        check(result == 0 && run.RunProviders?.Single().Id == "coding" &&
+            roles.Count(role => role == "planner") == 1 && roles.Count(role => role == "worker") == 3 &&
+            roles.Count(role => role == "reviewer") == 1 && usage is { Attempts: 5, Input: 500, Output: 200 } &&
+            journal.Snapshot()!.Events.Any(entry => entry.Text.StartsWith($"review {revision} approved coding example-model",
+                StringComparison.Ordinal)) && await CodingRun.Git(repository, "rev-parse", "HEAD") == basis,
+            "provider-backed project routes each role through HTTP and publishes the verified commit");
+    }
+
     private sealed class ContractTransport : HttpMessageHandler
     {
+        public Func<string, string>? Complete { get; init; }
         public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,
@@ -104,6 +166,14 @@ internal static class DeepSeekContracts
                 request.Content == null)
                 throw new InvalidOperationException("Wrong chat endpoint.");
             using var input = JsonDocument.Parse(await request.Content.ReadAsStringAsync(cancellationToken));
+            var prompt = input.RootElement.GetProperty("messages")[0].GetProperty("content").GetString()!;
+            if (Complete != null && input.RootElement.GetProperty("model").GetString() == "example-model")
+                return new(Status) { Content = new StringContent(JsonSerializer.Serialize(new
+                {
+                    id = Guid.NewGuid().ToString("N"), model = "example-model",
+                    choices = new[] { new { message = new { content = Complete(prompt) }, finish_reason = "stop" } },
+                    usage = new { prompt_tokens = 100, completion_tokens = 40, total_tokens = 140 }
+                })) };
             if (input.RootElement.GetProperty("model").GetString() != "example-model" ||
                 input.RootElement.GetProperty("messages")[0].GetProperty("content").GetString() != "hello")
                 throw new InvalidOperationException("Wrong selected model or input.");
