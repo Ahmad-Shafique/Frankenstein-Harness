@@ -10,7 +10,7 @@ foreach ($file in $manifest.files) {
 }
 $coordinator = Join-Path $unpacked 'coordinator/Coordinator.exe'
 $desktop = Join-Path $unpacked 'desktop/Desktop.exe'
-$state = Join-Path $Evidence 'portable-state'
+$state = Join-Path $Evidence 'portable state'
 $launcher = Join-Path $unpacked 'Start-Harness.ps1'
 $startup = (New-Item -ItemType Directory (Join-Path $Evidence 'isolated Startup')).FullName
 $config = @{ StateDirectory = $state; StartupDirectory = $startup }
@@ -25,11 +25,6 @@ if ($shortcut.Arguments -notlike '*-CoordinatorOnly' -or !$shortcut.Arguments.Co
     (Test-Path -LiteralPath $state)) {
     throw 'Sign-in registration did not configure independent background startup.'
 }
-if ((& $launcher @config -SignIn Disable).Enabled -or (Test-Path -LiteralPath $registration.Shortcut) -or
-    (& $launcher @config -SignIn Status).Enabled) {
-    throw 'Sign-in startup registration was not removed.'
-}
-Write-Output 'PASS isolated sign-in shortcut enabled, reopened, and disabled'
 $launch = & $launcher -StateDirectory $state -CoordinatorOnly -PassThru
 $pipe = $launch.Pipe
 $server = $launch.Coordinator
@@ -64,7 +59,30 @@ try {
         throw 'Unpacked coordinator did not keep progressing after the desktop connectivity check.'
     }
     Write-Output "PASS unpacked Desktop and Coordinator $($manifest.version) shared run $($next.Run.Id)"
+
+    Stop-Process -Id $server.Id
+    if (!$server.WaitForExit(15000)) { throw 'Packaged coordinator did not stop before the startup test.' }
+    $startupLaunch = Start-Process -FilePath $shortcut.TargetPath -ArgumentList $shortcut.Arguments `
+        -WorkingDirectory $shortcut.WorkingDirectory -PassThru -WindowStyle Hidden
+    try {
+        if (!$startupLaunch.WaitForExit(15000)) { throw 'The startup shortcut target timed out.' }
+        if ($startupLaunch.ExitCode -ne 0) { throw "The startup shortcut target failed with $($startupLaunch.ExitCode)." }
+        $restored = Send '/status'
+        if ($restored.Run.Id -ne $next.Run.Id -or $restored.Run.Steps -lt $next.Run.Steps) {
+            throw 'Sign-in startup did not recover the persisted run from the configured state directory.'
+        }
+    } finally {
+        if (!$startupLaunch.HasExited) { Stop-Process -Id $startupLaunch.Id }
+        $startupLaunch.Dispose()
+    }
+    if ((& $launcher @config -SignIn Disable).Enabled -or (Test-Path -LiteralPath $registration.Shortcut) -or
+        (& $launcher @config -SignIn Status).Enabled) {
+        throw 'Sign-in startup registration was not removed.'
+    }
+    Write-Output "PASS isolated sign-in shortcut settings started a coordinator and recovered run $($restored.Run.Id)"
 } finally {
-    if (!$server.HasExited) { Stop-Process -Id $server.Id }
+    Get-Process -Name Coordinator -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -eq $coordinator } |
+        Stop-Process -ErrorAction SilentlyContinue
     $server.Dispose()
 }
