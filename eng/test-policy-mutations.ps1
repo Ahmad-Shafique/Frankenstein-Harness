@@ -11,6 +11,18 @@ git -C $root archive --format=zip "--output=$archive" $sha
 if ($LASTEXITCODE) { throw 'Cannot archive source.' }
 
 $mutations = @(
+    @{ id = 'worker-slot-boundary'; path = 'src/Core/WorkQueue.cs';
+       old = 'if (active.Count >= limit) return null;';
+       new = 'if (active.Count >= limit && limit != 20) return null;';
+       expected = 'atomic admission at 20' },
+    @{ id = 'approval-action-binding'; path = 'src/Infrastructure/FixtureJournal.cs';
+       old = 'if (index < 0) return new("No matching approval.", run);';
+       new = 'if (index < 0 && actions.Length > 0) index = 0; if (index < 0) return new("No matching approval.", run);';
+       expected = 'unmatched approval leaves every action pending' },
+    @{ id = 'unapproved-action-settlement'; path = 'src/Infrastructure/FixtureJournal.cs';
+       old = 'if (action.Approval is ApprovalDecision.Pending or ApprovalDecision.Denied)';
+       new = 'if (action.Approval == ApprovalDecision.Pending)';
+       expected = 'Expected Tool action was not approved.' },
     @{ id = 'stale-lease'; path = 'src/Core/WorkQueue.cs'; old = '|| current != lease'; new = '';
        expected = 'old lease cannot record integration' },
     @{ id = 'token-reservation'; path = 'src/Infrastructure/FixtureJournal.cs';

@@ -5,6 +5,7 @@ internal static class UsageContracts
 {
     public static void Run(string directory, Action<bool, string> check)
     {
+        VerifyApproval(Path.Combine(directory, "approvals"), check);
         var journal = new FixtureJournal(directory, coding: true);
         journal.StartCoding();
         var initial = new ModelRoute("one", "model");
@@ -105,6 +106,33 @@ internal static class UsageContracts
             .Execute(new(Guid.NewGuid(), "/budget")).Budget;
         check(afterCrash is { Settled: 2, Reserved: 10, Remaining: 0 },
             "settlement releases unused capacity while unknown usage survives restart");
+    }
+
+    private static void VerifyApproval(string directory, Action<bool, string> check)
+    {
+        var journal = new FixtureJournal(directory, coding: true);
+        journal.StartCoding();
+        var attempt = journal.BeginBoundAttempt(new("fixture", "model"), "worker", "edit");
+        journal.MarkInvoked(attempt.Id);
+        journal.FinishAttempt(attempt.Id, AttemptOutcome.Succeeded, new("fixture", "proposal", null));
+        var hash = new string('A', 64);
+        var first = journal.BeginAction("task:edit", "proposal", "write first file", hash, requireApproval: true);
+        var second = journal.BeginAction("task:edit", "proposal", "write second file", hash, requireApproval: true);
+
+        journal.Execute(new(Guid.NewGuid(), $"/approve {Guid.NewGuid()}"));
+        check(journal.ActionsFor("task:edit").All(action => action.Approval == ApprovalDecision.Pending),
+            "unmatched approval leaves every action pending");
+        Throws(() => journal.SettleAction(first.Id, hash), "Tool action was not approved.");
+
+        journal.Execute(new(Guid.NewGuid(), $"/approve {second.Id}"));
+        journal.Execute(new(Guid.NewGuid(), $"/deny {first.Id}"));
+        var reopened = new FixtureJournal(directory, coding: true);
+        Throws(() => reopened.SettleAction(first.Id, hash), "Tool action was not approved.");
+        reopened.SettleAction(second.Id, hash);
+        var actions = reopened.ActionsFor("task:edit");
+        check(actions.Single(action => action.Id == first.Id) is { Approval: ApprovalDecision.Denied, VerifiedSha256: null } &&
+            actions.Single(action => action.Id == second.Id) is { Approval: ApprovalDecision.Allowed, VerifiedSha256: not null },
+            "only the approved action can settle after restart");
     }
 
     private static void Throws(Action action, string message)
