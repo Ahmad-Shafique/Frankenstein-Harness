@@ -13,7 +13,9 @@ function Start-Coordinator([string] $Hold) {
         ('"' + $repository + '"'), ('"' + $scratch + '"')
     )
     if ($Hold) { $arguments += $Hold }
-    Start-Process $dotnet -ArgumentList $arguments -PassThru -WindowStyle Hidden
+    $logPrefix = Join-Path $Evidence ("coordinator-$Recovery-" + [guid]::NewGuid().ToString('N'))
+    Start-Process $dotnet -ArgumentList $arguments -PassThru -WindowStyle Hidden `
+        -RedirectStandardOutput "$logPrefix.stdout.log" -RedirectStandardError "$logPrefix.stderr.log"
 }
 $hold = switch ($Recovery) {
     'after' { '--hold-after-draft' }

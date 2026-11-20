@@ -388,7 +388,7 @@ internal static class CsvCodingFixture
         if (hold == "--worker-limit-fixture")
             plan = plan.OrderBy(task => task.Plan.Id == "import" ? 0 : 1).ToArray();
         var runner = new CodingRun(repository, scratch, integrationRef, 2);
-        var passed = await runner.ExecuteAsync(plan, Report, resume ? "import" : null, resumedTree,
+        var passed = await runner.ExecuteAsync(plan, Report, resumedTree == null ? null : "import", resumedTree,
             journal == null ? null : async intent =>
             {
                 journal.RecordIntegrationIntent(intent);
