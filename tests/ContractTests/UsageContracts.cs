@@ -112,7 +112,9 @@ internal static class UsageContracts
     {
         var journal = new FixtureJournal(directory, coding: true);
         journal.StartCoding();
-        var attempt = journal.BeginBoundAttempt(new("fixture", "model"), "worker", "edit");
+        var model = new ModelRoute("fixture", "model");
+        journal.SetCatalog([model]);
+        var attempt = journal.BeginBoundAttempt(model, "worker", "edit");
         journal.MarkInvoked(attempt.Id);
         journal.FinishAttempt(attempt.Id, AttemptOutcome.Succeeded, new("fixture", "proposal", null));
         var hash = new string('A', 64);
