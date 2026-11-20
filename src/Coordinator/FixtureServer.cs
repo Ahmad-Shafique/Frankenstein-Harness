@@ -115,12 +115,19 @@ internal static class FixtureServer
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
         while (await timer.WaitForNextTickAsync(cancellationToken))
         {
-            if (journal.Snapshot() is { Steps: < 20, ProjectCsv: true, Project: { } project } run)
+            if (journal.Snapshot() is { Steps: < 20, Project: { } project } run && (run.ProjectCsv || run.TextEdit != null))
             {
                 using var execution = journal.StartProjectExecution(run.Id, cancellationToken);
                 if (execution == null) continue;
                 try
                 {
+                    if (run.TextEdit is { } edit)
+                    {
+                        var editScratch = Path.Combine(directory, "runs", run.Id.ToString("N"));
+                        var edited = await ProjectTextWorkflow.RunAsync(project, run.Id, edit, editScratch, journal, execution.Token);
+                        journal.RecordCodingEvent(edited ? "completed" : "Project edit rejected", terminal: true);
+                        continue;
+                    }
                     var seed = await CodingRun.Git(project.Root, "show", $"{project.BaseCommit}:people.csv");
                     if (!seed.StartsWith("id,name", StringComparison.Ordinal))
                         throw new InvalidDataException("The chosen base does not contain the expected CSV fixture.");
@@ -135,7 +142,7 @@ internal static class FixtureServer
                 }
                 catch (Exception error) when (error is IOException or InvalidOperationException or InvalidDataException)
                 {
-                    journal.RecordCodingEvent($"CSV run stopped ({error.GetType().Name})", terminal: true);
+                    journal.RecordCodingEvent($"Project run stopped ({error.GetType().Name})", terminal: true);
                 }
                 finally { journal.FinishProjectExecution(execution); }
             }

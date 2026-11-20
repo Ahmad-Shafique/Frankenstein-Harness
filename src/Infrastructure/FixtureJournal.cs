@@ -53,6 +53,24 @@ public sealed class FixtureJournal
                 Save(state with { Project = resolvedProject, Receipts = new(state.Receipts) { [command.Id] = selectedProject } });
                 return selectedProject;
             }
+            if (command.EditProject is { } edit)
+            {
+                if (coding || activeProjectCancellation != null || run is { Steps: < 20 })
+                    return new("Finish the active run before editing a project.", run);
+                if (state.Project == null) return new("Select a Git project and base revision first.", run);
+                if (string.IsNullOrWhiteSpace(edit.Path) || string.IsNullOrEmpty(edit.Before) || edit.Before == edit.After)
+                    return new("Provide a file path and a nonempty, changed replacement.", run);
+                run = new FixtureRun(Guid.NewGuid(), $"Edit {edit.Path}", 0, [],
+                    Project: state.Project, TextEdit: edit);
+                run = Append(run, "Goal", run.Goal);
+                var launch = new Reply("Project edit queued.", run, Project: state.Project);
+                Save(state with
+                {
+                    Run = run, Plan = null, FinalIntegration = null, FinalPublished = false,
+                    Bindings = null, TokenBudget = null, Receipts = new(state.Receipts) { [command.Id] = launch }
+                });
+                return launch;
+            }
             if (text is "/run-csv" or "/run-csv-live" || text.StartsWith("/run-csv-live ", StringComparison.Ordinal))
             {
                 if (coding || activeProjectCancellation != null || run is { Steps: < 20 }) return new("Finish the active run before launching CSV.", run);
@@ -148,7 +166,7 @@ public sealed class FixtureJournal
                 return SwitchModel(command.Id, text, run);
             if (text == "/status")
                 return new(run == null ? "No fixture run." : run.Lifecycle != RunLifecycle.Running ?
-                    run.Lifecycle.ToString() : (coding || run.ProjectCsv) ? run.Events[^1].Text : $"Checkpoint {run.Steps}/20", run,
+                    run.Lifecycle.ToString() : (coding || run.ProjectCsv || run.TextEdit != null) ? run.Events[^1].Text : $"Checkpoint {run.Steps}/20", run,
                     Usage: UsageSummary.From(UsageFor(run)), Workers: new WorkerStatus(workQueue?.Occupancy.Active ?? 0, state.WorkerLimit), Project: state.Project);
             if (text.StartsWith("/steer ", StringComparison.Ordinal))
             {
@@ -173,7 +191,7 @@ public sealed class FixtureJournal
             if (text.Length == 0 || (text.StartsWith('/') && !text.StartsWith("/goal ", StringComparison.Ordinal)))
                 return new("Use /help for available commands.", run);
 
-            if ((coding || activeProjectCancellation != null || run is { ProjectCsv: true, Steps: < 20 }) &&
+            if ((coding || activeProjectCancellation != null || run is { ProjectCsv: true, Steps: < 20 } or { TextEdit: not null, Steps: < 20 }) &&
                 text.StartsWith("/goal ", StringComparison.Ordinal))
                 return new("Wait for the current CSV run to settle.", run);
             if ((coding || run is { ProjectCsv: true, Steps: < 20 }) && !text.StartsWith('/'))
@@ -384,7 +402,7 @@ public sealed class FixtureJournal
     {
         lock (gate)
         {
-            if (state.Run is not { ProjectCsv: true, Steps: < 20 } run || run.Id != runId)
+            if (state.Run is not { Steps: < 20 } run || run.Id != runId || (!run.ProjectCsv && run.TextEdit == null))
                 return null;
             if (activeProjectCancellation != null) throw new InvalidOperationException("A project run is already executing.");
             activeProjectCancellation = CancellationTokenSource.CreateLinkedTokenSource(serverToken);
@@ -793,7 +811,7 @@ public sealed class FixtureJournal
     {
         lock (gate)
         {
-            if (state.Run is not { Steps: < 20, Lifecycle: RunLifecycle.Running, ProjectCsv: false } run) return;
+            if (state.Run is not { Steps: < 20, Lifecycle: RunLifecycle.Running, ProjectCsv: false, TextEdit: null } run) return;
             run = run with { Steps = run.Steps + 1, Lifecycle = run.Steps == 19 ? RunLifecycle.Completed : RunLifecycle.Running };
             Save(state with { Run = Append(run, "Checkpoint", $"{run.Steps}/20") });
         }

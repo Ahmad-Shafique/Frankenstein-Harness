@@ -62,6 +62,7 @@ try {
             if ($level -ge 2) {
                 Invoke-EvidenceCommand 'csv-dispatch' './eng/test-csv-dispatch.ps1' @($evidence)
                 Invoke-EvidenceCommand 'project-launch' './eng/test-project-launch.ps1' @($evidence)
+                Invoke-EvidenceCommand 'project-text' './eng/test-project-text.ps1' @($evidence)
                 Invoke-EvidenceCommand 'workers' './eng/test-steering.ps1' @($evidence,'workers')
             }
             if ($level -ge 3) {
