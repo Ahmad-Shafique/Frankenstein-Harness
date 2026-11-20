@@ -1,7 +1,7 @@
 # Build state
 
-Milestone M4 passed on integrated main 4359955. Package scope passed on b76f53be906789df13a75386dfc2def3f2e26651. The M4 and M5 receipts identify the recovery manifest and verified preview ZIP. No verification process is in flight.
+Milestone M4 passed on 899c6b449552b2d834fa1d7c312f7a7a52ef2680. The Windows checked-edit crash test exercised both sides of the final ref update through the public CLI and a restarted coordinator. The M4 receipt links its run manifest. No verification process is in flight.
 
 ## Resume release work
 
-Add a real coordinator interruption test around checked-edit publication. The existing contracts seed the saved integration intent and ref directly. Reuse eng/test-project-text.ps1 and the ref boundary scenarios in eng/test-steering.ps1. Verify exactly one publication and an unchanged checkout on either side of the Git update. Run & ./eng/verify.ps1 -Scope Milestone -Milestone M4 in regular same-user Windows PowerShell. Track other open release requirements in docs/RELEASE-STATUS.md.
+Extend the critical-policy mutation suite in eng/test-policy-mutations.ps1 to cover the runbook replay and overlapping token-category rules. Feed the M4 accounting fixture its included cache and reasoning counts and verify one durable observation and 210 known tokens after restart. Run & ./eng/verify.ps1 -Scope Policy on a clean candidate. Track broader gaps in docs/RELEASE-STATUS.md.
