@@ -1,7 +1,7 @@
 # Build state
 
-Windows M4 passed on 7b64c49a12926bc854e0d21366279655e2b52ed2. Both format publication crash cases retained the exact commit and resumed the three downstream tasks. Git registry commands are serialized. See docs/checkpoints/M4.md. No verification process is in flight.
+Windows M4 passed on 8569d5c3fae4b07555f6056d90cf7c719487885c. Four export and import publication crashes preserved the candidate and resumed the original run. The export cases retain the pending importer draft and the import cases retain the accepted exporter. See docs/checkpoints/M4.md. No verification process is in flight.
 
 ## Resume release work
 
-Extend intermediate candidate recovery to export and import. Preserve the accepted prerequisite chain and the verified or pending work of a concurrent sibling task without repeating a settled tool effect. Verify each publication boundary through the Windows pipe. Track remaining release requirements in docs/RELEASE-STATUS.md.
+Recover a committed but unpublished parallel worker candidate. Journal the candidate before removing its worker worktree and verify its recorded commit during restart. Exercise reverse ordering with import publishing while a completed exporter still awaits integration. Confirm that neither worker repeats its model turn or settled tool action. Track remaining release requirements in docs/RELEASE-STATUS.md.
