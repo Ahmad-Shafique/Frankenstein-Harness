@@ -8,7 +8,7 @@ internal static class ProjectTextWorkflow
 
     public static async Task<bool> RunAsync(ProjectContext project, Guid runId, ProjectTextEdit edit, string scratch,
         FixtureJournal journal, CancellationToken cancellationToken,
-        Func<ProviderConnection, IModelConnection>? connect = null)
+        Func<ProviderConnection, IModelConnection>? connect = null, string? hold = null)
     {
         var integrationRef = $"refs/heads/harness/run-{runId:N}";
         if (journal.IntegrationCheckpoint() is { Intent: { } intent } checkpoint)
@@ -196,15 +196,19 @@ internal static class ProjectTextWorkflow
 
         return await runner.ExecuteAsync([task], message => journal.RecordCodingEvent(message),
             resumedTask: recoveryTree == null ? null : "edit", resumedTree: recoveryTree,
-            beforeFinalPublish: intent =>
+            beforeFinalPublish: async intent =>
             {
                 journal.RecordIntegrationIntent(intent);
-                return Task.CompletedTask;
+                if (hold == "--hold-before-ref") await Task.Delay(Timeout.Infinite, cancellationToken);
             },
-            afterFinalPublish: intent =>
+            afterFinalPublish: async intent =>
             {
+                if (hold == "--hold-after-ref")
+                {
+                    journal.RecordCodingEvent("integration ref updated");
+                    await Task.Delay(Timeout.Infinite, cancellationToken);
+                }
                 journal.MarkIntegrationPublished(intent.Candidate);
-                return Task.CompletedTask;
             },
             checkpoint: () => journal.WaitUntilRunningAsync(cancellationToken), journal: journal,
             retainInterruptedWorktree: () => cancellationToken.IsCancellationRequested &&

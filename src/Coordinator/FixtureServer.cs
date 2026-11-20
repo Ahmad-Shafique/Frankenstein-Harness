@@ -27,7 +27,7 @@ internal static class FixtureServer
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(serverToken);
         using var runStop = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
         var progress = csvRepository == null
-            ? TickAsync(journal, directory, Connect, stop.Token)
+            ? TickAsync(journal, directory, Connect, hold, stop.Token)
             : RunCodingAsync(journal, csvRepository, scratch!, hold, runStop.Token, stop.Token);
         try
         {
@@ -110,7 +110,7 @@ internal static class FixtureServer
     }
 
     private static async Task TickAsync(FixtureJournal journal, string directory,
-        Func<ProviderConnection, IModelConnection> connect, CancellationToken cancellationToken)
+        Func<ProviderConnection, IModelConnection> connect, string? hold, CancellationToken cancellationToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
         while (await timer.WaitForNextTickAsync(cancellationToken))
@@ -124,7 +124,7 @@ internal static class FixtureServer
                     if (run.TextEdit is { } edit)
                     {
                         var editScratch = Path.Combine(directory, "runs", run.Id.ToString("N"));
-                        var edited = await ProjectTextWorkflow.RunAsync(project, run.Id, edit, editScratch, journal, execution.Token, connect);
+                        var edited = await ProjectTextWorkflow.RunAsync(project, run.Id, edit, editScratch, journal, execution.Token, connect, hold);
                         journal.RecordCodingEvent(edited ? "completed" : "Project edit rejected", terminal: true);
                         continue;
                     }

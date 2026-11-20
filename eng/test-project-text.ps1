@@ -14,7 +14,13 @@ $coordinator = (Resolve-Path "$PSScriptRoot/../src/Coordinator/bin/Debug/net9.0/
 $dotnet = (Get-Command dotnet).Source
 $state = Join-Path $Evidence 'text-project-state'
 $pipe = 'HarnessTextProject.' + [guid]::NewGuid().ToString('N')
-$server = Start-Process $dotnet -ArgumentList @('"' + $coordinator + '"','serve','"' + $state + '"',$pipe) -PassThru -WindowStyle Hidden
+function Start-Coordinator([string] $Boundary) {
+    $command = if ($Boundary) { 'serve-project-fixture' } else { 'serve' }
+    $arguments = @('"' + $coordinator + '"', $command, '"' + $state + '"', $pipe)
+    if ($Boundary) { $arguments += $Boundary }
+    Start-Process $dotnet -ArgumentList $arguments -PassThru -WindowStyle Hidden
+}
+$server = Start-Coordinator
 function Call([string[]] $ClientArgs) {
     $json = & $dotnet $coordinator @ClientArgs
     if ($LASTEXITCODE) { throw 'Command client failed.' }
@@ -66,6 +72,50 @@ try {
         throw 'Path traversal was not rejected.'
     }
     Write-Output 'PASS project-relative scope rejected traversal'
+
+    foreach ($boundary in '--hold-before-ref', '--hold-after-ref') {
+        Stop-Process -Id $server.Id
+        $server.WaitForExit()
+        $server = Start-Coordinator $boundary
+        $argsForEdit[2] = [guid]::NewGuid().ToString()
+        $launch = Call $argsForEdit
+        $branch = 'refs/heads/harness/run-' + ([guid] $launch.Run.Id).ToString('N')
+        $afterRef = $boundary -eq '--hold-after-ref'
+        $deadline = [DateTime]::UtcNow.AddSeconds(20)
+        $atBoundary = $false
+        do {
+            $snapshot = Send '/status'
+            $intent = @($snapshot.Run.Events | Where-Object Kind -eq 'Integration intent')
+            $atBoundary = $intent.Count -eq 1 -and
+                (!$afterRef -or $snapshot.Run.Events.Text -contains 'integration ref updated')
+            if (!$atBoundary) { Start-Sleep -Milliseconds 120 }
+        } while (!$atBoundary -and [DateTime]::UtcNow -lt $deadline)
+        $candidate = if ($atBoundary) { $intent[0].Text }
+        $expectedRef = if ($afterRef) { $candidate } else { $head }
+        if (!$atBoundary -or $snapshot.Run.Id -ne $launch.Run.Id -or
+            (git -C $repo rev-parse $branch) -ne $expectedRef -or
+            @($snapshot.Run.Events | Where-Object Kind -eq 'Integration published').Count -ne 0) {
+            throw "Coordinator did not reach $boundary with an unsettled publication."
+        }
+
+        Stop-Process -Id $server.Id
+        $server.WaitForExit()
+        $server = Start-Coordinator
+        $done = Wait-Terminal
+        $mode = if ($afterRef) { 'observed' } else { 'published' }
+        if ($done.Message -ne 'Completed' -or $done.Run.Id -ne $launch.Run.Id -or
+            (Send '/report').Report.AcceptedCommit -ne $candidate -or
+            (git -C $repo rev-parse $branch) -ne $candidate -or
+            @($done.Run.Events.Text -match '^project check ').Count -ne 1 -or
+            @($done.Run.Events.Text -eq "project check $candidate exit 0").Count -ne 1 -or
+            @($done.Run.Events.Text -eq "recovered integration $candidate $mode").Count -ne 1 -or
+            @($done.Run.Events | Where-Object Kind -eq 'Integration published').Count -ne 1 -or
+            @(git -C $repo worktree list).Count -ne 1 -or
+            (git -C $repo rev-parse HEAD) -ne $head -or (Get-FileHash -LiteralPath $file).Hash -ne $hash) {
+            throw "Checked project edit did not recover exactly once at $boundary."
+        }
+        Write-Output "PASS checked edit crash $boundary recovered $candidate as $mode"
+    }
 } finally {
     if (!$server.HasExited) { Stop-Process -Id $server.Id }
 }
