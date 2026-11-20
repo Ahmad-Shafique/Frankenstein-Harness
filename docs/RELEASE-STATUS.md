@@ -7,7 +7,7 @@ The Windows package has a verified offline smoke test. The full release checklis
 | Mid-run steering | M2 through M4 pipe tests record delivery and carry a correction to a replacement worker. | Tray interaction and recovery between replanning and message acknowledgement. |
 | Usage arithmetic and attribution | M2 ledger verifies operation and attempt counts, replay, throttling, 210 known tokens, and unknown usage after reopen. | Streaming replay, grouped views, dashboard and report parity, and currency reconciliation. |
 | Commands as an entry point | M1 through M4 tests cover goal, status, usage, steering, model switches, and command replay. | Executable Gherkin, live worker-limit commands, and tray reconnect. |
-| Background lifetime | M5 unpacked binaries exchange the same run ID and the coordinator advances after the smoke client exits. | Interactive close to tray and dashboard-process termination with real work. |
+| Background lifetime | M5 interactive test verified progress with the window hidden and after terminating the dashboard, then showed the same completed run in a fresh dashboard. | Reopen directly from the tray. |
 | Catalog parity across roles | M0 tests pagination and duplicates. M3 tests a shared catalog across planner, worker, and reviewer command targets. | Desktop pickers, manual import, and live provider role combinations. |
 | Configurable models | M3 tests queued and next-turn changes. | Project defaults, pools, capabilities, and profile revision history. |
 | Live handoff | M3 transfers a draft and tool action identity across a switch. | General tool calls, planner change after task creation, and live provider switches. |
