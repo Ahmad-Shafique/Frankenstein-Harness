@@ -9,7 +9,7 @@ internal sealed class CodingRun(string repository, string scratch, string integr
     public async Task<bool> ExecuteAsync(IReadOnlyList<CodingTask> plan, Action<string> report, string? resumedTask = null,
         string? resumedTree = null, Func<VerifiedIntegration, Task>? beforeFinalPublish = null,
         Func<VerifiedIntegration, Task>? afterFinalPublish = null, Func<Task>? checkpoint = null, FixtureJournal? journal = null,
-        Func<bool>? retainInterruptedWorktree = null)
+        Func<bool>? retainInterruptedWorktree = null, Func<string, VerifiedIntegration, bool, Task>? intermediatePublication = null)
     {
         var queue = new WorkQueue(plan.Select(task => task.Plan), limit);
         var tasks = plan.ToDictionary(task => task.Plan.Id);
@@ -57,7 +57,10 @@ internal sealed class CodingRun(string repository, string scratch, string integr
                     {
                         if (checkpoint != null) await checkpoint();
                         if (remaining == 1 && beforeFinalPublish != null) await beforeFinalPublish(verified);
-                    }, remaining == 1 ? afterFinalPublish : null);
+                        if (remaining > 1 && intermediatePublication != null)
+                            await intermediatePublication(completed.AssignmentId, verified, false);
+                    }, remaining == 1 ? afterFinalPublish : intermediatePublication == null ? null :
+                        verified => intermediatePublication(completed.AssignmentId, verified, true));
                 }
                 finally
                 {

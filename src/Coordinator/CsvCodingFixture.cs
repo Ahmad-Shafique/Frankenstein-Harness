@@ -189,7 +189,39 @@ internal static class CsvCodingFixture
 
         string? resumedTree = null;
         ToolAction? interrupted = null;
-        if (resume)
+        if (resume && journal!.FormatCheckpoint() is { Intent: { } formatIntent } formatCheckpoint &&
+            !journal.Snapshot()!.Events.Any(entry => entry.Text.StartsWith("started export ", StringComparison.Ordinal) ||
+                entry.Text.StartsWith("started import ", StringComparison.Ordinal)))
+        {
+            var basis = project?.BaseCommit ?? await CodingRun.Git(repository, "rev-parse", "HEAD");
+            if (formatIntent.Ref != integrationRef || formatIntent.Previous != basis ||
+                !string.Equals(Path.GetDirectoryName(formatIntent.Worktree),
+                    Path.TrimEndingDirectorySeparator(scratch), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("The format integration intent does not belong to this run.");
+            await Checkpoint();
+            if (Directory.Exists(formatIntent.Worktree) &&
+                (await CodingRun.Git(formatIntent.Worktree, "rev-parse", "HEAD") != formatIntent.Candidate ||
+                await CodingRun.Git(formatIntent.Worktree, "rev-parse", "--path-format=absolute", "--git-common-dir") !=
+                await CodingRun.Git(repository, "rev-parse", "--path-format=absolute", "--git-common-dir") ||
+                (await CodingRun.Git(formatIntent.Worktree, "status", "--porcelain")).Length != 0))
+                throw new InvalidDataException("The format verification worktree changed.");
+            var git = new GitIntegration(repository, scratch);
+            var mode = formatCheckpoint.Published
+                ? await CodingRun.Git(repository, "rev-parse", "--verify", integrationRef) == formatIntent.Candidate
+                    ? "observed" : throw new IOException("Published format ref diverged.")
+                : await git.ReconcileAsync(formatIntent);
+            journal.MarkFormatPublished(formatIntent.Candidate);
+            if (Directory.Exists(formatIntent.Worktree))
+                await CodingRun.Git(repository, "worktree", "remove", "--", formatIntent.Worktree);
+            var eventText = $"integrated format {formatIntent.Candidate}";
+            if (!journal.Snapshot()!.Events.Any(entry => entry.Text == eventText))
+                Report(eventText);
+            Report($"recovered format {formatIntent.Candidate} {mode}");
+            planned = planned.Where(task => task.Id != "format")
+                .Select(task => task with { Prerequisites = task.Prerequisites.Where(id => id != "format").ToArray() })
+                .ToArray();
+        }
+        else if (resume)
         {
             var events = journal!.Snapshot()!.Events;
             var checkpoint = events.LastOrDefault(entry => entry.Text.StartsWith("integrated ", StringComparison.Ordinal));
@@ -370,7 +402,22 @@ internal static class CsvCodingFixture
                     await Task.Delay(Timeout.Infinite, cancellationToken);
                 }
                 journal.MarkIntegrationPublished(intent.Candidate);
-            }, Checkpoint, journal);
+            }, Checkpoint, journal, intermediatePublication: journal == null ? null : async (task, intent, published) =>
+            {
+                if (task != "format") return;
+                if (!published)
+                {
+                    journal.RecordFormatIntent(intent);
+                    if (hold == "--hold-before-format-ref") await Task.Delay(Timeout.Infinite, cancellationToken);
+                    return;
+                }
+                if (hold == "--hold-after-format-ref")
+                {
+                    Report("format ref updated");
+                    await Task.Delay(Timeout.Infinite, cancellationToken);
+                }
+                journal.MarkFormatPublished(intent.Candidate);
+            });
         var accepted = await CodingRun.Git(repository, "rev-parse", integrationRef);
         Report($"accepted {accepted}");
         return passed ? 0 : 3;

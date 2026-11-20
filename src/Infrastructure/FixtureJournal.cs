@@ -8,7 +8,7 @@ public sealed class FixtureJournal
     public sealed record State(FixtureRun? Run, Dictionary<Guid, Reply> Receipts, ModelAttempt[]? Attempts = null,
         Dictionary<string, ModelBinding>? Bindings = null, ToolAction[]? Actions = null, PlannedTask[]? Plan = null, VerifiedIntegration? FinalIntegration = null, bool FinalPublished = false, TokenBudget? TokenBudget = null, int WorkerLimit = 2, ProjectContext? Project = null,
         Dictionary<string, ProjectModelProfile>? Profiles = null, ProviderConnection[]? Providers = null,
-        ProviderCatalogStatus[]? ProviderCatalogs = null);
+        ProviderCatalogStatus[]? ProviderCatalogs = null, VerifiedIntegration? FormatIntegration = null, bool FormatPublished = false);
 
     private readonly string path;
     private State state;
@@ -80,7 +80,7 @@ public sealed class FixtureJournal
                 var launch = new Reply("Project edit queued.", run, Project: state.Project);
                 Save(state with
                 {
-                    Run = run, Plan = null, FinalIntegration = null, FinalPublished = false,
+                    Run = run, Plan = null, FinalIntegration = null, FinalPublished = false, FormatIntegration = null, FormatPublished = false,
                     Bindings = null, TokenBudget = bounds == null ? null : new(bounds.TokenLimit, 0), Receipts = new(state.Receipts) { [command.Id] = launch }
                 });
                 return launch;
@@ -122,7 +122,7 @@ public sealed class FixtureJournal
                 var launch = new Reply(providers == null ? "Offline CSV run queued." : "Provider-backed CSV run queued.", run, Project: state.Project);
                 Save(state with
                 {
-                    Run = run, Plan = null, FinalIntegration = null, FinalPublished = false,
+                    Run = run, Plan = null, FinalIntegration = null, FinalPublished = false, FormatIntegration = null, FormatPublished = false,
                     Bindings = null, TokenBudget = bounds == null ? null : new(bounds.TokenLimit, 0), Receipts = new(state.Receipts) { [command.Id] = launch }
                 });
                 return launch;
@@ -460,6 +460,38 @@ public sealed class FixtureJournal
         var reply = new Reply($"Direction recorded for {target}.", run);
         Save(state with { Run = run, Receipts = new(state.Receipts) { [id] = reply } });
         return reply;
+    }
+
+    public (VerifiedIntegration? Intent, bool Published) FormatCheckpoint()
+    {
+        lock (gate) return (state.FormatIntegration, state.FormatPublished);
+    }
+
+    public void RecordFormatIntent(VerifiedIntegration intent)
+    {
+        lock (gate)
+        {
+            var run = state.Run ?? throw new InvalidOperationException("No coding run.");
+            if (run.Lifecycle == RunLifecycle.Cancelled) throw new RunCancelledException();
+            if (state.FormatIntegration != null) throw new InvalidOperationException("Format integration already prepared.");
+            Save(state with
+            {
+                FormatIntegration = intent,
+                Run = Append(run, "Format integration intent", intent.Candidate)
+            });
+        }
+    }
+
+    public void MarkFormatPublished(string revision)
+    {
+        lock (gate)
+        {
+            var run = state.Run ?? throw new InvalidOperationException("No coding run.");
+            if (state.FormatIntegration?.Candidate != revision)
+                throw new InvalidOperationException("Publication does not match format intent.");
+            if (state.FormatPublished) return;
+            Save(state with { FormatPublished = true, Run = Append(run, "Format integration published", revision) });
+        }
     }
 
     public (VerifiedIntegration? Intent, bool Published) IntegrationCheckpoint()

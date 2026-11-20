@@ -72,6 +72,7 @@ try {
             if ($level -ge 4) {
                 foreach ($scenario in @(
                     @('recovery-before','before'), @('recovery-after','after'),
+                    @('format-before','format-before'), @('format-after','format-after'),
                     @('ref-before','ref-before'), @('ref-after','ref-after'), @('ref-diverged','ref-diverged'),
                     @('pause-resume','pause'), @('cancellation','cancel'), @('approval-restart','approve'),
                     @('approval-denial','deny'), @('process-cancellation','cancel-child'), @('budget','budget')

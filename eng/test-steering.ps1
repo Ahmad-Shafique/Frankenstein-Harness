@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string] $Evidence, [ValidateSet("none","before","after","ref-before","ref-after","ref-diverged","pause","cancel","approve","deny","cancel-child","budget","workers")][string] $Recovery = "none")
+param([Parameter(Mandatory)][string] $Evidence, [ValidateSet("none","before","after","ref-before","ref-after","ref-diverged","format-before","format-after","pause","cancel","approve","deny","cancel-child","budget","workers")][string] $Recovery = "none")
 $ErrorActionPreference = 'Stop'
 $coordinator = (Resolve-Path "$PSScriptRoot/../src/Coordinator/bin/Debug/net9.0/Coordinator.dll").ProviderPath
 $dotnet = (Get-Command dotnet).Source
@@ -22,6 +22,8 @@ $hold = switch ($Recovery) {
     'cancel-child' { '--hold-child-process' }
     'budget' { '--budget-fixture' }
     'workers' { '--worker-limit-fixture' }
+    'format-before' { '--hold-before-format-ref' }
+    'format-after' { '--hold-after-format-ref' }
     'ref-before' { '--hold-before-ref' }
     'ref-after' { '--hold-after-ref' }
     'ref-diverged' { '--hold-before-ref' }
@@ -98,6 +100,26 @@ try {
             throw 'Lowering the limit did not drain the two occupied slots.'
         }
         $null = Send '/steer task:export Continue.'
+    }
+    if ($Recovery -in 'format-before','format-after') {
+        $afterFormat = $Recovery -eq 'format-after'
+        $paused = Wait-Snapshot {
+            param($events)
+            @($events | Where-Object Kind -eq 'Format integration intent').Count -eq 1 -and
+                (!$afterFormat -or $events.Text -contains 'format ref updated')
+        }
+        $formatCandidate = ($paused.Run.Events | Where-Object Kind -eq 'Format integration intent').Text
+        $source = git -C $repository rev-parse HEAD
+        $branch = 'refs/heads/harness/csv-fixture'
+        $expected = if ($afterFormat) { $formatCandidate } else { $source }
+        if ((git -C $repository rev-parse $branch) -ne $expected -or
+            @($paused.Run.Events | Where-Object Kind -eq 'Format integration published').Count -ne 0 -or
+            @($paused.Run.Events.Text -match '^started (export|import) ').Count -ne 0) {
+            throw 'Unexpected ref or worker state at the format interruption.'
+        }
+        Stop-Process -Id $server.Id
+        $server.WaitForExit()
+        $server = Start-Coordinator
     }
     $parallel = Wait-Snapshot { param($events) @($events.Text -match '^integrated export ').Count -eq 1 -and ($events.Text -contains 'write draft schema') }
     if (@($parallel.Run.Events.Text -match '^started import ').Count -ne 1 -or
@@ -307,6 +329,22 @@ try {
         Write-Output "PASS integration crash $Recovery recovered candidate $candidate as $mode"
     }
     $done = Wait-Snapshot { param($events) $events.Text -contains 'completed' }
+    if ($Recovery -in 'format-before','format-after') {
+        $mode = if ($afterFormat) { 'observed' } else { 'published' }
+        $settled = @($done.Run.Events | Where-Object Kind -eq 'Format integration published')
+        git -C $repository merge-base --is-ancestor $formatCandidate $branch
+        if ($LASTEXITCODE -ne 0 -or $done.Run.Id -ne $paused.Run.Id -or
+            $settled.Count -ne 1 -or $settled[0].Text -ne $formatCandidate -or
+            @($done.Run.Events.Text -eq "integrated format $formatCandidate").Count -ne 1 -or
+            @($done.Run.Events.Text -eq "recovered format $formatCandidate $mode").Count -ne 1 -or
+            @($done.Run.Events.Text -match '^model format ').Count -ne 1 -or
+            @($done.Run.Events.Text -match '^started (export|import|roundtrip) ').Count -ne 3 -or
+            (git -C $repository rev-parse HEAD) -ne $source -or
+            @(git -C $repository worktree list).Count -ne 1) {
+            throw 'Format recovery duplicated work, lost its commit, or changed the checkout.'
+        }
+        Write-Output "PASS format crash $Recovery retained $formatCandidate as $mode and completed the outstanding tasks"
+    }
     $recorded = @($done.Run.Events | Where-Object { $_.Kind -eq 'Direction recorded' -and $_.MessageId -eq $id })
     $delivered = @($done.Run.Events | Where-Object { $_.Kind -eq 'Direction delivered' -and $_.MessageId -eq $id })
     $turn = @($done.Run.Events | Where-Object { $_.Text -match '^model import fixture-successor shared ' })
