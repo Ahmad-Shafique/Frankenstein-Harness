@@ -776,6 +776,27 @@ public sealed class FixtureJournal
         ? attempt with { Outcome = AttemptOutcome.NotSent, FinishedAt = DateTimeOffset.UtcNow }
         : throw new InvalidOperationException("Only a pending request can be marked unsent."));
 
+    public void RecoverInterruptedProviderDispatch()
+    {
+        lock (gate)
+        {
+            if (state.Run is not { Steps: < 20, RunProviders: { Length: > 0 } } run) return;
+            var attempts = (state.Attempts ?? []).ToArray();
+            for (var index = 0; index < attempts.Length; index++)
+            {
+                var attempt = attempts[index];
+                if (attempt.RunId != run.Id || attempt.Outcome is not (AttemptOutcome.Invoked or AttemptOutcome.Unknown))
+                    continue;
+                attempts[index] = attempt with { Outcome = AttemptOutcome.Unknown };
+                run = Append(run, "Provider reconciliation required",
+                    $"Attempt {attempt.Id:D} has no confirmed result.", attempt.BindingTarget);
+            }
+
+            if (run == state.Run) return;
+            Save(state with { Run = run with { Steps = 20, Lifecycle = RunLifecycle.Rejected }, Attempts = attempts });
+        }
+    }
+
     public void MarkInvoked(Guid id) => UpdateAttempt(id, attempt =>
         attempt.Outcome == AttemptOutcome.Pending ? attempt with { Outcome = AttemptOutcome.Invoked } : attempt);
 

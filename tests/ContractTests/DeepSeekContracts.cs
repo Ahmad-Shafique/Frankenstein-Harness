@@ -220,6 +220,92 @@ internal static class DeepSeekContracts
         }
     }
 
+    public static async Task RunCrashServerAsync(string directory, string pipe)
+    {
+        using var transport = new ContractTransport
+        {
+            HoldCompletion = true,
+            ExpectedMaximum = 256,
+            OnCompletionDispatch = () => File.AppendAllLines(Path.Combine(directory, "completion-dispatches.log"), ["POST"])
+        };
+        using var http = new HttpClient(transport);
+        await FixtureServer.RunAsync(directory, pipe,
+            providerFactory: provider => new DeepSeekConnection(provider.Id, http, () => "synthetic-key"));
+    }
+
+    public static async Task VerifyDispatchCrashAsync(string repository, Action<bool, string> check)
+    {
+        var directory = Path.Combine(Path.GetDirectoryName(repository)!, "provider-dispatch-crash");
+        var pipe = "HarnessProviderCrash." + Guid.NewGuid().ToString("N");
+        var executable = Environment.ProcessPath ?? throw new IOException("Missing crash fixture executable.");
+        string[] arguments = ["--provider-crash-server", directory, pipe];
+        if (Path.GetFileNameWithoutExtension(executable).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+            arguments = [typeof(DeepSeekContracts).Assembly.Location, .. arguments];
+        var start = SupervisedProcess.StartInfo(executable, directory, arguments);
+        Directory.CreateDirectory(directory);
+        var dispatches = Path.Combine(directory, "completion-dispatches.log");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        var journalPath = Path.Combine(directory, "fixture.json");
+        FixtureJournal.State ReadState() =>
+            JsonSerializer.Deserialize<FixtureJournal.State>(File.ReadAllBytes(journalPath))!;
+        Task<Reply> Send(string text) => FixtureClient.SendAsync(pipe, new(Guid.NewGuid(), text), token);
+        System.Diagnostics.Process Start() =>
+            System.Diagnostics.Process.Start(start) ?? throw new IOException("Could not start crash fixture.");
+        async Task Stop(System.Diagnostics.Process process)
+        {
+            if (!process.HasExited) process.Kill(entireProcessTree: true);
+            await process.WaitForExitAsync(token);
+        }
+
+        var basis = await CodingRun.Git(repository, "rev-parse", "HEAD");
+        using var original = Start();
+        FixtureRun run;
+        ModelAttempt invoked;
+        try
+        {
+            await FixtureClient.SendAsync(pipe, new(Guid.NewGuid(), "", new(repository, basis)), token);
+            await Send("/provider add-deepseek crash-test TestCredential");
+            await Send("/provider refresh crash-test");
+            foreach (var role in new[] { "planner", "workers", "reviewer" })
+                await Send($"/profile {role} crash-test/example-model");
+            run = (await Send("/run-csv-live 4096 256")).Run!;
+            while (!File.Exists(dispatches) || new FileInfo(dispatches).Length == 0)
+                await Task.Delay(50, token);
+            invoked = ReadState().Attempts!.Single();
+            check(invoked.Outcome == AttemptOutcome.Invoked && invoked.RunId == run.Id,
+                "provider request was dispatched with durable invocation before coordinator termination");
+        }
+        finally { await Stop(original); }
+
+        var integrationRef = $"refs/heads/harness/run-{run.Id:N}";
+        var before = await GitIntegration.RunAsync(repository, "show-ref", "--verify", integrationRef);
+        for (var restart = 0; restart < 2; restart++)
+        {
+            using var replacement = Start();
+            try
+            {
+                var status = await Send("/status");
+                var observed = ReadState().Attempts!.Single();
+                var usage = (await Send("/usage")).Usage;
+                var budget = (await Send("/budget")).Budget;
+                var report = (await Send("/report")).Report;
+                var after = await GitIntegration.RunAsync(repository, "show-ref", "--verify", integrationRef);
+                check(status.Run is { Lifecycle: RunLifecycle.Rejected } && status.Run.Id == run.Id &&
+                    status.Run.Events.Count(entry => entry.Kind == "Provider reconciliation required" &&
+                        entry.Text.Contains(invoked.Id.ToString("D"), StringComparison.Ordinal)) == 1 &&
+                    observed == (invoked with { Outcome = AttemptOutcome.Unknown }) &&
+                    usage is { Attempts: 1, Unresolved: 1, UnknownUsage: 1, KnownTotal: null } &&
+                    budget is { Settled: 0 } && budget.Reserved == invoked.ReservedTokens &&
+                    report is { AcceptedCommit: null } && before.ExitCode != 0 && before.ExitCode == after.ExitCode &&
+                    await CodingRun.Git(repository, "rev-parse", "HEAD") == basis &&
+                    File.ReadAllLines(dispatches).SequenceEqual(["POST"]),
+                    $"restart {restart + 1} preserves one uncertain provider attempt without another dispatch");
+            }
+            finally { await Stop(replacement); }
+        }
+    }
+
     public static async Task VerifyProposalAsync(string directory, Action<bool, string> check)
     {
         var repository = Path.Combine(directory, "proposal-source");
@@ -304,6 +390,7 @@ internal static class DeepSeekContracts
     {
         public int? ExpectedMaximum { get; init; }
         public bool HoldCompletion { get; init; }
+        public Action? OnCompletionDispatch { get; init; }
         public TaskCompletionSource CompletionStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource CompletionCancelled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int completionRequests;
@@ -328,6 +415,7 @@ internal static class DeepSeekContracts
             if (ExpectedMaximum is { } maximum && input.RootElement.GetProperty("max_tokens").GetInt32() != maximum)
                 throw new InvalidOperationException("Completion maximum missing or incorrect.");
             Interlocked.Increment(ref completionRequests);
+            OnCompletionDispatch?.Invoke();
             if (HoldCompletion)
             {
                 CompletionStarted.TrySetResult();

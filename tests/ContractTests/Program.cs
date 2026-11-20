@@ -1,6 +1,12 @@
 using Harness.Core;
 using Harness.Providers;
 
+if (args is ["--provider-crash-server", var state, var pipe])
+{
+    await DeepSeekContracts.RunCrashServerAsync(state, pipe);
+    return;
+}
+
 if (args is ["--critical-policy", var journalDirectory])
 {
     QueueContracts.Run(Check);
@@ -38,6 +44,7 @@ if (args is [var fixture])
     await ProjectRecoveryContracts.RunAsync(fixture, Check);
     await DeepSeekContracts.VerifyRunAsync(fixture, Check);
     await DeepSeekContracts.VerifyCancellationAsync(fixture, Check);
+    await DeepSeekContracts.VerifyDispatchCrashAsync(fixture, Check);
     await DeepSeekContracts.VerifyProposalAsync(Path.GetDirectoryName(fixture)!, Check);
     await DeepSeekContracts.VerifyConfigurationAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "provider-contract"), Check);
     UsageContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "usage-contract"), Check);
