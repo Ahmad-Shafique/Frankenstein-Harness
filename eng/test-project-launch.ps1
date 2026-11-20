@@ -66,6 +66,22 @@ try {
         throw 'Project launch did not preserve the snapshotted base or checkout.'
     }
     Write-Output "PASS project launch $($done.Run.Id) used pinned base $baseRevision and accepted $accepted"
+    Set-Content -LiteralPath (Join-Path $other 'people.csv') 'wrong,header'
+    git -C $other add people.csv
+    git -C $other -c user.name=Fixture -c user.email=fixture@example.invalid commit -m 'Unsupported fixture shape' | Out-Host
+    if ($LASTEXITCODE) { throw 'Could not create unsupported fixture.' }
+    $null = Select-Project $other HEAD
+    $unsupported = Send '/run-csv'
+    $deadline = [DateTime]::UtcNow.AddSeconds(10)
+    do {
+        $stopped = Send '/status'
+        if ($stopped.Message -eq 'Rejected') { break }
+        Start-Sleep -Milliseconds 150
+    } while ([DateTime]::UtcNow -lt $deadline)
+    if ($stopped.Run.Id -ne $unsupported.Run.Id -or $stopped.Message -ne 'Rejected' -or $server.HasExited) {
+        throw 'Unsupported fixture did not stop cleanly.'
+    }
+    Write-Output 'PASS unsupported committed fixture rejected while coordinator remained available'
 } finally {
     if (!$server.HasExited) { Stop-Process -Id $server.Id }
 }

@@ -112,7 +112,7 @@ internal static class FixtureServer
                 {
                     journal.RecordCodingEvent("cancel settled");
                 }
-                catch (Exception error) when (error is IOException or InvalidOperationException)
+                catch (Exception error) when (error is IOException or InvalidOperationException or InvalidDataException)
                 {
                     journal.RecordCodingEvent($"CSV run stopped ({error.GetType().Name})", terminal: true);
                 }
