@@ -32,3 +32,9 @@ The adapter uses DeepSeek's single-page model listing and non-streaming Chat Com
 Use /models to see exact connection and model IDs. With a project selected, use /profile planner, /profile workers, and /profile reviewer followed by route IDs. The worker pool accepts an ordered list of up to 20 routes. Use /profile to inspect the current project defaults. Active runs keep the profile captured at launch. Use /model for an explicit change to an active run target.
 
 The selectable project catalog currently contains offline fixture routes. The separate DeepSeek probe tests a credentialed connection when configured.
+
+## Shared provider catalog
+
+Create a Generic Credential in Windows Credential Manager and put the provider key in its password field. In the dashboard command input, enter /provider add-deepseek followed by a connection ID and the Credential Manager target name. Enter /provider refresh followed by the connection ID to discover its models. /providers shows refresh status. /models includes discovered routes alongside the fixture catalog. After a failed refresh, the last successful list remains available and the failure is reported.
+
+Provider routes can be saved in project profiles. The offline CSV launch requires fixture routes. The separate provider probe can test a selected live model using an explicitly configured credential.
