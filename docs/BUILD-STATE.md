@@ -1,9 +1,9 @@
 # Build state
 
-The local implementation repository is C:/Users/User/Desktop/Harnesses/custom-harness. Milestone M0 passed and Release ran all automated and packaging checks on dd95ccb7886793ef51ba6f38e488d0b1b6ba5bb1. The Release manifest records a blocked gate with 16 open requirements. The M5 receipt links the evidence.
+The local implementation repository is C:/Users/User/Desktop/Harnesses/custom-harness. Milestone M3 passed on 166482bab35f7b6f832ff255f09f2e0b6a1d7fd3, including the executable Windows pipe acceptance scenario. M5 records the release gate and remaining requirements. The full release remains open.
 
-## Resume acceptance bindings
+## Resume critical policy verification
 
-Bind the runbook command scenario to executable feature steps that invoke the public Windows pipe. Verify goal revision, worker limit, model switch, request replay, and same-run reconnect. Record interactive tray evidence separately when direct notification-area access is available. General project execution remains limited to the fixed CSV workflow.
+Add mutation checks that prove the suite detects broken lease fencing, budget reservation, and stale tool-action checks. Then extend project execution beyond the fixed CSV workflow using explicit user inputs and trusted local verification. Direct tray reopen and live provider checks remain open.
 
-Run & ./eng/verify.ps1 -Scope Release from a clean checkout in regular same-user Windows PowerShell to reproduce the gate. No verification process is in flight.
+Run & ./eng/verify.ps1 -Scope Milestone -Milestone M3 in regular same-user Windows PowerShell to reproduce the command scenario. No verification process is in flight.
