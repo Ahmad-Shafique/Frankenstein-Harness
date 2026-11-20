@@ -71,6 +71,8 @@ foreach ($case in @(@{ id = 'baseline' }) + $mutations) {
         $process = Start-Process $dotnet -ArgumentList @('"' + $dll + '"','--critical-policy', '"' + $journal + '"') `
             -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru -WindowStyle Hidden
         try {
+            # Windows PowerShell needs the retained handle to read a redirected process's exit code.
+            $null = $process.Handle
             if (!$process.WaitForExit(30000)) {
                 Stop-Process -Id $process.Id
                 throw "Policy test timed out for $($case.id)."
