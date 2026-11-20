@@ -7,7 +7,8 @@ internal static class ProjectTextWorkflow
     private static readonly UTF8Encoding Utf8 = new(false, true);
 
     public static async Task<bool> RunAsync(ProjectContext project, Guid runId, ProjectTextEdit edit, string scratch,
-        FixtureJournal journal, CancellationToken cancellationToken)
+        FixtureJournal journal, CancellationToken cancellationToken,
+        Func<ProviderConnection, IModelConnection>? connect = null)
     {
         var path = edit.Path.Replace('\\', '/');
         var segments = path.Split('/');
@@ -21,6 +22,24 @@ internal static class ProjectTextWorkflow
         if (!(entry.StartsWith("100644 blob ", StringComparison.Ordinal) ||
               entry.StartsWith("100755 blob ", StringComparison.Ordinal)))
             throw new InvalidDataException("Choose a regular tracked file at the selected commit.");
+
+        var run = journal.Snapshot()!;
+        TrackedModelTurns? proposalTurns = null;
+        ModelRoute? proposalRoute = null;
+        if (edit.Instruction != null)
+        {
+            var configuration = run.RunProviders?.Single() ?? throw new InvalidOperationException("Provider unavailable.");
+            proposalRoute = run.Models!.Workers![0];
+            var bounds = run.ProviderBounds!;
+            var connection = (connect ?? throw new InvalidOperationException("Provider factory unavailable."))(configuration);
+            var catalog = new ModelCatalog();
+            var listing = await catalog.RefreshAsync(connection, cancellationToken);
+            var router = new ModelRouter(catalog, [connection]);
+            _ = router.Bind(proposalRoute, bounds.MaxOutputTokens);
+            journal.SetRunProviderRoutes(listing.Models.Select(model => model.Route));
+            proposalTurns = new TrackedModelTurns(router, journal, bounds,
+                "Propose a replacement for the supplied fragment. Return only the exact replacement text without Markdown.");
+        }
 
         var integrationRef = $"refs/heads/harness/run-{runId:N}";
         var checkpoint = journal.IntegrationCheckpoint();
@@ -43,8 +62,39 @@ internal static class ProjectTextWorkflow
                 if (index < 0 || original.IndexOf(edit.Before, index + 1, StringComparison.Ordinal) >= 0 ||
                     original.Contains('\0'))
                     throw new InvalidDataException("The selected text must occur exactly once in the UTF-8 source.");
-                expected = original[..index] + edit.After + original[(index + edit.Before.Length)..];
-                await File.WriteAllBytesAsync(target, Utf8.GetBytes(expected), cancellationToken);
+                var replacement = edit.After;
+                string? requestId = null;
+                if (proposalTurns != null)
+                {
+                    var input = System.Text.Json.JsonSerializer.Serialize(new
+                    {
+                        path, fragment = edit.Before, instruction = edit.Instruction, requiredText = edit.RequiredText
+                    });
+                    var (route, turn) = await proposalTurns.TurnAsync(proposalRoute!, input, "worker", "edit", cancellationToken);
+                    journal.RecordCodingEvent($"model edit {route.ConnectionId} {route.ModelId} {turn.RequestId}");
+                    replacement = turn.Text;
+                    if (!replacement.Contains(edit.RequiredText!, StringComparison.Ordinal) ||
+                        replacement == edit.Before || replacement.Contains('\0'))
+                        throw new InvalidDataException("The proposal did not meet the replacement requirement.");
+                    requestId = turn.RequestId;
+                }
+                expected = original[..index] + replacement + original[(index + edit.Before.Length)..];
+                var candidate = Utf8.GetBytes(expected);
+                ToolAction? action = null;
+                if (requestId != null)
+                {
+                    var expectedHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(candidate));
+                    action = journal.BeginAction("task:edit", requestId, "apply proposed replacement", expectedHash,
+                        target, requireApproval: true, proposedText: replacement);
+                    await journal.WaitForApprovalAsync(action.Id, cancellationToken);
+                }
+                await File.WriteAllBytesAsync(target, candidate, cancellationToken);
+                if (action != null)
+                {
+                    var observed = await File.ReadAllBytesAsync(target, cancellationToken);
+                    journal.SettleAction(action.Id,
+                        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(observed)));
+                }
             },
             async tree => expected != null &&
                 (await File.ReadAllBytesAsync(ResolveFile(tree, segments), cancellationToken)).AsSpan()

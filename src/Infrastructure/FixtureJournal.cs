@@ -60,14 +60,28 @@ public sealed class FixtureJournal
                 if (state.Project == null) return new("Select a Git project and base revision first.", run);
                 if (string.IsNullOrWhiteSpace(edit.Path) || string.IsNullOrEmpty(edit.Before) || edit.Before == edit.After)
                     return new("Provide a file path and a nonempty, changed replacement.", run);
+                var profile = SelectedProfile();
+                ProviderConnection[]? providers = null;
+                ProviderRunBounds? bounds = null;
+                if (edit.Instruction != null)
+                {
+                    if (string.IsNullOrWhiteSpace(edit.Instruction) || string.IsNullOrEmpty(edit.RequiredText))
+                        return new("Provide an edit instruction and required replacement text.", run);
+                    var route = profile?.Workers?.FirstOrDefault();
+                    if (route == null || !Routes().Contains(route) ||
+                        (state.Providers ?? []).FirstOrDefault(connection => connection.Id == route.ConnectionId) is not { } provider)
+                        return new("Select a discovered provider as the first project worker.", run);
+                    providers = [provider];
+                    bounds = new(8192, 1024);
+                }
                 run = new FixtureRun(Guid.NewGuid(), $"Edit {edit.Path}", 0, [],
-                    Project: state.Project, TextEdit: edit);
+                    Project: state.Project, Models: profile, RunProviders: providers, ProviderBounds: bounds, TextEdit: edit);
                 run = Append(run, "Goal", run.Goal);
                 var launch = new Reply("Project edit queued.", run, Project: state.Project);
                 Save(state with
                 {
                     Run = run, Plan = null, FinalIntegration = null, FinalPublished = false,
-                    Bindings = null, TokenBudget = null, Receipts = new(state.Receipts) { [command.Id] = launch }
+                    Bindings = null, TokenBudget = bounds == null ? null : new(bounds.TokenLimit, 0), Receipts = new(state.Receipts) { [command.Id] = launch }
                 });
                 return launch;
             }
@@ -142,7 +156,7 @@ public sealed class FixtureJournal
                 var pending = (state.Actions ?? []).Where(action => action.RunId == run?.Id &&
                     action.Approval == ApprovalDecision.Pending && run.Steps < 20).ToArray();
                 return new(pending.Length == 0 ? "No pending approvals." : string.Join(Environment.NewLine,
-                    pending.Select(action => $"{action.Id:D} {action.Target} {action.Operation} {action.WorkspacePath} SHA-256 {action.ExpectedSha256}")),
+                    pending.Select(action => $"{action.Id:D} {action.Target} {action.Operation} {action.WorkspacePath} SHA-256 {action.ExpectedSha256}" + (action.ProposedText == null ? "" : $"\nProposed replacement:\n{action.ProposedText}"))),
                     run, Approvals: pending);
             }
             if (text.StartsWith("/approve ", StringComparison.Ordinal) || text.StartsWith("/deny ", StringComparison.Ordinal))
@@ -690,7 +704,7 @@ public sealed class FixtureJournal
     }
 
     public ToolAction BeginAction(string target, string requestId, string operation, string expectedSha256,
-        string? workspacePath = null, bool requireApproval = false)
+        string? workspacePath = null, bool requireApproval = false, string? proposedText = null)
     {
         lock (gate)
         {
@@ -705,7 +719,7 @@ public sealed class FixtureJournal
                 throw new InvalidOperationException("Tool action was already recorded.");
             var entry = new ToolAction(Guid.NewGuid(), run.Id, target, attempt.BindingGeneration,
                 attempt.Id, operation, expectedSha256, Approval: requireApproval ? ApprovalDecision.Pending : ApprovalDecision.NotRequired,
-                WorkspacePath: workspacePath);
+                WorkspacePath: workspacePath, ProposedText: proposedText);
             Save(state with
             {
                 Run = Append(run, "Tool intent", operation, target, requestId: requestId, actionId: entry.Id),

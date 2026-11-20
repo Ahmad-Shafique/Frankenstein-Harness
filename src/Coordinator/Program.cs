@@ -24,6 +24,14 @@ if (args is ["select-project", var projectPipe, var selectionId, var projectDire
     return 0;
 }
 
+if (args is ["propose-edit", var proposalPipe, var proposalId, var target, var original, var instruction, var required])
+{
+    var reply = await FixtureClient.SendAsync(proposalPipe,
+        new Command(Guid.Parse(proposalId), "", EditProject: new(target, original, "", instruction, required)), default);
+    Console.WriteLine(JsonSerializer.Serialize(reply));
+    return 0;
+}
+
 if (args is ["edit-project", var editPipe, var editId, var file, var before, var after])
 {
     var reply = await FixtureClient.SendAsync(editPipe,

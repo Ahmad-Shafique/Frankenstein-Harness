@@ -1,14 +1,14 @@
 using Harness.Core;
 using Harness.Infrastructure;
 
-internal sealed class TrackedModelTurns(ModelRouter router, FixtureJournal? journal, ProviderRunBounds? bounds = null)
+internal sealed class TrackedModelTurns(ModelRouter router, FixtureJournal? journal, ProviderRunBounds? bounds = null, string? providerInstruction = null)
 {
     public async Task<(ModelRoute Route, ModelTurn Turn)> TurnAsync(ModelRoute route, string input, string role, string? taskId = null,
         CancellationToken cancellationToken = default)
     {
         if (bounds != null)
         {
-            var instruction = role switch
+            var instruction = providerInstruction ?? role switch
             {
                 "planner" => """
                     Return only a JSON array of four objects. Each object must have string Id, Outcome, Acceptance

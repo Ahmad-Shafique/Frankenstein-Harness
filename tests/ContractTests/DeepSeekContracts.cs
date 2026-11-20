@@ -220,6 +220,73 @@ internal static class DeepSeekContracts
         }
     }
 
+    public static async Task VerifyProposalAsync(string directory, Action<bool, string> check)
+    {
+        var repository = Path.Combine(directory, "proposal-source");
+        Directory.CreateDirectory(repository);
+        const string file = "greeting.cs";
+        const string original = "public static class Greeting { public const string Text = \"hello\"; }";
+        await File.WriteAllTextAsync(Path.Combine(repository, file), original);
+        await CodingRun.Git(repository, "init", "-b", "main");
+        await CodingRun.Git(repository, "add", file);
+        await CodingRun.Git(repository, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", "Seed");
+        var basis = await CodingRun.Git(repository, "rev-parse", "HEAD");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var transport = new ContractTransport
+        {
+            ExpectedMaximum = 1024,
+            Complete = input =>
+            {
+                using var request = JsonDocument.Parse(input[(input.IndexOf("\n\n", StringComparison.Ordinal) + 2)..]);
+                var body = request.RootElement;
+                if (body.GetProperty("fragment").GetString() != "hello" ||
+                    body.GetProperty("requiredText").GetString() != "welcome" || input.Contains("public static class"))
+                    throw new InvalidOperationException("Proposal sent unexpected source context.");
+                return "welcome";
+            }
+        };
+        using var http = new HttpClient(transport);
+        var pipe = "HarnessProposal." + Guid.NewGuid().ToString("N");
+        var server = FixtureServer.RunAsync(Path.Combine(directory, "proposal-state"), pipe,
+            providerFactory: provider => new DeepSeekConnection(provider.Id, http, () => "synthetic-key"),
+            serverToken: timeout.Token);
+        Task<Reply> Send(string text) => FixtureClient.SendAsync(pipe, new(Guid.NewGuid(), text), timeout.Token);
+        try
+        {
+            await FixtureClient.SendAsync(pipe, new(Guid.NewGuid(), "", new(repository, basis)), timeout.Token);
+            await Send("/provider add-deepseek editing TestCredential");
+            await Send("/provider refresh editing");
+            await Send("/profile workers editing/example-model");
+
+            var launch = await FixtureClient.SendAsync(pipe, new(Guid.NewGuid(), "",
+                EditProject: new(file, "hello", "", "Use a friendlier greeting.", "welcome")), timeout.Token);
+            var run = launch.Run ?? throw new InvalidOperationException(launch.Message);
+            ToolAction? pending;
+            while ((pending = (await Send("/approvals")).Approvals?.SingleOrDefault()) == null)
+                await Task.Delay(50, timeout.Token);
+            check(pending.ProposedText == "welcome" && pending.Target == "task:edit" &&
+                await File.ReadAllTextAsync(pending.WorkspacePath!, timeout.Token) == original,
+                "provider proposal is visible while the exact worktree file remains unwritten");
+            await Send($"/approve {pending.Id}");
+            Reply report;
+            while ((report = await Send("/report")).Report == null)
+                await Task.Delay(50, timeout.Token);
+            var revision = report.Report.AcceptedCommit;
+            check(revision != null && report.Report.RunId == run.Id &&
+                report.Report.Usage is { Attempts: 1, KnownTotal: 140 } &&
+                (await CodingRun.Git(repository, "show", $"{revision}:{file}")).Contains("\"welcome\"") &&
+                await File.ReadAllTextAsync(Path.Combine(repository, file), timeout.Token) == original &&
+                await CodingRun.Git(repository, "rev-parse", "HEAD") == basis,
+                "approved provider proposal publishes the verified non-CSV edit without changing the checkout");
+        }
+        finally
+        {
+            await timeout.CancelAsync();
+            try { await server; }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested) { }
+        }
+    }
+
     private sealed class ContractTransport : HttpMessageHandler
     {
         public int? ExpectedMaximum { get; init; }

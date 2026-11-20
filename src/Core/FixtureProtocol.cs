@@ -13,7 +13,7 @@ public sealed record ProviderRunBounds(long TokenLimit, int MaxOutputTokens);
 public sealed record ProviderConnection(string Id, string CredentialTarget);
 public sealed record ProviderCatalogStatus(string Id, CatalogSnapshot? Snapshot, string? Failure);
 
-public sealed record ProjectTextEdit(string Path, string Before, string After);
+public sealed record ProjectTextEdit(string Path, string Before, string After, string? Instruction = null, string? RequiredText = null);
 public sealed record ProjectSelection(string Directory, string Revision);
 public sealed record ProjectContext(string Root, string BaseCommit, bool HasLocalEdits);
 
@@ -28,7 +28,7 @@ public enum ApprovalDecision { NotRequired, Pending, Allowed, Denied }
 
 public sealed record ToolAction(Guid Id, Guid RunId, string Target, long Generation, Guid AttemptId,
     string Operation, string ExpectedSha256, string? VerifiedSha256 = null, ApprovalDecision Approval = ApprovalDecision.NotRequired,
-    string? WorkspacePath = null);
+    string? WorkspacePath = null, string? ProposedText = null);
 
 public static class FixtureProtocol
 {

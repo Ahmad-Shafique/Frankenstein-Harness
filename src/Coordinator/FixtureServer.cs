@@ -124,7 +124,7 @@ internal static class FixtureServer
                     if (run.TextEdit is { } edit)
                     {
                         var editScratch = Path.Combine(directory, "runs", run.Id.ToString("N"));
-                        var edited = await ProjectTextWorkflow.RunAsync(project, run.Id, edit, editScratch, journal, execution.Token);
+                        var edited = await ProjectTextWorkflow.RunAsync(project, run.Id, edit, editScratch, journal, execution.Token, connect);
                         journal.RecordCodingEvent(edited ? "completed" : "Project edit rejected", terminal: true);
                         continue;
                     }
