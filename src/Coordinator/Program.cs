@@ -11,13 +11,22 @@ if (args is ["fixture-process-leaf"])
 }
 
 if (args is ["serve", var directory, var serverPipe])
+{
+    CoordinatorProcessLifetime.Bind();
     return await FixtureServer.RunAsync(directory, serverPipe);
+}
 
 if (args is ["serve-project-fixture", var fixtureDirectory, var fixturePipe, "--hold-before-ref" or "--hold-after-ref"])
+{
+    CoordinatorProcessLifetime.Bind();
     return await FixtureServer.RunAsync(fixtureDirectory, fixturePipe, hold: args[3]);
+}
 
 if (args is ["serve-csv", _, _, _, _] or ["serve-csv", _, _, _, _, "--hold-after-draft" or "--hold-before-format-ref" or "--hold-after-format-ref" or "--hold-before-export-ref" or "--hold-after-export-ref" or "--hold-before-import-ref" or "--hold-after-import-ref" or "--hold-import-first" or "--hold-before-ref" or "--hold-after-ref" or "--approve-draft" or "--hold-child-process" or "--budget-fixture" or "--worker-limit-fixture"])
+{
+    CoordinatorProcessLifetime.Bind();
     return await FixtureServer.RunAsync(args[1], args[2], Path.GetFullPath(args[3]), Path.GetFullPath(args[4]), args.ElementAtOrDefault(5));
+}
 
 if (args is ["select-project", var projectPipe, var selectionId, var projectDirectory, var revision])
 {

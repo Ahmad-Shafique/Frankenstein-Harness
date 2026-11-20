@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string] $Evidence, [ValidateSet("none","before","after","ref-before","ref-after","ref-diverged","format-before","format-after","export-before","export-after","import-before","import-after","import-first","pause","cancel","approve","deny","cancel-child","budget","workers")][string] $Recovery = "none")
+param([Parameter(Mandatory)][string] $Evidence, [ValidateSet("none","before","after","ref-before","ref-after","ref-diverged","format-before","format-after","export-before","export-after","import-before","import-after","import-first","pause","cancel","approve","deny","cancel-child","crash-child","budget","workers")][string] $Recovery = "none")
 $ErrorActionPreference = 'Stop'
 $coordinator = (Resolve-Path "$PSScriptRoot/../src/Coordinator/bin/Debug/net9.0/Coordinator.dll").ProviderPath
 $dotnet = (Get-Command dotnet).Source
@@ -21,6 +21,7 @@ $hold = switch ($Recovery) {
     'after' { '--hold-after-draft' }
     'approve' { '--approve-draft' }
     'deny' { '--approve-draft' }
+    'crash-child' { '--hold-child-process' }
     'cancel-child' { '--hold-child-process' }
     'budget' { '--budget-fixture' }
     'workers' { '--worker-limit-fixture' }
@@ -263,12 +264,35 @@ try {
         $replay.Run.Events[-1].Number -ne $ack.Run.Events[-1].Number) {
         throw 'Missing durable acknowledgement or idempotent receipt.'
     }
-    if ($Recovery -eq 'cancel-child') {
+    if ($Recovery -in 'cancel-child','crash-child') {
         $running = Wait-Snapshot { param($events) @($events.Text -match '^process tree [0-9]+ [0-9]+$').Count -eq 1 }
         $pids = (@($running.Run.Events.Text -match '^process tree ')[0] -split ' ')[2..3]
         $processes = @(Get-Process -Id ([int[]] $pids) -ErrorAction Stop)
         $branch = 'refs/heads/harness/csv-fixture'
         $prior = git -C $repository rev-parse $branch
+        if ($Recovery -eq 'crash-child') {
+            try {
+                Stop-Process -Id $server.Id
+                $server.WaitForExit()
+                foreach ($process in $processes) {
+                    if (!$process.WaitForExit(3000)) { throw "Process $($process.Id) survived coordinator termination." }
+                }
+            } finally {
+                foreach ($process in $processes) {
+                    if (!$process.HasExited) { $process.Kill() }
+                }
+            }
+            if ((git -C $repository rev-parse $branch) -ne $prior) { throw 'Crash changed the accepted ref.' }
+            $server = Start-Coordinator
+            $done = Wait-Snapshot { param($events) $events.Text -contains 'completed' }
+            if ($done.Run.Id -ne $running.Run.Id -or
+                @($done.Run.Events | Where-Object { $_.Kind -eq 'Tool settled' -and $_.ActionId -eq $intent[0].ActionId }).Count -ne 1 -or
+                @(git -C $repository worktree list).Count -ne 1) {
+                throw 'Restart failed to settle the original action and clean its worktree.'
+            }
+            Write-Output "PASS coordinator termination ended active process tree $($pids -join ' ') and restart recovered the run"
+            return
+        }
         $cancel = Send "/cancel $($running.Run.Id)"
         $settled = Wait-Snapshot { param($events) $events.Text -contains 'cancel settled' }
         foreach ($process in $processes) {

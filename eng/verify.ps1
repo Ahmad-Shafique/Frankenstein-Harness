@@ -85,7 +85,7 @@ try {
                     @('format-before','format-before'), @('format-after','format-after'),
                     @('ref-before','ref-before'), @('ref-after','ref-after'), @('ref-diverged','ref-diverged'),
                     @('pause-resume','pause'), @('cancellation','cancel'), @('approval-restart','approve'),
-                    @('approval-denial','deny'), @('process-cancellation','cancel-child'), @('budget','budget')
+                    @('approval-denial','deny'), @('process-cancellation','cancel-child'), @('process-crash','crash-child'), @('budget','budget')
                 )) {
                     Invoke-EvidenceCommand $scenario[0] './eng/test-steering.ps1' @($evidence,$scenario[1])
                 }
