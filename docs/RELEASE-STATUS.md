@@ -13,7 +13,7 @@ The Windows package has a verified offline smoke test. The full release checklis
 | Live handoff | M3 transfers a draft and tool action identity across a switch. | General tool calls, planner change after task creation, and live provider switches. |
 | Parallel correctness | M2 verifies overlapping worktrees, prerequisite ordering, and rejection of the combined regression. | Conflict repair integrated with model-backed execution. |
 | Concurrency range | M2 exercises admission at every limit, including a one-slot reviewer transfer. | M5 verifies live changes, persistence, and protocol errors. Dedicated UI controls and validation remain open. |
-| Crash recovery | M4 tests both sides of file and final ref effects. | Recovery immediately after dispatch and earlier candidate publication. |
+| Crash recovery | M4 tests both sides of file and final ref effects. A coordinator process crash after simulated provider dispatch preserves the unanswered attempt and its reservation. | Earlier candidate publication and live-provider reconciliation. |
 | Operational control | M4 tests pause, resume, process cancellation, scoped denial, and synthetic token budgets. | Live charge reconciliation and process recovery after abrupt coordinator death. |
 | Windows lifecycle | M5 tests unpacked binaries on the development host. | Account and power transitions, start-at-sign-in, and a separate Windows profile. |
 | Provider evidence | M2 verifies the DeepSeek HTTP contract with a local fixture. | Credentialed discovery, completion, and role capabilities. |
