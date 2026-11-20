@@ -1,6 +1,13 @@
 using Harness.Core;
 using Harness.Providers;
 
+if (args is ["--critical-policy", var journalDirectory])
+{
+    QueueContracts.Run(Check);
+    UsageContracts.Run(journalDirectory, Check);
+    return;
+}
+
 var catalog = new ModelCatalog();
 var left = new FixtureConnection("left");
 var right = new FixtureConnection("right");

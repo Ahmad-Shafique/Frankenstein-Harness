@@ -1,0 +1,68 @@
+param([Parameter(Mandatory)][string] $Evidence)
+$ErrorActionPreference = 'Stop'
+$evidencePath = (Resolve-Path -LiteralPath $Evidence).ProviderPath
+$root = Split-Path -Parent $PSScriptRoot
+$archive = Join-Path $evidencePath 'policy-input.zip'
+$dotnet = (Get-Command dotnet).Source
+$sha = git -C $root rev-parse HEAD
+if ($LASTEXITCODE) { throw 'Cannot identify source commit.' }
+if (git -C $root status --porcelain) { throw 'Run policy mutations on a clean committed checkout.' }
+git -C $root archive --format=zip "--output=$archive" $sha
+if ($LASTEXITCODE) { throw 'Cannot archive source.' }
+
+$mutations = @(
+    @{ id = 'stale-lease'; path = 'src/Core/WorkQueue.cs'; old = '|| current != lease'; new = '';
+       expected = 'old lease cannot record integration' },
+    @{ id = 'token-reservation'; path = 'src/Infrastructure/FixtureJournal.cs';
+       old = 'SummarizeBudget()!.Remaining < reserve'; new = 'SummarizeBudget()!.Remaining < 0';
+       expected = 'concurrent workers cannot double-reserve budget' },
+    @{ id = 'stale-tool-settlement'; path = 'src/Infrastructure/FixtureJournal.cs';
+       old = 'action.Generation != state.Bindings?.GetValueOrDefault(action.Target)?.Generation';
+       new = 'action.Generation < 0'; expected = 'Expected Stale tool action.' }
+)
+$results = @()
+$report = Join-Path $evidencePath 'policy-mutations.json'
+foreach ($case in @(@{ id = 'baseline' }) + $mutations) {
+    $directory = New-Item -ItemType Directory -Path (Join-Path $evidencePath $case.id)
+    $source = Join-Path $directory.FullName 'source'
+    Expand-Archive -LiteralPath $archive -DestinationPath $source
+    if ($case.path) {
+        $file = Join-Path $source $case.path
+        $content = [IO.File]::ReadAllText($file)
+        if ([regex]::Matches($content, [regex]::Escape($case.old)).Count -ne 1) {
+            throw "Mutation anchor for $($case.id) must match exactly once."
+        }
+        [IO.File]::WriteAllText($file, $content.Replace($case.old, $case.new))
+    }
+    Push-Location $source
+    try {
+        & $dotnet restore tests/ContractTests --locked-mode -m:1 | Out-Host
+        if ($LASTEXITCODE) { throw "Restore failed for $($case.id)." }
+        & $dotnet build tests/ContractTests --no-restore -m:1 -p:UseSharedCompilation=false | Out-Host
+        if ($LASTEXITCODE) { throw "Build failed for $($case.id). A compiler error cannot kill a mutant." }
+        $stdout = Join-Path $directory.FullName 'stdout.log'
+        $stderr = Join-Path $directory.FullName 'stderr.log'
+        $dll = Join-Path $source 'tests/ContractTests/bin/Debug/net9.0/ContractTests.dll'
+        $journal = Join-Path $directory.FullName 'journal'
+        $process = Start-Process $dotnet -ArgumentList @('"' + $dll + '"','--critical-policy', '"' + $journal + '"') `
+            -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru -WindowStyle Hidden
+        try {
+            if (!$process.WaitForExit(30000)) {
+                Stop-Process -Id $process.Id
+                throw "Policy test timed out for $($case.id)."
+            }
+            $code = $process.ExitCode
+        } finally { $process.Dispose() }
+        $expectedFailure = $case.expected -and $code -ne 0 -and
+            (Select-String -LiteralPath $stderr -SimpleMatch $case.expected -Quiet)
+        $status = if ($case.id -eq 'baseline' -and $code -eq 0) { 'passed' }
+            elseif ($expectedFailure) { 'killed' }
+            elseif ($code -eq 0) { 'survived' }
+            else { 'unexpected failure' }
+        $results += [ordered]@{ mutant = $case.id; status = $status; exitCode = $code;
+            expected = $case.expected; stdout = "$($case.id)/stdout.log"; stderr = "$($case.id)/stderr.log" }
+        [ordered]@{ source = $sha; results = $results } | ConvertTo-Json -Depth 6 | Set-Content $report
+        if ($status -notin 'passed','killed') { throw "Policy case $($case.id) ended as $status." }
+        Write-Output "PASS $($case.id) $status"
+    } finally { Pop-Location }
+}

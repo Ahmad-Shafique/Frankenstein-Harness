@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('Quick','Milestone','Release','Package')][string] $Scope = 'Quick',
+    [ValidateSet('Quick','Milestone','Release','Package','Policy')][string] $Scope = 'Quick',
     [ValidateSet('M0','M1','M2','M3','M4','M5')][string] $Milestone = 'M0'
 )
 $ErrorActionPreference = 'Stop'
@@ -50,7 +50,7 @@ try {
         Invoke-EvidenceCommand 'csv-fixture' './eng/new-csv-fixture.ps1' @((Join-Path $evidence 'csv-project'))
         Invoke-EvidenceCommand 'sdk' 'dotnet' @('--version')
         Invoke-EvidenceCommand 'restore' 'dotnet' @('restore','Harness.sln','--locked-mode','-m:1')
-        if ($Scope -ne 'Package') {
+        if ($Scope -notin 'Package','Policy') {
             Invoke-EvidenceCommand 'build' 'dotnet' @('build','Harness.sln','--no-restore','-m:1','-p:UseSharedCompilation=false')
             $contractArgs = @('run','--project','tests/ContractTests','--no-build')
             if ($level -ge 2) { $contractArgs += @('--',(Join-Path $evidence 'csv-project')) }
@@ -78,6 +78,9 @@ try {
                     Invoke-EvidenceCommand $scenario[0] './eng/test-steering.ps1' @($evidence,$scenario[1])
                 }
             }
+        }
+        if ($Scope -in 'Policy','Release') {
+            Invoke-EvidenceCommand 'policy-mutations' './eng/test-policy-mutations.ps1' @($evidence)
         }
         if ($Scope -in 'Package','Release' -or ($Scope -eq 'Milestone' -and $level -eq 5)) {
             Invoke-EvidenceCommand 'package' './eng/package.ps1' @($evidence)

@@ -88,6 +88,7 @@ internal static class UsageContracts
             try { claims.Add(budgeted.BeginBoundAttempt(initial, "worker", task)); }
             catch (TokenBudgetExceededException) { }
         });
+        check(claims.Count == 1, "concurrent workers cannot double-reserve budget");
         var claimed = claims.Single();
         var pending = budgeted.Execute(new(Guid.NewGuid(), "/budget")).Budget;
         check(pending is { Limit: 12, Reserved: 10, Settled: 0, Remaining: 2 },
