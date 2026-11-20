@@ -1,9 +1,7 @@
 # Build state
 
-The targeted Windows project checks passed on 9cfdbbe. M2 records both the test argument correction and the passing follow-up. The full release remains open.
+Milestone M2 passed on 2bbb80524810ade1b43708fb65a97f8d897ac75f. Checked project edits recover either side of final ref publication from the saved intent. Provider proposals accept optional check arguments through the CLI.
 
-## Resume project check recovery
+## Resume release verification
 
-Run Milestone M2 on the integrated candidate. Extend checked project edits to reconcile the final integration intent across restart and make provider proposal checks selectable through the public command surface.
-
-Run & ./eng/verify.ps1 -Scope Milestone -Milestone M2 in regular same-user Windows PowerShell. No verification process is in flight.
+Run & ./eng/verify.ps1 -Scope Milestone -Milestone M4 in regular same-user Windows PowerShell to check the broader recovery matrix against the integrated candidate. Continue against docs/RELEASE-STATUS.md and the requirements in docs/HARNESS-HANDOVER.md. No verification process is in flight.
