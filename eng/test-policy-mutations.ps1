@@ -18,7 +18,19 @@ $mutations = @(
        expected = 'concurrent workers cannot double-reserve budget' },
     @{ id = 'stale-tool-settlement'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'if (action.Generation != state.Bindings?.GetValueOrDefault(action.Target)?.Generation)';
-       new = 'if (action.Generation < 0)'; expected = 'Expected Stale tool action.' }
+       new = 'if (action.Generation < 0)'; expected = 'Expected Stale tool action.' },
+    @{ id = 'usage-replay'; path = 'src/Infrastructure/FixtureJournal.cs';
+       old = 'if (next == attempts[index]) return;';
+       new = 'if (next == attempts[index]) { Save(state with { Attempts = [.. attempts, next] }); return; }';
+       expected = 'durable usage deduplicates completion and groups retries' },
+    @{ id = 'included-cache-tokens'; path = 'src/Core/RequestUsage.cs';
+       old = 'Sum(attempts.Select(record => record.Tokens?.Input))';
+       new = 'Sum(attempts.Select(record => record.Tokens?.Input + (record.Tokens?.CacheHitsIncludedInInput ?? 0)))';
+       expected = 'durable usage deduplicates completion and groups retries' },
+    @{ id = 'included-reasoning-tokens'; path = 'src/Core/RequestUsage.cs';
+       old = 'Sum(attempts.Select(record => record.Tokens?.Output))';
+       new = 'Sum(attempts.Select(record => record.Tokens?.Output + (record.Tokens?.ReasoningIncludedInOutput ?? 0)))';
+       expected = 'durable usage deduplicates completion and groups retries' }
 )
 $results = @()
 $report = Join-Path $evidencePath 'policy-mutations.json'

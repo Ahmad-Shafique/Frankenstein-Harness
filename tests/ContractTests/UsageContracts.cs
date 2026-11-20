@@ -11,7 +11,8 @@ internal static class UsageContracts
         var fallback = new ModelRoute("two", "model");
         var first = journal.BeginAttempt(Guid.NewGuid(), initial, "planner", null);
         journal.MarkInvoked(first);
-        var success = new ModelTurn("fixture", "request-a", new(100, 40, "synthetic fixture"));
+        var success = new ModelTurn("fixture", "request-a", new(100, 40, "synthetic fixture",
+            ProviderTotal: 140, CacheHitsIncludedInInput: 30, ReasoningIncludedInOutput: 10));
         journal.FinishAttempt(first, AttemptOutcome.Succeeded, success);
         journal.FinishAttempt(first, AttemptOutcome.Succeeded, success);
 
@@ -26,9 +27,10 @@ internal static class UsageContracts
         _ = journal.BeginAttempt(Guid.NewGuid(), initial, "worker", "export");
 
         var reopened = new FixtureJournal(directory, coding: true);
+        reopened.FinishAttempt(first, AttemptOutcome.Succeeded, success);
         var usage = reopened.Execute(new(Guid.NewGuid(), "/usage")).Usage!;
         check(usage.Operations == 2 && usage.Attempts == 3 && usage.Retries == 1 &&
-            usage.Input == 150 && usage.Output == 60 && usage.RateLimited == 1 &&
+            usage.Input == 150 && usage.Output == 60 && usage.KnownTotal == 210 && usage.RateLimited == 1 &&
             usage.UnknownUsage == 1 && usage.Unresolved == 0,
             "durable usage deduplicates completion and groups retries");
 
