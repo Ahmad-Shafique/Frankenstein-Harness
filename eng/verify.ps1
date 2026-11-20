@@ -29,17 +29,25 @@ try {
     }
     $manifestPath = Join-Path $evidence 'manifest.json'
     $manifest | ConvertTo-Json -Depth 6 | Set-Content $manifestPath
+    function Save-Manifest {
+        $manifest | ConvertTo-Json -Depth 6 | Set-Content "$manifestPath.tmp"
+        [IO.File]::Replace("$manifestPath.tmp", $manifestPath, "$manifestPath.previous")
+    }
     function Invoke-EvidenceCommand([string] $Name, [string] $Executable, [string[]] $Arguments) {
         $log = Join-Path $evidence "$Name.log"
-        $entry = [ordered]@{ executable = $Executable; arguments = $Arguments; exitCode = 1; log = "$Name.log" }
+        $entry = [ordered]@{ executable = $Executable; arguments = $Arguments; exitCode = $null; log = "$Name.log" }
         $manifest.commands += $entry
+        Save-Manifest
         try {
             $global:LASTEXITCODE = 0
             & $Executable @Arguments 2>&1 | Tee-Object -FilePath $log | Out-Host
             $entry.exitCode = $LASTEXITCODE
         } catch {
             $_.ToString() | Add-Content -LiteralPath $log
+            $entry.exitCode = 1
             throw
+        } finally {
+            Save-Manifest
         }
         $code = $entry.exitCode
         if ($code -ne 0) { throw "$Name exited with code $code." }
@@ -111,8 +119,7 @@ try {
         throw
     } finally {
         $manifest.finished = [DateTimeOffset]::UtcNow.ToString('o')
-        $manifest | ConvertTo-Json -Depth 6 | Set-Content "$manifestPath.tmp"
-        [IO.File]::Replace("$manifestPath.tmp", $manifestPath, "$manifestPath.previous")
+        Save-Manifest
         Write-Host "Evidence $manifestPath"
     }
 } finally { Pop-Location }
