@@ -6,4 +6,4 @@ Enter /goal followed by text to start the background fixture. Use /status and /h
 
 The portable build defaults to the offline fixture. The package manifest identifies the source commit and records SHA-256 hashes for its contents.
 
-Use `Start-Harness.ps1 -CoordinatorOnly` to start in the background without opening the dashboard. You can use this command in a per-user sign-in shortcut. The package leaves sign-in startup disabled by default.
+Use `Start-Harness.ps1 -CoordinatorOnly` to start in the background without opening the dashboard. Sign-in startup is off by default. Run Start-Harness.ps1 -SignIn Enable to create a per-user Startup shortcut. Use -SignIn Status to check it and -SignIn Disable to remove it. Supply the same state directory to each command. Disable the shortcut before moving the package.

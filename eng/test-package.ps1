@@ -12,6 +12,24 @@ $coordinator = Join-Path $unpacked 'coordinator/Coordinator.exe'
 $desktop = Join-Path $unpacked 'desktop/Desktop.exe'
 $state = Join-Path $Evidence 'portable-state'
 $launcher = Join-Path $unpacked 'Start-Harness.ps1'
+$startup = (New-Item -ItemType Directory (Join-Path $Evidence 'isolated Startup')).FullName
+$config = @{ StateDirectory = $state; StartupDirectory = $startup }
+if ((& $launcher @config -SignIn Status).Enabled) { throw 'Sign-in startup was enabled by default.' }
+$registration = & $launcher @config -SignIn Enable
+if (!$registration.Enabled -or !(& $launcher @config -SignIn Enable).Enabled -or
+    !(& $launcher @config -SignIn Status).Enabled) {
+    throw 'Sign-in startup registration did not survive reopening.'
+}
+$shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($registration.Shortcut)
+if ($shortcut.Arguments -notlike '*-CoordinatorOnly' -or !$shortcut.Arguments.Contains($state) -or
+    (Test-Path -LiteralPath $state)) {
+    throw 'Sign-in registration did not configure independent background startup.'
+}
+if ((& $launcher @config -SignIn Disable).Enabled -or (Test-Path -LiteralPath $registration.Shortcut) -or
+    (& $launcher @config -SignIn Status).Enabled) {
+    throw 'Sign-in startup registration was not removed.'
+}
+Write-Output 'PASS isolated sign-in shortcut enabled, reopened, and disabled'
 $launch = & $launcher -StateDirectory $state -CoordinatorOnly -PassThru
 $pipe = $launch.Pipe
 $server = $launch.Coordinator
