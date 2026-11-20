@@ -65,6 +65,7 @@ internal static class CsvCodingFixture
                     Report($"integrated roundtrip {intent.Candidate}");
                 if (!journal.Snapshot()!.Events.Any(entry => entry.Text == $"accepted {intent.Candidate}"))
                     Report($"accepted {intent.Candidate}");
+                await RemoveWorkerPinsAsync();
                 return 0;
             }
             catch (IOException error)
@@ -240,6 +241,7 @@ internal static class CsvCodingFixture
                     (await GitIntegration.RunAsync(repository, "merge-base", "--is-ancestor", candidate.Base,
                         taskIntent.Candidate)).ExitCode != 0)
                     throw new InvalidDataException("The recorded worker candidate changed.");
+                await EnsureWorkerPinAsync(candidate);
                 if (Directory.Exists(candidate.Worktree))
                 {
                     await ValidateTree(candidate.Worktree, candidate.Commit, clean: true);
@@ -446,60 +448,105 @@ internal static class CsvCodingFixture
         if (hold == "--worker-limit-fixture")
             plan = plan.OrderBy(task => task.Plan.Id == "import" ? 0 : 1).ToArray();
         var runner = new CodingRun(repository, scratch, integrationRef, 2);
-        var passed = await runner.ExecuteAsync(plan, Report, resumedTree == null ? null : "import", resumedTree,
-            journal == null ? null : async intent =>
-            {
-                journal.RecordIntegrationIntent(intent);
-                if (hold == "--hold-before-ref") await Task.Delay(Timeout.Infinite, cancellationToken);
-            },
-            journal == null ? null : async intent =>
-            {
-                if (hold == "--hold-after-ref")
+        bool passed;
+        try
+        {
+            passed = await runner.ExecuteAsync(plan, Report, resumedTree == null ? null : "import", resumedTree,
+                journal == null ? null : async intent =>
                 {
-                    Report("integration ref updated");
-                    await Task.Delay(Timeout.Infinite, cancellationToken);
-                }
-                journal.MarkIntegrationPublished(intent.Candidate);
-            }, Checkpoint, journal, intermediatePublication: journal == null ? null : async (task, intent, published) =>
-            {
-                if (task != "format")
+                    journal.RecordIntegrationIntent(intent);
+                    if (hold == "--hold-before-ref") await Task.Delay(Timeout.Infinite, cancellationToken);
+                },
+                journal == null ? null : async intent =>
                 {
-                    if (!published)
+                    if (hold == "--hold-after-ref")
                     {
-                        journal.RecordTaskPublication(task, intent);
-                        if (hold == $"--hold-before-{task}-ref") await Task.Delay(Timeout.Infinite, cancellationToken);
-                        return;
-                    }
-                    if (hold == $"--hold-after-{task}-ref" || (task == "import" && hold == "--hold-import-first"))
-                    {
-                        Report($"{task} ref updated");
+                        Report("integration ref updated");
                         await Task.Delay(Timeout.Infinite, cancellationToken);
                     }
-                    journal.MarkTaskPublished(task, intent.Candidate);
-                    return;
-                }
-                if (!published)
+                    journal.MarkIntegrationPublished(intent.Candidate);
+                }, Checkpoint, journal, intermediatePublication: journal == null ? null : async (task, intent, published) =>
                 {
-                    journal.RecordFormatIntent(intent);
-                    if (hold == "--hold-before-format-ref") await Task.Delay(Timeout.Infinite, cancellationToken);
-                    return;
-                }
-                if (hold == "--hold-after-format-ref")
+                    if (task != "format")
+                    {
+                        if (!published)
+                        {
+                            journal.RecordTaskPublication(task, intent);
+                            if (hold == $"--hold-before-{task}-ref") await Task.Delay(Timeout.Infinite, cancellationToken);
+                            return;
+                        }
+                        if (hold == $"--hold-after-{task}-ref" || (task == "import" && hold == "--hold-import-first"))
+                        {
+                            Report($"{task} ref updated");
+                            await Task.Delay(Timeout.Infinite, cancellationToken);
+                        }
+                        journal.MarkTaskPublished(task, intent.Candidate);
+                        return;
+                    }
+                    if (!published)
+                    {
+                        journal.RecordFormatIntent(intent);
+                        if (hold == "--hold-before-format-ref") await Task.Delay(Timeout.Infinite, cancellationToken);
+                        return;
+                    }
+                    if (hold == "--hold-after-format-ref")
+                    {
+                        Report("format ref updated");
+                        await Task.Delay(Timeout.Infinite, cancellationToken);
+                    }
+                    journal.MarkFormatPublished(intent.Candidate);
+                }, resumedCandidates: recoveredCandidates, candidateReady: journal == null ? null : async candidate =>
                 {
-                    Report("format ref updated");
-                    await Task.Delay(Timeout.Infinite, cancellationToken);
-                }
-                journal.MarkFormatPublished(intent.Candidate);
-            }, resumedCandidates: recoveredCandidates, candidateReady: journal == null ? null : async candidate =>
-            {
-                if (candidate.Task is not ("export" or "import")) return;
-                journal.RecordWorkerCandidate(candidate);
-                if (candidate.Task == "export" && hold == "--hold-import-first")
-                    await Task.Delay(Timeout.Infinite, cancellationToken);
-            });
+                    if (candidate.Task is not ("export" or "import")) return;
+                    journal.RecordWorkerCandidate(candidate);
+                    await EnsureWorkerPinAsync(candidate);
+                    if (candidate.Task == "export" && hold == "--hold-import-first")
+                        await Task.Delay(Timeout.Infinite, cancellationToken);
+                });
+        }
+        finally
+        {
+            if (!cancellationToken.IsCancellationRequested || journal?.Snapshot()?.Lifecycle == RunLifecycle.Cancelled)
+                await RemoveWorkerPinsAsync();
+        }
         var accepted = await CodingRun.Git(repository, "rev-parse", integrationRef);
         Report($"accepted {accepted}");
         return passed ? 0 : 3;
+
+        string WorkerPin(string task)
+        {
+            if (task is not ("export" or "import"))
+                throw new InvalidDataException("Invalid worker candidate task.");
+            return $"refs/harness/candidates/{journal!.Snapshot()!.Id:N}/{task}";
+        }
+
+        async Task EnsureWorkerPinAsync(FixtureJournal.WorkerCandidate candidate)
+        {
+            var reference = WorkerPin(candidate.Task);
+            var observed = await GitIntegration.RunAsync(repository, "show-ref", "--verify", "--quiet", reference);
+            if (observed.ExitCode == 1)
+            {
+                await CodingRun.Git(repository, "update-ref", reference, candidate.Commit,
+                    new string('0', candidate.Commit.Length));
+                return;
+            }
+            if (observed.ExitCode != 0) throw new IOException(observed.Error);
+            if (await CodingRun.Git(repository, "rev-parse", "--verify", reference) != candidate.Commit)
+                throw new IOException("Worker candidate pin diverged.");
+        }
+
+        async Task RemoveWorkerPinsAsync()
+        {
+            if (journal == null) return;
+            foreach (var candidate in journal.WorkerCandidates())
+            {
+                var reference = WorkerPin(candidate.Task);
+                var observed = await GitIntegration.RunAsync(repository, "show-ref", "--verify", "--quiet", reference);
+                if (observed.ExitCode == 1) continue;
+                if (observed.ExitCode != 0) throw new IOException(observed.Error);
+                await CodingRun.Git(repository, "update-ref", "-d", reference, candidate.Commit);
+            }
+        }
 
         bool InScratch(string path) =>
             string.Equals(Path.GetDirectoryName(path), Path.TrimEndingDirectorySeparator(scratch), StringComparison.OrdinalIgnoreCase);

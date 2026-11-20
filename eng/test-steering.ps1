@@ -147,6 +147,18 @@ try {
 
         Stop-Process -Id $server.Id
         $server.WaitForExit()
+        $exportTree = (@($held.Run.Events.Text -match '^started export ')[0] -split ' ', 4)[3]
+        $pin = 'refs/harness/candidates/' + ([guid] $held.Run.Id).ToString('N') + '/export'
+        if ((git -C $repository rev-parse --verify $pin) -ne $export -or
+            (git -C $exportTree rev-parse HEAD) -ne $export) {
+            throw 'The journalled exporter was not pinned before worktree removal.'
+        }
+        git -C $repository worktree remove -- $exportTree
+        if ($LASTEXITCODE -ne 0 -or (Test-Path -LiteralPath $exportTree)) { throw 'Exporter worktree removal failed.' }
+        git -C $repository prune --expire now
+        if ($LASTEXITCODE -ne 0) { throw 'Fixture prune failed.' }
+        git -C $repository cat-file -e "$export^{commit}"
+        if ($LASTEXITCODE -ne 0) { throw 'The pinned exporter did not survive pruning.' }
         $server = Start-Coordinator
         $done = Wait-Snapshot { param($events) $events.Text -contains 'completed' }
         git -C $repository merge-base --is-ancestor $export $ref
@@ -160,10 +172,11 @@ try {
             @($done.Run.Events.Text -match '^model import ').Count -ne 1 -or
             @($done.Run.Events | Where-Object { $_.Kind -eq 'Tool settled' -and $_.Target -eq 'task:export' }).Count -ne 1 -or
             @($done.Run.Events | Where-Object { $_.Kind -eq 'Tool settled' -and $_.Target -eq 'task:import' }).Count -ne 2 -or
+            @(git -C $repository for-each-ref refs/harness/candidates/).Count -ne 0 -or
             @(git -C $repository worktree list).Count -ne 1 -or (git -C $repository rev-parse HEAD) -ne $head) {
             throw 'Import-first recovery lost or repeated an original worker effect.'
         }
-        Write-Output "PASS import-first recovery retained exporter $export and importer $import without replay"
+        Write-Output "PASS import-first recovery retained exporter $export and importer $import after pruning without replay"
         return
     }
     $taskBoundary = if ($Recovery -match '^(export|import)-(before|after)$') { $Matches[1] }
