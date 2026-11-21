@@ -11,6 +11,7 @@ if (args is ["--critical-policy", var journalDirectory])
 {
     QueueContracts.Run(Check);
     StaffingContracts.Run(Check);
+    StaffingContracts.VerifyOwnership(Path.Combine(journalDirectory, "staffing"), Check);
     UsageContracts.Run(journalDirectory, Check);
     return;
 }
@@ -52,6 +53,7 @@ if (args is [var fixture])
     await DeepSeekContracts.VerifyConfigurationAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "provider-contract"), Check);
     await DeepSeekContracts.VerifyStartupDiscoveryAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "provider-startup"), Check);
     UsageContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "usage-contract"), Check);
+    StaffingContracts.VerifyOwnership(Path.Combine(Path.GetDirectoryName(fixture)!, "staffing-contract"), Check);
 }
 
 static void Check(bool passed, string name)

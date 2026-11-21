@@ -42,6 +42,7 @@ internal static class Program
         var applicationModels = new Button { Content = "Application models", Margin = new Thickness(8, 0, 0, 0) };
         var workerLimit = new TextBox { Width = 42, Text = "2", ToolTip = "Worker limit from 1 through 20" };
         var applyWorkers = new Button { Content = "Set workers", Margin = new Thickness(8, 0, 0, 0) };
+        var automaticWorkers = new Button { Content = "Auto workers", Margin = new Thickness(8, 0, 0, 0) };
         var workers = new TextBlock { Margin = new Thickness(8, 3, 0, 0), Text = "Workers" };
         var settings = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
         var projectRow = new WrapPanel { Margin = new Thickness(0, 4, 0, 4) };
@@ -54,6 +55,7 @@ internal static class Program
         var workerRow = new WrapPanel();
         workerRow.Children.Add(workerLimit);
         workerRow.Children.Add(applyWorkers);
+        workerRow.Children.Add(automaticWorkers);
         workerRow.Children.Add(workers);
         settings.Children.Add(projectLabel);
         settings.Children.Add(projectRow);
@@ -110,7 +112,7 @@ internal static class Program
         {
             if (busy) return;
             busy = true;
-            send.IsEnabled = chooseProject.IsEnabled = launchCsv.IsEnabled = applyWorkers.IsEnabled = false;
+            send.IsEnabled = chooseProject.IsEnabled = launchCsv.IsEnabled = applyWorkers.IsEnabled = automaticWorkers.IsEnabled = false;
             try
             {
                 var reply = await FixtureClient.SendAsync(pipe, request, CancellationToken.None);
@@ -121,7 +123,9 @@ internal static class Program
                     usageLabel.Text = UsageText.Compact(currentUsage);
                 if (reply.Workers is { } workerStatus)
                     workers.Text = $"Workers {workerStatus.Active}/{workerStatus.Limit}" +
-                        (workerStatus.Draining ? " · draining" : "");
+                        (workerStatus.Draining ? " · draining" : "") +
+                        (workerStatus.Staffing?.Manual == true ? " · Manual" : " · Auto") +
+                        (workerStatus.Staffing?.Recommendation is { } estimate ? $" · recommended {estimate.Workers}" : "");
                 if (reply.Run is { } run && (currentRun != run.Id || run.Events.Length >= latestEvent))
                 {
                     var completed = currentRun == run.Id && latestEvent > 0 && tray.Text == "Harness working" && run.Steps == 20;
@@ -165,7 +169,7 @@ internal static class Program
             finally
             {
                 busy = false;
-                send.IsEnabled = chooseProject.IsEnabled = launchCsv.IsEnabled = applyWorkers.IsEnabled = true;
+                send.IsEnabled = chooseProject.IsEnabled = launchCsv.IsEnabled = applyWorkers.IsEnabled = automaticWorkers.IsEnabled = true;
             }
         }
 
@@ -207,6 +211,7 @@ internal static class Program
         projectModels.Click += async (_, _) => await OpenModelSettingsAsync(projectModels, application: false);
         applicationModels.Click += async (_, _) => await OpenModelSettingsAsync(applicationModels, application: true);
         usageDetails.Click += (_, _) => new UsageWindow(window, pipe).ShowDialog();
+        automaticWorkers.Click += async (_, _) => await ExchangeAsync(new Command(Guid.NewGuid(), "/workers auto"), true);
         applyWorkers.Click += async (_, _) =>
         {
             if (!int.TryParse(workerLimit.Text, out var limit) || limit is < 1 or > 20)

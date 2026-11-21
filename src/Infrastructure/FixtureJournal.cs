@@ -116,12 +116,13 @@ public sealed class FixtureJournal
                     bounds = new(8192, 1024);
                 }
                 run = new FixtureRun(Guid.NewGuid(), $"Edit {edit.Path}", 0, [],
-                    Project: state.Project, Models: profile, RunProviders: providers, ProviderBounds: bounds, TextEdit: edit);
+                    Project: state.Project, Models: profile, RunProviders: providers, ProviderBounds: bounds, TextEdit: edit,
+                    Staffing: new(DateTimeOffset.UtcNow));
                 run = Append(run, "Goal", run.Goal);
                 var launch = new Reply("Project edit queued.", run, Project: state.Project);
                 Save(state with
                 {
-                    Run = run, Plan = null, FinalIntegration = null, FinalPublished = false, FormatIntegration = null, FormatPublished = false, TaskPublications = null, WorkerCandidates = null,
+                    Run = run, WorkerLimit = 2, Plan = null, FinalIntegration = null, FinalPublished = false, FormatIntegration = null, FormatPublished = false, TaskPublications = null, WorkerCandidates = null,
                     Bindings = null, TokenBudget = bounds == null ? null : new(bounds.TokenLimit, 0), Receipts = new(state.Receipts) { [command.Id] = launch }
                 });
                 return launch;
@@ -157,13 +158,14 @@ public sealed class FixtureJournal
                 else if (configured.Any(route => !fixtureRoutes.Contains(route)))
                     return new("Offline CSV requires fixture model routes in the project profile.", run);
                 run = new FixtureRun(Guid.NewGuid(), "Verify a CSV round trip", 0, [],
-                    Project: state.Project, ProjectCsv: true, Models: profile, RunProviders: providers, ProviderBounds: bounds);
+                    Project: state.Project, ProjectCsv: true, Models: profile, RunProviders: providers, ProviderBounds: bounds,
+                    Staffing: new(DateTimeOffset.UtcNow));
                 run = Append(run, "Goal", run.Goal);
                 runProviderRoutes = [];
                 var launch = new Reply(providers == null ? "Offline CSV run queued." : "Provider-backed CSV run queued.", run, Project: state.Project);
                 Save(state with
                 {
-                    Run = run, Plan = null, FinalIntegration = null, FinalPublished = false, FormatIntegration = null, FormatPublished = false, TaskPublications = null, WorkerCandidates = null,
+                    Run = run, WorkerLimit = 2, Plan = null, FinalIntegration = null, FinalPublished = false, FormatIntegration = null, FormatPublished = false, TaskPublications = null, WorkerCandidates = null,
                     Bindings = null, TokenBudget = bounds == null ? null : new(bounds.TokenLimit, 0), Receipts = new(state.Receipts) { [command.Id] = launch }
                 });
                 return launch;
@@ -173,9 +175,11 @@ public sealed class FixtureJournal
             if (text == "/app-profile" || text.StartsWith("/app-profile ", StringComparison.Ordinal))
                 return ModelProfile(command.Id, text, run, application: true);
             if (text == "/help")
-                return new("/goal <text>, /run-csv, /run-csv-live, /status, /workers, /usage, /report, /budget, /models, /model, /profile, /app-profile, /providers, /provider, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /help, /steer planner|task:<id> <message>. Plain text adds direction.", run);
+                return new("/goal <text>, /run-csv, /run-csv-live, /status, /workers, /deadline, /usage, /report, /budget, /models, /model, /profile, /app-profile, /providers, /provider, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /help, /steer planner|task:<id> <message>. Plain text adds direction.", run);
             if (text == "/workers" || text.StartsWith("/workers ", StringComparison.Ordinal))
                 return Workers(command.Id, text, run);
+            if (text == "/deadline" || text.StartsWith("/deadline ", StringComparison.Ordinal))
+                return Deadline(command.Id, text, run);
             if (text == "/budget")
             {
                 var budget = SummarizeBudget();
@@ -231,7 +235,7 @@ public sealed class FixtureJournal
             if (text == "/status")
                 return new(run == null ? "No fixture run." : run.Lifecycle != RunLifecycle.Running ?
                     run.Lifecycle.ToString() : (coding || run.ProjectCsv || run.TextEdit != null) ? run.Events[^1].Text : $"Checkpoint {run.Steps}/20", run,
-                    Usage: UsageSummary.From(UsageFor(run)), Workers: new WorkerStatus(workQueue?.Occupancy.Active ?? 0, state.WorkerLimit), Project: state.Project);
+                    Usage: UsageSummary.From(UsageFor(run)), Workers: CurrentWorkers(run), Project: state.Project);
             if (text.StartsWith("/steer ", StringComparison.Ordinal))
             {
                 var parts = text.Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
@@ -267,7 +271,7 @@ public sealed class FixtureJournal
             {
                 detail = text[6..].Trim();
                 if (run is null || run.Steps == 20)
-                    run = new(Guid.NewGuid(), detail, 0, [], Project: state.Project);
+                    run = new(Guid.NewGuid(), detail, 0, [], Project: state.Project, Staffing: new(DateTimeOffset.UtcNow));
                 else
                     run = run with { Goal = detail };
                 kind = "Goal";
@@ -283,7 +287,9 @@ public sealed class FixtureJournal
             run = Append(run, kind, detail);
             var reply = new Reply(kind, run);
             var receipts = new Dictionary<Guid, Reply>(state.Receipts) { [command.Id] = reply };
-            Save(state with { Run = run, Receipts = receipts });
+            Save(state.Run?.Id != run.Id
+                ? state with { Run = run, WorkerLimit = 2, Plan = null, Receipts = receipts }
+                : state with { Run = run, Receipts = receipts });
             return reply;
         }
     }
@@ -396,26 +402,78 @@ public sealed class FixtureJournal
 
     private Reply Workers(Guid id, string text, FixtureRun? run)
     {
-        var active = workQueue?.Occupancy.Active ?? 0;
         if (text == "/workers")
-        {
-            var status = new WorkerStatus(active, state.WorkerLimit);
-            return new($"Workers {status.Active}/{status.Limit}{(status.Draining ? " draining" : "")}.", run, Workers: status);
-        }
+            return WorkerReply(run, CurrentWorkers(run));
+        if (run == null || run.Steps == 20) return new("No active run.", run);
+        var staffing = ExistingStaffing(run);
+        if (text == "/workers auto")
+            return ChangeStaffing(id, run, staffing with { Manual = false }, "Worker ownership", "Auto");
         if (!int.TryParse(text.AsSpan(9), System.Globalization.NumberStyles.None,
                 System.Globalization.CultureInfo.InvariantCulture, out var limit) || limit is < 1 or > 20)
-            return new("Use /workers with an integer from 1 through 20.", run);
-        if (run == null || run.Steps == 20) return new("No active run.", run);
+            return new("Use /workers with an integer from 1 through 20 or auto.", run);
 
-        var updated = new WorkerStatus(active, limit);
-        run = Append(run, "Worker limit", limit.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        var reply = new Reply($"Workers {active}/{limit}{(updated.Draining ? " draining" : "")}.", run, Workers: updated);
+        return ChangeStaffing(id, run, staffing with { Manual = true }, "Worker limit",
+            limit.ToString(System.Globalization.CultureInfo.InvariantCulture), limit);
+    }
+
+    private Reply Deadline(Guid id, string text, FixtureRun? run)
+    {
+        if (text == "/deadline")
+            return new(CurrentWorkers(run).Staffing?.Deadline is { } deadline
+                ? $"Delivery target {deadline.ToLocalTime():yyyy-MM-dd HH:mm zzz}." : "No delivery target.", run,
+                Workers: CurrentWorkers(run));
+        if (run == null || run.Steps == 20) return new("No active run.", run);
+        var staffing = ExistingStaffing(run);
+        if (!DeliveryDeadline.TryResolve(text[10..], staffing.StartedAt, TimeZoneInfo.Local, out var target))
+            return new("Use /deadline with YYYY-MM-DD, a duration such as 15d or 1mo, or none.", run);
+        return ChangeStaffing(id, run, staffing with { Deadline = target }, "Delivery target",
+            target?.ToString("O") ?? "None");
+    }
+
+    private RunStaffing ExistingStaffing(FixtureRun run) => run.Staffing ??
+        new(DateTimeOffset.UtcNow, Manual: state.WorkerLimit != 2 || run.Events.Any(item => item.Kind == "Worker limit"));
+
+    private WorkerStatus CurrentWorkers(FixtureRun? run) =>
+        new(workQueue?.Occupancy.Active ?? 0, state.WorkerLimit, run == null ? null : ExistingStaffing(run));
+
+    private static Reply WorkerReply(FixtureRun? run, WorkerStatus status)
+    {
+        var ownership = status.Staffing?.Manual == true ? "Manual" : "Auto";
+        var forecast = status.Staffing?.Recommendation;
+        var guidance = forecast == null ? "" : $" Recommended {forecast.Workers}. {forecast.Reason}";
+        return new($"Workers {status.Active}/{status.Limit}{(status.Draining ? " draining" : "")} · {ownership}.{guidance}",
+            run, Workers: status);
+    }
+
+    private Reply ChangeStaffing(Guid id, FixtureRun run, RunStaffing staffing, string kind, string detail,
+        int? pinned = null)
+    {
+        staffing = ForecastStaffing(staffing, state.Plan) with { Version = checked(staffing.Version + 1) };
+        var limit = pinned ?? EffectiveWorkerLimit(staffing);
+        run = Append(run with { Staffing = staffing }, kind, detail);
+        run = RecordAutomaticLimit(run, limit);
+        var reply = WorkerReply(run, new(workQueue?.Occupancy.Active ?? 0, limit, staffing));
         Save(state with { Run = run, WorkerLimit = limit, Receipts = new(state.Receipts) { [id] = reply } });
+        ApplyWorkerLimit(limit);
+        return reply;
+    }
+
+    private static RunStaffing ForecastStaffing(RunStaffing staffing, PlannedTask[]? plan) =>
+        staffing with { Recommendation = plan == null ? null : StaffingForecast.Recommend(plan, staffing.Deadline - DateTimeOffset.UtcNow) };
+
+    private int EffectiveWorkerLimit(RunStaffing staffing) => staffing.Manual ? state.WorkerLimit : staffing.Recommendation?.Workers ?? 2;
+
+    private FixtureRun RecordAutomaticLimit(FixtureRun run, int limit) =>
+        run.Staffing is { Manual: false, Recommendation: { } forecast } && limit != state.WorkerLimit
+            ? Append(run, "Automatic worker limit", $"{state.WorkerLimit} to {limit} · estimated {forecast.Duration} · {forecast.Reason}")
+            : run;
+
+    private void ApplyWorkerLimit(int limit)
+    {
         workQueue?.SetLimit(limit);
         var signal = limitChanged;
         limitChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
         signal.TrySetResult();
-        return reply;
     }
 
     public void AttachQueue(WorkQueue? queue)
@@ -658,7 +716,17 @@ public sealed class FixtureJournal
 
     public void SavePlan(PlannedTask[] plan)
     {
-        lock (gate) Save(state with { Plan = plan });
+        lock (gate)
+        {
+            var run = state.Run ?? throw new InvalidOperationException("No active run.");
+            var previous = ExistingStaffing(run);
+            var staffing = ForecastStaffing(previous, plan);
+            if (staffing != previous) staffing = staffing with { Version = checked(previous.Version + 1) };
+            var limit = EffectiveWorkerLimit(staffing);
+            run = RecordAutomaticLimit(run with { Staffing = staffing }, limit);
+            Save(state with { Run = run, Plan = plan, WorkerLimit = limit });
+            ApplyWorkerLimit(limit);
+        }
     }
 
     public void StartCoding()
@@ -666,7 +734,7 @@ public sealed class FixtureJournal
         lock (gate)
         {
             if (state.Run != null) throw new InvalidOperationException("CSV fixture requires a new journal.");
-            var run = new FixtureRun(Guid.NewGuid(), "Verify a CSV round trip", 0, []);
+            var run = new FixtureRun(Guid.NewGuid(), "Verify a CSV round trip", 0, [], Staffing: new(DateTimeOffset.UtcNow));
             Save(state with { Run = Append(run, "Goal", run.Goal) });
         }
     }

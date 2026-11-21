@@ -39,3 +39,7 @@ All 15 M3 commands passed on clean commit `5c7aa85c0a635bc3e83a59735f0caf7d824bb
 Implemented core staffing forecasts on `fe745ab11f1f646488bbf0084e0912fb2ef297a8`. The clean policy suite passed its baseline and killed all ten targeted mutations, including the exact-deadline boundary. M3 passed all 15 commands in the primary checkout with the user’s pending handover documents present. The nested worktree M3 attempt hit an IOException in the provider approval fixture and timed out. See `docs/checkpoints/M3.md`.
 
 Next, persist per-run deadlines and Auto or Manual ownership, expose the recommendation in status, and connect eligible staffing decisions to the worker queue.
+
+## Planner workspace · run staffing controls
+
+On `build/run-staffing-controls`, persist active-run deadlines and manual pins, apply estimates through the existing queue, and verify restart, drain, and return to Auto.

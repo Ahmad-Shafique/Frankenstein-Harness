@@ -11,6 +11,10 @@ git -C $root archive --format=zip "--output=$archive" $sha
 if ($LASTEXITCODE) { throw 'Cannot archive source.' }
 
 $mutations = @(
+    @{ id = 'staffing-manual-ownership'; path = 'src/Infrastructure/FixtureJournal.cs';
+       old = 'staffing.Manual ? state.WorkerLimit : staffing.Recommendation?.Workers ?? 2';
+       new = 'staffing.Recommendation?.Workers ?? 2';
+       expected = 'manual ownership drains workers and wins over revised forecasts and replay' },
     @{ id = 'staffing-exact-deadline'; path = 'src/Core/StaffingForecast.cs';
        old = 'duration => duration <= timeRemaining.Value';
        new = 'duration => duration < timeRemaining.Value';
