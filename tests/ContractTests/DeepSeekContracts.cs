@@ -142,6 +142,8 @@ internal static class DeepSeekContracts
         var denied = journal.Execute(new(Guid.NewGuid(), "/run-csv-live"));
         check(denied.Run == null, "provider launch requires explicit routes for all roles");
         var roles = new System.Collections.Concurrent.ConcurrentBag<string>();
+        PlanningPolicy? expectedPolicy = null;
+        DateTimeOffset? expectedDeadline = null;
         using var transport = new ContractTransport
         {
             ExpectedMaximum = 128,
@@ -153,12 +155,18 @@ internal static class DeepSeekContracts
                 if (request.RootElement.TryGetProperty("validationError", out _))
                 {
                     roles.Add("planner");
+                    var context = request.RootElement.GetProperty("planning");
+                    if (context.GetProperty("policyRevision").GetInt64() != expectedPolicy?.Revision ||
+                        context.GetProperty("userInstructions").GetString() != expectedPolicy?.Instructions ||
+                        context.GetProperty("skill").Deserialize<PlanningSkillSnapshot>() != expectedPolicy?.Skill ||
+                        context.GetProperty("deadline").GetDateTimeOffset() != expectedDeadline)
+                        throw new InvalidOperationException("Planner did not receive the persisted deadline, skill, and user policy.");
                     return JsonSerializer.Serialize(new PlannedTask[]
                     {
-                        new("format", "Shared schema", [], "Validate header"),
-                        new("export", "Exporter schema", ["format"], "Verify exporter"),
-                        new("import", "Importer schema", ["format"], "Verify importer"),
-                        new("roundtrip", "Round trip", ["export", "import"], "Round trip")
+                        new("format", "Shared schema", [], "Validate header", EstimatedMinutes: 5),
+                        new("export", "Exporter schema", ["format"], "Verify exporter", EstimatedMinutes: 10),
+                        new("import", "Importer schema", ["format"], "Verify importer", EstimatedMinutes: 10),
+                        new("roundtrip", "Round trip", ["export", "import"], "Round trip", EstimatedMinutes: 5)
                     });
                 }
                 if (request.RootElement.TryGetProperty("revision", out _))
@@ -213,6 +221,9 @@ internal static class DeepSeekContracts
         journal.RecordCodingEvent("budget exhausted", terminal: true);
         var launch = journal.Execute(new(Guid.NewGuid(), "/run-csv-live 4096 128"));
         var run = launch.Run ?? throw new InvalidOperationException(launch.Message);
+        journal.Execute(new(Guid.NewGuid(), "/deadline 7d"));
+        journal.Execute(new(Guid.NewGuid(), "", LoadPlanningSkill: new(run.Id, "Parallel.md", "# Method\nPrefer parallel work.")));
+        journal.Execute(new(Guid.NewGuid(), "/planning instructions Keep shared interfaces stable."));
         if (manual)
         {
             await commands.ExecuteAsync(new(Guid.NewGuid(), "/provider set-models coding replacement"), default);
@@ -221,11 +232,16 @@ internal static class DeepSeekContracts
                 journal.Execute(new(Guid.NewGuid(), "/models")).Models!.SequenceEqual([new("coding", "replacement")]),
                 "manual catalog replacement preserves the active run's saved routes");
         }
+        var policySnapshot = journal.Snapshot()!;
+        expectedPolicy = policySnapshot.Policy;
+        expectedDeadline = policySnapshot.Staffing!.Deadline;
         var result = await CsvCodingFixture.RunAsync(repository, Path.Combine(directory, "trees"), false, journal,
             project: run.Project, runId: run.Id, connect: Connect);
         var usage = journal.Execute(new(Guid.NewGuid(), "/usage")).Usage;
         var settled = journal.Execute(new(Guid.NewGuid(), "/budget")).Budget;
         var revision = await CodingRun.Git(repository, "rev-parse", $"refs/heads/harness/run-{run.Id:N}");
+        check(journal.Snapshot()?.Staffing?.Recommendation is { Workers: 1, MeetsDeadline: true } forecast &&
+            forecast.Duration == TimeSpan.FromMinutes(30), "planner estimates drive staffing for the persisted deadline");
         check(result == 0 && run.RunProviders?.Single().Id == "coding" &&
             roles.Count(role => role == "planner") == 1 && roles.Count(role => role == "worker") == 3 &&
             roles.Count(role => role == "reviewer") == 1 &&

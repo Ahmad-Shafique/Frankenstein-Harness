@@ -77,10 +77,10 @@ internal static class CsvCodingFixture
 
         var expected = new PlannedTask[]
         {
-            new("format", "Write the shared CSV format", [], "Verify the format schema"),
-            new("export", "Write the exporter schema", ["format"], "Verify exporter compatibility"),
-            new("import", "Write the importer schema", ["format"], "Verify importer compatibility"),
-            new("roundtrip", "Verify combined CSV", ["export", "import"], "CSV round trip")
+            new("format", "Write the shared CSV format", [], "Verify the format schema", EstimatedMinutes: 5),
+            new("export", "Write the exporter schema", ["format"], "Verify exporter compatibility", EstimatedMinutes: 10),
+            new("import", "Write the importer schema", ["format"], "Verify importer compatibility", EstimatedMinutes: 10),
+            new("roundtrip", "Verify combined CSV", ["export", "import"], "CSV round trip", EstimatedMinutes: 5)
         };
         string PlannerReply(string input)
         {
@@ -187,7 +187,7 @@ internal static class CsvCodingFixture
             journal == null || live ? null : async () =>
             {
                 await WaitForDirectionAsync("planner");
-            }, cancellationToken);
+            }, cancellationToken, () => journal?.Snapshot());
 
         string? resumedTree = null;
         ToolAction? interrupted = null;

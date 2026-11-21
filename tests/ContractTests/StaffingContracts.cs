@@ -68,6 +68,18 @@ internal static class StaffingContracts
         journal.AttachQueue(queue);
         check(Send("/workers auto").Workers is { Limit: 4, Staffing.Manual: false } &&
             Enumerable.Range(0, 4).All(_ => queue.ClaimTask() != null), "returning to Auto restores admission using the saved plan");
+
+        var runId = journal.Snapshot()!.Id;
+        var command = new Command(Guid.NewGuid(), "", LoadPlanningSkill: new(runId, "Method.md", "Estimate in minutes."));
+        var skill = journal.Execute(command).Run!.Policy!.Skill!;
+        Send("/planning instructions Prefer smaller tasks.");
+        journal = new FixtureJournal(directory, coding: true);
+        var policy = Send("/planning").Run!.Policy!;
+        check(policy is { Revision: 2, Instructions: "Prefer smaller tasks." } &&
+            policy.Skill == skill && skill.Sha256.Length == 64 && journal.Execute(command).Run?.Policy?.Revision == 1 &&
+            Send("/planning unload").Run?.Policy is { Revision: 3, Skill: null, Instructions: "Prefer smaller tasks." } &&
+            Send("/planning reset").Run?.Policy is { Revision: 4, Skill: null, Instructions: null },
+            "planning skill and directions persist and reset independently with replay");
     }
 
     private static PlannedTask[] Chain(string name, int count) => Enumerable.Range(1, count)

@@ -73,6 +73,19 @@ public sealed class FixtureJournal
             var run = state.Run;
             if (state.Receipts.TryGetValue(command.Id, out var saved))
                 return saved;
+            if (command.LoadPlanningSkill is { } skill)
+            {
+                if (run == null || run.Steps == 20 || run.Id != skill.RunId)
+                    return new("The selected run is no longer active.", run);
+                if (string.IsNullOrWhiteSpace(skill.Name) || string.IsNullOrWhiteSpace(skill.Markdown))
+                    return new("Choose a named Markdown skill with instructions.", run);
+                var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                    System.Text.Encoding.UTF8.GetBytes(skill.Markdown)));
+                return SavePlanningPolicy(command.Id, run, (run.Policy ?? new()) with
+                {
+                    Skill = new(skill.Name.Trim(), skill.Markdown, digest)
+                });
+            }
             if (command.SaveProfile is { } update)
             {
                 if (update.Project != null && update.Project != state.Project)
@@ -175,11 +188,13 @@ public sealed class FixtureJournal
             if (text == "/app-profile" || text.StartsWith("/app-profile ", StringComparison.Ordinal))
                 return ModelProfile(command.Id, text, run, application: true);
             if (text == "/help")
-                return new("/goal <text>, /run-csv, /run-csv-live, /status, /workers, /deadline, /usage, /report, /budget, /models, /model, /profile, /app-profile, /providers, /provider, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /help, /steer planner|task:<id> <message>. Plain text adds direction.", run);
+                return new("/goal <text>, /run-csv, /run-csv-live, /status, /workers, /deadline, /planning, /usage, /report, /budget, /models, /model, /profile, /app-profile, /providers, /provider, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /help, /steer planner|task:<id> <message>. Plain text adds direction.", run);
             if (text == "/workers" || text.StartsWith("/workers ", StringComparison.Ordinal))
                 return Workers(command.Id, text, run);
             if (text == "/deadline" || text.StartsWith("/deadline ", StringComparison.Ordinal))
                 return Deadline(command.Id, text, run);
+            if (text == "/planning" || text.StartsWith("/planning ", StringComparison.Ordinal))
+                return Planning(command.Id, text, run);
             if (text == "/budget")
             {
                 var budget = SummarizeBudget();
@@ -429,6 +444,34 @@ public sealed class FixtureJournal
         return ChangeStaffing(id, run, staffing with { Deadline = target }, "Delivery target",
             target?.ToString("O") ?? "None");
     }
+
+    private Reply Planning(Guid id, string text, FixtureRun? run)
+    {
+        var policy = run?.Policy ?? new PlanningPolicy();
+        if (text == "/planning")
+            return new(run == null ? "No active run." : DescribePolicy(policy), run);
+        if (run == null || run.Steps == 20) return new("No active run.", run);
+        if (text == "/planning unload") return SavePlanningPolicy(id, run, policy with { Skill = null });
+        if (text == "/planning reset") return SavePlanningPolicy(id, run, policy with { Instructions = null });
+        const string instructions = "/planning instructions ";
+        if (text.StartsWith(instructions, StringComparison.Ordinal))
+            return SavePlanningPolicy(id, run, policy with { Instructions = text[instructions.Length..].Trim() });
+        return new("Use /planning, /planning instructions <text>, /planning reset, or /planning unload.", run);
+    }
+
+    private Reply SavePlanningPolicy(Guid id, FixtureRun run, PlanningPolicy policy)
+    {
+        policy = policy with { Revision = checked(policy.Revision + 1) };
+        run = Append(run with { Policy = policy }, "Planning policy", DescribePolicy(policy));
+        var reply = new Reply(DescribePolicy(policy), run);
+        Save(state with { Run = run, Receipts = new(state.Receipts) { [id] = reply } });
+        return reply;
+    }
+
+    private static string DescribePolicy(PlanningPolicy policy) =>
+        $"Planning policy {policy.Revision} · " +
+        (policy.Skill is { } skill ? $"{skill.Name} · SHA-256 {skill.Sha256}" : "Built-in decomposition") +
+        (policy.Instructions == null ? "" : $"\nUser instructions: {policy.Instructions}");
 
     private RunStaffing ExistingStaffing(FixtureRun run) => run.Staffing ??
         new(DateTimeOffset.UtcNow, Manual: state.WorkerLimit != 2 || run.Events.Any(item => item.Kind == "Worker limit"));

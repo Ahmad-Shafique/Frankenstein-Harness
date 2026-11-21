@@ -43,3 +43,7 @@ Next, persist per-run deadlines and Auto or Manual ownership, expose the recomme
 ## Planner workspace · run staffing controls
 
 On `3baebba982e31c0e4d8ec40da3dbe74a714fcbe4`, M3 passed all 15 commands with the pending user handover documents in the primary checkout. The clean Policy scope passed all 11 targeted mutations, including the manual override mutation. See `docs/checkpoints/M3.md`. Next, feed skill and policy inputs to planner turns and build out the planning panel.
+
+## Planner workspace · planner policy snapshots
+
+On `build/planner-policy-snapshots`, persist the skill Markdown and digest and independent user instructions, then send the effective context to planner turns. Verify that recovery preserves the inputs and planner estimates reach the worker recommendation.
