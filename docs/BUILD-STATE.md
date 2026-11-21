@@ -22,4 +22,4 @@ All 15 automated M3 commands passed on clean commit `2c6e5db6a27ba463b4a77c1bb53
 
 ## M3 · manual provider catalog
 
-On `build/manual-provider-catalog`, let a DeepSeek connection use a maintained list of exact model IDs. Verify the list through the shared catalog, its durability, and bounded dispatch without calling model discovery. Run the M3 suite from the clean candidate.
+All 15 M3 commands passed on clean commit `f5b57bf0bdcc5a86078cd313cd00a89a248f9a4d`. The offline provider test verified persisted manual imports, replay, launch snapshot isolation, and five bounded completions with no discovery traffic. See `docs/checkpoints/M3.md`. Automatic discovery on coordinator startup remains open.
