@@ -58,4 +58,4 @@ All 15 M3 commands passed on `f538e2dc57d7bfbb012a8d3989bfc90cfd6323c3` with pen
 
 ## Planner workspace · staffing on integration
 
-On `build/staffing-progress`, reforecast from durable integration publications. Verify that intents and replay leave estimates unchanged, effective Auto changes reach the queue, and Manual persists through publication and restart.
+All 34 M4 commands passed on `33e42aaa815ab4793be184a39e9444fcf35c9a8a` with pending handover documents in the primary checkout. Integration publications now update the recommendation atomically with completion and adjust the attached queue in Auto. See `docs/checkpoints/M4.md`. Active task effort updates, provider capacity inputs, and policy-driven replanning remain open.
