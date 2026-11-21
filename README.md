@@ -35,6 +35,8 @@ Use /models to see exact connection and model IDs. The /app-profile and /profile
 
 Use `/deadline 15d`, `/deadline 1mo`, or `/deadline YYYY-MM-DD` to revise an active run’s delivery target. Relative targets are measured from run start in the coordinator’s local time zone. A date means local midnight at the start of that date. Use `/deadline none` to clear the target. Where the plan has effort estimates, Auto uses the forecast to size the worker pool. `/workers N` pins the limit, and `/workers auto` restores automatic sizing.
 
+Use `/planning` to inspect the active planning policy. `/planning instructions <text>` saves direct instructions for subsequent planner turns. `/planning reset` clears those instructions, and `/planning unload` clears the saved skill.
+
 The selectable project catalog currently contains offline fixture routes. The separate DeepSeek probe tests a credentialed connection when configured.
 
 ## Shared provider catalog

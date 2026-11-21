@@ -46,4 +46,4 @@ On `3baebba982e31c0e4d8ec40da3dbe74a714fcbe4`, M3 passed all 15 commands with th
 
 ## Planner workspace · planner policy snapshots
 
-On `build/planner-policy-snapshots`, persist the skill Markdown and digest and independent user instructions, then send the effective context to planner turns. Verify that recovery preserves the inputs and planner estimates reach the worker recommendation.
+All 15 M3 commands passed on `bff8d2283c8f323e60e20b7801bac0b5e70cc7b9` with pending user handover documents in the checkout. Simulated providers received the deadline, skill snapshot, and explicit instructions. Their estimated CSV plan set the staffing recommendation. See `docs/checkpoints/M3.md`. The next desktop slice exposes these settings and adds Markdown preview and activation.
