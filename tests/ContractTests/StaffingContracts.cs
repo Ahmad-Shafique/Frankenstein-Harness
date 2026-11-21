@@ -86,6 +86,45 @@ internal static class StaffingContracts
             "planning skill and directions persist and reset independently with replay");
     }
 
+    public static void VerifyProgress(string directory, Action<bool, string> check)
+    {
+        var journal = new FixtureJournal(directory, coding: true);
+        journal.StartCoding();
+        PlannedTask[] plan =
+        [
+            new("format", "Shared schema", [], "Verify header", 5),
+            new("export", "Write CSV", ["format"], "Verify export", 10),
+            new("import", "Read CSV", ["format"], "Verify import", 10)
+        ];
+        WorkerStatus Status() => journal.Execute(new(Guid.NewGuid(), "/status")).Workers!;
+        journal.SavePlan(plan);
+        var queue = new WorkQueue(plan);
+        journal.AttachQueue(queue);
+        var format = new VerifiedIntegration("fixture-ref", "base", "format", directory);
+        journal.RecordFormatIntent(format);
+        check(Status().Staffing?.Recommendation?.Duration == TimeSpan.FromMinutes(15),
+            "an integration intent leaves the original forecast intact");
+        journal.MarkFormatPublished("format");
+        var afterFormat = Status();
+        journal.MarkFormatPublished("format");
+        check(afterFormat is { Limit: 2, Staffing.Recommendation.Workers: 2 } &&
+            afterFormat.Staffing!.Recommendation!.Duration == TimeSpan.FromMinutes(10) &&
+            Status().Staffing?.Version == afterFormat.Staffing.Version,
+            "published prerequisites shorten the forecast and replay adds no decision");
+
+        journal.RecordTaskPublication("export", format with { Candidate = "export" });
+        journal.MarkTaskPublished("export", "export");
+        check(Status() is { Limit: 1, Staffing.Recommendation.Workers: 1 } && queue.Occupancy.Limit == 1,
+            "publication shrinks the effective Auto limit through the attached queue");
+        journal.Execute(new(Guid.NewGuid(), "/workers 3"));
+        journal.RecordTaskPublication("import", format with { Candidate = "import" });
+        journal.MarkTaskPublished("import", "import");
+        journal = new FixtureJournal(directory, coding: true);
+        check(Status() is { Limit: 3, Staffing: { Manual: true, Recommendation.Workers: 1 } } done &&
+            done.Staffing!.Recommendation!.Duration == TimeSpan.Zero,
+            "publication preserves a manual pin and persists zero remaining work");
+    }
+
     private static PlannedTask[] Chain(string name, int count) => Enumerable.Range(1, count)
         .Select(step => new PlannedTask($"{name}-{step}", "Change the fixture", step == 1 ? [] : [$"{name}-{step - 1}"],
             "Verify the fixture", EstimatedMinutes: 24 * 60)).ToArray();

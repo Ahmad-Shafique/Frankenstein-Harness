@@ -494,7 +494,7 @@ public sealed class FixtureJournal
     private Reply ChangeStaffing(Guid id, FixtureRun run, RunStaffing staffing, string kind, string detail,
         int? pinned = null)
     {
-        staffing = ForecastStaffing(staffing, state.Plan) with { Version = checked(staffing.Version + 1) };
+        staffing = ForecastStaffing(staffing, state) with { Version = checked(staffing.Version + 1) };
         var limit = pinned ?? EffectiveWorkerLimit(staffing);
         run = Append(run with { Staffing = staffing }, kind, detail);
         run = RecordAutomaticLimit(run, limit);
@@ -504,8 +504,35 @@ public sealed class FixtureJournal
         return reply;
     }
 
-    private static RunStaffing ForecastStaffing(RunStaffing staffing, PlannedTask[]? plan) =>
-        staffing with { Recommendation = plan == null ? null : StaffingForecast.Recommend(plan, staffing.Deadline - DateTimeOffset.UtcNow) };
+    private static RunStaffing ForecastStaffing(RunStaffing staffing, State next)
+    {
+        if (next.Plan == null) return staffing with { Recommendation = null };
+        var completed = (next.TaskPublications ?? []).Where(item => item.Published).Select(item => item.Task)
+            .ToHashSet(StringComparer.Ordinal);
+        if (next.FormatPublished) completed.Add("format");
+        var remaining = next.FinalPublished ? [] : next.Plan.Where(task => !completed.Contains(task.Id))
+            .Select(task => task with { Prerequisites = task.Prerequisites.Where(id => !completed.Contains(id)).ToArray() })
+            .ToArray();
+        return staffing with { Recommendation = StaffingForecast.Recommend(remaining, staffing.Deadline - DateTimeOffset.UtcNow) };
+    }
+
+    private void SaveWithStaffing(State next)
+    {
+        var run = next.Run!;
+        var previous = ExistingStaffing(run);
+        var staffing = ForecastStaffing(previous, next);
+        if (staffing == previous)
+        {
+            Save(next);
+            return;
+        }
+        staffing = staffing with { Version = checked(previous.Version + 1) };
+        var limit = EffectiveWorkerLimit(staffing);
+        run = RecordAutomaticLimit(run with { Staffing = staffing }, limit);
+        var changedLimit = limit != state.WorkerLimit;
+        Save(next with { Run = run, WorkerLimit = limit });
+        if (changedLimit) ApplyWorkerLimit(limit);
+    }
 
     private int EffectiveWorkerLimit(RunStaffing staffing) => staffing.Manual ? state.WorkerLimit : staffing.Recommendation?.Workers ?? 2;
 
@@ -678,7 +705,7 @@ public sealed class FixtureJournal
             if (index < 0) throw new InvalidOperationException("Publication does not match task intent.");
             if (publications[index].Published) return;
             publications[index] = publications[index] with { Published = true };
-            Save(state with
+            SaveWithStaffing(state with
             {
                 TaskPublications = publications,
                 Run = Append(run, "Task integration published", revision, task)
@@ -714,7 +741,7 @@ public sealed class FixtureJournal
             if (state.FormatIntegration?.Candidate != revision)
                 throw new InvalidOperationException("Publication does not match format intent.");
             if (state.FormatPublished) return;
-            Save(state with { FormatPublished = true, Run = Append(run, "Format integration published", revision) });
+            SaveWithStaffing(state with { FormatPublished = true, Run = Append(run, "Format integration published", revision) });
         }
     }
 
@@ -746,7 +773,7 @@ public sealed class FixtureJournal
             if (state.FinalIntegration?.Candidate != revision)
                 throw new InvalidOperationException("Publication does not match integration intent.");
             if (state.FinalPublished) return;
-            Save(state with { FinalPublished = true, Run = Append(run, "Integration published", revision) });
+            SaveWithStaffing(state with { FinalPublished = true, Run = Append(run, "Integration published", revision) });
         }
     }
 
@@ -764,14 +791,8 @@ public sealed class FixtureJournal
     {
         lock (gate)
         {
-            var run = state.Run ?? throw new InvalidOperationException("No active run.");
-            var previous = ExistingStaffing(run);
-            var staffing = ForecastStaffing(previous, plan);
-            if (staffing != previous) staffing = staffing with { Version = checked(previous.Version + 1) };
-            var limit = EffectiveWorkerLimit(staffing);
-            run = RecordAutomaticLimit(run with { Staffing = staffing }, limit);
-            Save(state with { Run = run, Plan = plan, WorkerLimit = limit });
-            ApplyWorkerLimit(limit);
+            if (state.Run == null) throw new InvalidOperationException("No active run.");
+            SaveWithStaffing(state with { Plan = plan });
         }
     }
 

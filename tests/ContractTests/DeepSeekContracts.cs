@@ -240,8 +240,10 @@ internal static class DeepSeekContracts
         var usage = journal.Execute(new(Guid.NewGuid(), "/usage")).Usage;
         var settled = journal.Execute(new(Guid.NewGuid(), "/budget")).Budget;
         var revision = await CodingRun.Git(repository, "rev-parse", $"refs/heads/harness/run-{run.Id:N}");
-        check(journal.Snapshot()?.Staffing?.Recommendation is { Workers: 1, MeetsDeadline: true } forecast &&
-            forecast.Duration == TimeSpan.FromMinutes(30), "planner estimates drive staffing for the persisted deadline");
+        check(journal.Snapshot()?.Events.Any(item => item.Kind == "Automatic worker limit" &&
+            item.Text.StartsWith("2 to 1 · estimated 00:30:00", StringComparison.Ordinal)) == true &&
+            journal.Snapshot()?.Staffing?.Recommendation?.Duration == TimeSpan.Zero,
+            "planner estimates drive staffing for the persisted deadline and final publication removes remaining work");
         check(result == 0 && run.RunProviders?.Single().Id == "coding" &&
             roles.Count(role => role == "planner") == 1 && roles.Count(role => role == "worker") == 3 &&
             roles.Count(role => role == "reviewer") == 1 &&

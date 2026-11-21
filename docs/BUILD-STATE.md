@@ -55,3 +55,7 @@ All 15 M3 commands passed on `0fe3c3388d2993dad298497ad6699f8d78f662b3` with pen
 ## Planner workspace · dashboard layout
 
 All 15 M3 commands passed on `f538e2dc57d7bfbb012a8d3989bfc90cfd6323c3` with pending handover documents. Interactive Windows verified the pinned planner and switch from conversation to the accepted plan. Minimum-size and tray reopening evidence remain open. See `docs/checkpoints/M3.md`.
+
+## Planner workspace · staffing on integration
+
+On `build/staffing-progress`, reforecast from durable integration publications. Verify that intents and replay leave estimates unchanged, effective Auto changes reach the queue, and Manual persists through publication and restart.
