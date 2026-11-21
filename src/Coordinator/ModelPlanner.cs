@@ -6,10 +6,11 @@ internal static class ModelPlanner
     public static async Task<PlannedTask[]> PlanAsync(TrackedModelTurns turns, ModelRoute route, Func<string> currentGoal,
         Action<PlannedTask[]> validate, Action<string> report, Func<RunEvent[]>? pending = null,
         Action<RunEvent[], string>? delivered = null, Func<Task>? beforeRepair = null,
-        CancellationToken cancellationToken = default, Func<FixtureRun?>? snapshot = null)
+        CancellationToken cancellationToken = default, Func<FixtureRun?>? snapshot = null,
+        Func<FixtureRun, PlannedTask[], bool>? accept = null)
     {
         string? error = null;
-        for (var attempt = 1; attempt <= 2; attempt++)
+        for (var attempt = 1; attempt <= 2;)
         {
             if (attempt > 1 && beforeRepair != null) await beforeRepair();
             var direction = pending?.Invoke() ?? [];
@@ -29,7 +30,6 @@ internal static class ModelPlanner
                 }
             });
             var (actual, reply) = await turns.TurnAsync(route, input, "planner", cancellationToken: cancellationToken);
-            delivered?.Invoke(direction, reply.RequestId);
             report($"model planner {actual.ConnectionId} {actual.ModelId} {reply.RequestId}");
             try
             {
@@ -42,12 +42,22 @@ internal static class ModelPlanner
                     throw new ArgumentException("Provide positive effort estimates and nonempty exclusive resource names.");
                 _ = new WorkQueue(plan);
                 validate(plan);
+                if (run != null && accept != null && !accept(run, plan))
+                {
+                    report("plan superseded by a run settings change");
+                    attempt = 1;
+                    error = null;
+                    continue;
+                }
+                delivered?.Invoke(direction, reply.RequestId);
                 return plan;
             }
             catch (Exception failure) when (failure is JsonException or ArgumentException)
             {
                 error = failure.Message;
+                delivered?.Invoke(direction, reply.RequestId);
                 report($"plan-invalid {attempt}");
+                attempt++;
             }
         }
         throw new InvalidDataException($"Planner repair exhausted: {error}");

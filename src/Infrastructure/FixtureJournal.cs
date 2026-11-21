@@ -796,6 +796,24 @@ public sealed class FixtureJournal
         }
     }
 
+    public bool TryAcceptPlan(FixtureRun basis, PlannedTask[] plan)
+    {
+        lock (gate)
+        {
+            var run = state.Run;
+            if (run == null || run.Id != basis.Id || run.Steps == 20 || state.Plan != null ||
+                run.Goal != basis.Goal || run.Policy?.Revision != basis.Policy?.Revision ||
+                run.Staffing?.Version != basis.Staffing?.Version)
+                return false;
+            SaveWithStaffing(state with
+            {
+                Plan = plan,
+                Run = Append(run, "Plan accepted", $"{plan.Length} tasks · policy revision {run.Policy?.Revision ?? 0}")
+            });
+            return true;
+        }
+    }
+
     public void StartCoding()
     {
         lock (gate)

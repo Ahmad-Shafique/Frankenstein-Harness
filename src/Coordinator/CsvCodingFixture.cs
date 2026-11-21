@@ -187,7 +187,7 @@ internal static class CsvCodingFixture
             journal == null || live ? null : async () =>
             {
                 await WaitForDirectionAsync("planner");
-            }, cancellationToken, () => journal?.Snapshot());
+            }, cancellationToken, () => journal?.Snapshot(), (basis, plan) => journal!.TryAcceptPlan(basis, plan));
 
         string? resumedTree = null;
         ToolAction? interrupted = null;
@@ -306,7 +306,6 @@ internal static class CsvCodingFixture
         }
         else
         {
-            journal?.SavePlan(planned);
             var head = project?.BaseCommit ?? await CodingRun.Git(repository, "rev-parse", "HEAD");
             await CodingRun.Git(repository, "update-ref", integrationRef, head, new string('0', head.Length));
             Directory.CreateDirectory(scratch);

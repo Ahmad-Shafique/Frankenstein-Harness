@@ -1,5 +1,7 @@
 using Harness.Core;
 using Harness.Infrastructure;
+using Harness.Providers;
+using System.Text.Json;
 
 internal static class StaffingContracts
 {
@@ -123,6 +125,43 @@ internal static class StaffingContracts
         check(Status() is { Limit: 3, Staffing: { Manual: true, Recommendation.Workers: 1 } } done &&
             done.Staffing!.Recommendation!.Duration == TimeSpan.Zero,
             "publication preserves a manual pin and persists zero remaining work");
+    }
+
+    public static async Task VerifyPlannerFenceAsync(string directory, Action<bool, string> check)
+    {
+        var journal = new FixtureJournal(directory);
+        journal.StartCoding();
+        var requests = 0;
+        var connection = new ScriptedConnection("fixture", "planner", input =>
+        {
+            using var document = JsonDocument.Parse(input);
+            var planning = document.RootElement.GetProperty("planning");
+            requests++;
+            if (requests == 1)
+            {
+                if (planning.GetProperty("policyRevision").GetInt64() != 0)
+                    throw new InvalidOperationException("Expected the original planning policy.");
+                journal.Execute(new(Guid.NewGuid(), "/planning instructions Use the revised estimate."));
+            }
+            else if (planning.GetProperty("userInstructions").GetString() != "Use the revised estimate.")
+                throw new InvalidOperationException("Replacement plan did not receive the updated policy.");
+            return JsonSerializer.Serialize(new PlannedTask[]
+            {
+                new("edit", "Edit the fixture", [], "Verify the fixture", requests == 1 ? 50 : 10)
+            });
+        });
+        var catalog = new ModelCatalog();
+        await catalog.RefreshAsync(connection);
+        var route = new ModelRoute(connection.Id, "planner");
+        var turns = new TrackedModelTurns(new ModelRouter(catalog, [connection]), journal);
+        var plan = await ModelPlanner.PlanAsync(turns, route, () => journal.Snapshot()!.Goal, _ => { },
+            text => journal.RecordCodingEvent(text), snapshot: journal.Snapshot, accept: journal.TryAcceptPlan);
+        var persisted = new FixtureJournal(directory);
+        check(requests == 2 && plan.Single().EstimatedMinutes == 10 &&
+            persisted.SavedPlan()?.Single().EstimatedMinutes == 10 &&
+            persisted.Snapshot()?.Events.Count(item => item.Kind == "Plan accepted") == 1 &&
+            persisted.Snapshot()?.Events.Any(item => item.Text == "plan superseded by a run settings change") == true,
+            "an in-flight policy change supersedes the old plan before acceptance");
     }
 
     private static PlannedTask[] Chain(string name, int count) => Enumerable.Range(1, count)
