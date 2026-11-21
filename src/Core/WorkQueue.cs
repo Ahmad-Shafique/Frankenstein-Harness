@@ -1,6 +1,7 @@
 namespace Harness.Core;
 
-public sealed record PlannedTask(string Id, string Outcome, IReadOnlyList<string> Prerequisites, string Acceptance);
+public sealed record PlannedTask(string Id, string Outcome, IReadOnlyList<string> Prerequisites, string Acceptance,
+    int? EstimatedMinutes = null, IReadOnlyList<string>? ExclusiveResources = null);
 public sealed record WorkLease(string AssignmentId, long Generation, bool Review, string? IntegrationTask = null);
 
 public sealed class WorkQueue

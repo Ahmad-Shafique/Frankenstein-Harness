@@ -11,6 +11,10 @@ git -C $root archive --format=zip "--output=$archive" $sha
 if ($LASTEXITCODE) { throw 'Cannot archive source.' }
 
 $mutations = @(
+    @{ id = 'staffing-exact-deadline'; path = 'src/Core/StaffingForecast.cs';
+       old = 'duration => duration <= timeRemaining.Value';
+       new = 'duration => duration < timeRemaining.Value';
+       expected = 'four independent chains meet 7 days with the lowest forecast of 4 workers in 7 days' },
     @{ id = 'worker-slot-boundary'; path = 'src/Core/WorkQueue.cs';
        old = 'if (active.Count >= limit) return null;';
        new = 'if (active.Count >= limit && limit != 20) return null;';

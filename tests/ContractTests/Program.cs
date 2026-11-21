@@ -10,6 +10,7 @@ if (args is ["--provider-crash-server", var state, var pipe])
 if (args is ["--critical-policy", var journalDirectory])
 {
     QueueContracts.Run(Check);
+    StaffingContracts.Run(Check);
     UsageContracts.Run(journalDirectory, Check);
     return;
 }
@@ -38,6 +39,7 @@ catch (IOException)
 
 await DeepSeekContracts.RunAsync(Check);
 QueueContracts.Run(Check);
+StaffingContracts.Run(Check);
 if (args is [var fixture])
 {
     await GitContracts.RunAsync(fixture, Check);
