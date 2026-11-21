@@ -45,26 +45,32 @@ function Wait-For([scriptblock] $Predicate) {
 }
 try {
     if ((Send '/run-csv').Message -notmatch 'Select a Git project') { throw 'Launch accepted without a project.' }
+    foreach ($command in @('/app-profile planner fixture-planner/shared',
+        '/app-profile workers fixture-format/shared fixture-export/shared fixture-import/shared',
+        '/app-profile reviewer fixture-review-alt/shared')) {
+        if ((Send $command).Message -ne 'Application model profile saved.') { throw 'Could not save application defaults.' }
+    }
     $selected = Select-Project $project $baseRevision
     if ($selected.Project.BaseCommit -ne $baseRevision -or !$selected.Project.HasLocalEdits) { throw 'Project selection failed.' }
     $unavailable = Send '/profile planner unavailable/shared'
     if ($unavailable.Message -notmatch 'unavailable') { throw 'Unadvertised default was accepted.' }
-    foreach ($command in @('/profile planner fixture-planner-alt/shared',
-        '/profile workers fixture-format/shared fixture-export/shared fixture-import/shared',
-        '/profile reviewer fixture-review-alt/shared')) {
-        if ((Send $command).Message -ne 'Project model profile saved.') { throw 'Could not save model default.' }
+    if ((Send '/profile planner fixture-planner-alt/shared').Message -ne 'Project model profile saved.') {
+        throw 'Could not save the project planner override.'
     }
     Stop-Process -Id $server.Id
     $server.WaitForExit()
     $server = Start-Coordinator
     $defaults = (Send '/profile').Message | ConvertFrom-Json
-    if ($defaults.Planner.ConnectionId -ne 'fixture-planner-alt' -or $defaults.Workers.Count -ne 3 -or
-        $defaults.Reviewer.ConnectionId -ne 'fixture-review-alt') { throw 'Profile did not survive restart.' }
+    $application = (Send '/app-profile').Profile
+    if ($defaults.Planner.ConnectionId -ne 'fixture-planner-alt' -or $defaults.Workers -or $defaults.Reviewer -or
+        $application.Planner.ConnectionId -ne 'fixture-planner' -or $application.Workers.Count -ne 3 -or
+        $application.Reviewer.ConnectionId -ne 'fixture-review-alt') { throw 'Model settings did not survive restart.' }
     $id = [guid]::NewGuid()
     $launch = Send '/run-csv' $id
     $replay = Send '/run-csv' $id
     if (!$launch.Run.ProjectCsv -or $launch.Run.Id -ne $replay.Run.Id) { throw 'Launch was not idempotent.' }
     $null = Send '/profile reviewer fixture-review/shared'
+    $null = Send '/app-profile reviewer fixture-review/shared'
     $null = Select-Project $other HEAD
     if ($null -ne (((Send '/profile').Message | ConvertFrom-Json).Reviewer)) { throw 'Profile leaked to another project.' }
     $null = Wait-For { param($status) $status.Run.Events.Text -contains 'plan-invalid 1' }
@@ -90,7 +96,7 @@ try {
         @($done.Run.Events.Text -match "^review $accepted approved fixture-review-alt shared ").Count -ne 1) {
         throw 'Run did not use its original planner, worker pool, and reviewer profile.'
     }
-    Write-Output 'PASS durable project defaults route planner, worker pool, and reviewer from the run snapshot'
+    Write-Output 'PASS durable application and project defaults resolve per role and stay frozen in the run snapshot'
     Write-Output "PASS project launch $($done.Run.Id) used pinned base $baseRevision and accepted $accepted"
     Set-Content -LiteralPath (Join-Path $other 'people.csv') 'wrong,header'
     git -C $other add people.csv
@@ -98,6 +104,10 @@ try {
     if ($LASTEXITCODE) { throw 'Could not create unsupported fixture.' }
     $null = Select-Project $other HEAD
     $unsupported = Send '/run-csv'
+    if ($unsupported.Run.Models.Planner.ConnectionId -ne 'fixture-planner' -or
+        $unsupported.Run.Models.Reviewer.ConnectionId -ne 'fixture-review') {
+        throw 'A new project launch did not inherit the updated application defaults.'
+    }
     $deadline = [DateTime]::UtcNow.AddSeconds(10)
     do {
         $stopped = Send '/status'

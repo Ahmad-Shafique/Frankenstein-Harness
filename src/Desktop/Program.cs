@@ -39,6 +39,7 @@ internal static class Program
         var chooseProject = new Button { Content = "Select project", Margin = new Thickness(8, 0, 0, 0) };
         var launchCsv = new Button { Content = "Run offline CSV", Margin = new Thickness(8, 0, 0, 0) };
         var projectModels = new Button { Content = "Project models", Margin = new Thickness(8, 0, 0, 0) };
+        var applicationModels = new Button { Content = "Application models", Margin = new Thickness(8, 0, 0, 0) };
         var workerLimit = new TextBox { Width = 42, Text = "2", ToolTip = "Worker limit from 1 through 20" };
         var applyWorkers = new Button { Content = "Set workers", Margin = new Thickness(8, 0, 0, 0) };
         var workers = new TextBlock { Margin = new Thickness(8, 3, 0, 0), Text = "Workers" };
@@ -48,6 +49,7 @@ internal static class Program
         projectRow.Children.Add(revision);
         projectRow.Children.Add(chooseProject);
         projectRow.Children.Add(projectModels);
+        projectRow.Children.Add(applicationModels);
         projectRow.Children.Add(launchCsv);
         var workerRow = new WrapPanel();
         workerRow.Children.Add(workerLimit);
@@ -180,14 +182,15 @@ internal static class Program
             await ExchangeAsync(projectRequest, true);
         };
         launchCsv.Click += async (_, _) => await ExchangeAsync(new Command(Guid.NewGuid(), "/run-csv"), true);
-        projectModels.Click += async (_, _) =>
+        async Task OpenModelSettingsAsync(Button button, bool application)
         {
-            projectModels.IsEnabled = false;
+            button.IsEnabled = false;
             try
             {
-                var reply = await FixtureClient.SendAsync(pipe, new Command(Guid.NewGuid(), "/models"), CancellationToken.None);
-                if (reply is { Project: { } project, Models: { } models })
-                    new ProjectModelsWindow(window, pipe, project, models, reply.Profile).ShowDialog();
+                var request = new Command(Guid.NewGuid(), application ? "/app-profile" : "/models");
+                var reply = await FixtureClient.SendAsync(pipe, request, CancellationToken.None);
+                if (reply.Models is { } models && (application || reply.Project != null))
+                    new ProjectModelsWindow(window, pipe, reply.Project, models, reply.Profile).ShowDialog();
                 else
                     notice.Text = "Select a project before choosing project models.";
             }
@@ -195,8 +198,10 @@ internal static class Program
             {
                 notice.Text = "Coordinator connection unavailable. Open project models again to retry.";
             }
-            finally { projectModels.IsEnabled = true; }
-        };
+            finally { button.IsEnabled = true; }
+        }
+        projectModels.Click += async (_, _) => await OpenModelSettingsAsync(projectModels, application: false);
+        applicationModels.Click += async (_, _) => await OpenModelSettingsAsync(applicationModels, application: true);
         applyWorkers.Click += async (_, _) =>
         {
             if (!int.TryParse(workerLimit.Text, out var limit) || limit is < 1 or > 20)

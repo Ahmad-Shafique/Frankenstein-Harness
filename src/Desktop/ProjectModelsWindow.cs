@@ -10,25 +10,27 @@ using Harness.Infrastructure;
 
 internal sealed class ProjectModelsWindow : Window
 {
-    private sealed record Choice(ModelRoute? Route, bool Available = true)
+    private sealed record Choice(ModelRoute? Route, bool Available = true, string DefaultLabel = "Default")
     {
-        public string Label => Route == null ? "Default" :
+        public string Label => Route == null ? DefaultLabel :
             $"{Route.ConnectionId}/{Route.ModelId}{(Available ? "" : " (unavailable)")}";
     }
 
-    public ProjectModelsWindow(Window owner, string pipe, ProjectContext project, ModelRoute[] models, ProjectModelProfile? profile)
+    public ProjectModelsWindow(Window owner, string pipe, ProjectContext? project, ModelRoute[] models, ProjectModelProfile? profile)
     {
         Owner = owner;
-        Title = "Project models";
+        Title = project == null ? "Application models" : "Project models";
         Width = 490;
         SizeToContent = SizeToContent.Height;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var panel = new StackPanel { Margin = new Thickness(16) };
-        panel.Children.Add(new TextBlock { Text = project.Root, TextWrapping = TextWrapping.Wrap });
+        if (project != null)
+            panel.Children.Add(new TextBlock { Text = project.Root, TextWrapping = TextWrapping.Wrap });
         Content = panel;
 
         var choices = models.Distinct().Select(route => new Choice(route)).ToArray();
-        Choice Describe(ModelRoute? route) => route == null ? new(null) :
+        var defaultChoice = new Choice(null, DefaultLabel: project == null ? "Default" : "Use application default");
+        Choice Describe(ModelRoute? route) => route == null ? defaultChoice :
             choices.FirstOrDefault(choice => choice.Route == route) ?? new(route, false);
 
         ComboBox RolePicker(string role, Choice[] options, Choice? selected)
@@ -43,7 +45,7 @@ internal sealed class ProjectModelsWindow : Window
         ComboBox SingleRoute(string role, ModelRoute? route)
         {
             var selected = Describe(route);
-            Choice[] options = [new(null), .. choices];
+            Choice[] options = [defaultChoice, .. choices];
             if (!selected.Available) options = [.. options, selected];
             return RolePicker(role, options, selected);
         }
@@ -62,6 +64,8 @@ internal sealed class ProjectModelsWindow : Window
         workerActions.Children.Add(remove);
         panel.Children.Add(workerActions);
         panel.Children.Add(pool);
+        if (project != null)
+            panel.Children.Add(new TextBlock { Text = "An empty worker pool uses the application default." });
         void UpdateWorkerActions()
         {
             add.IsEnabled = workers.Count < 20 && worker.SelectedItem != null;
@@ -84,7 +88,8 @@ internal sealed class ProjectModelsWindow : Window
         };
 
         var notice = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 8) };
-        var save = new Button { Content = "Save project models", HorizontalAlignment = HorizontalAlignment.Right };
+        var save = new Button { Content = project == null ? "Save application models" : "Save project models",
+            HorizontalAlignment = HorizontalAlignment.Right };
         panel.Children.Add(notice);
         panel.Children.Add(save);
         Command? pending = null;

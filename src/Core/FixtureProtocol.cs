@@ -9,7 +9,7 @@ public sealed record Reply(string Message, FixtureRun? Run, UsageSummary? Usage 
     UsageBreakdown? Breakdown = null, RunReport? Report = null, ModelRoute[]? Models = null, ProjectModelProfile? Profile = null);
 
 public sealed record ProjectModelProfile(ModelRoute? Planner = null, ModelRoute[]? Workers = null, ModelRoute? Reviewer = null);
-public sealed record ProjectProfileUpdate(ProjectContext Project, ProjectModelProfile Profile);
+public sealed record ProjectProfileUpdate(ProjectContext? Project, ProjectModelProfile Profile);
 
 public sealed record ProviderRunBounds(long TokenLimit, int MaxOutputTokens);
 public sealed record ProviderConnection(string Id, string CredentialTarget);

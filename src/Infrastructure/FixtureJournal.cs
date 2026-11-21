@@ -8,7 +8,8 @@ public sealed class FixtureJournal
     public sealed record State(FixtureRun? Run, Dictionary<Guid, Reply> Receipts, ModelAttempt[]? Attempts = null,
         Dictionary<string, ModelBinding>? Bindings = null, ToolAction[]? Actions = null, PlannedTask[]? Plan = null, VerifiedIntegration? FinalIntegration = null, bool FinalPublished = false, TokenBudget? TokenBudget = null, int WorkerLimit = 2, ProjectContext? Project = null,
         Dictionary<string, ProjectModelProfile>? Profiles = null, ProviderConnection[]? Providers = null,
-        ProviderCatalogStatus[]? ProviderCatalogs = null, VerifiedIntegration? FormatIntegration = null, bool FormatPublished = false, TaskPublication[]? TaskPublications = null, WorkerCandidate[]? WorkerCandidates = null);
+        ProviderCatalogStatus[]? ProviderCatalogs = null, VerifiedIntegration? FormatIntegration = null, bool FormatPublished = false, TaskPublication[]? TaskPublications = null, WorkerCandidate[]? WorkerCandidates = null,
+        ProjectModelProfile? ApplicationProfile = null);
 
     public sealed record WorkerCandidate(string Task, string Base, string Commit, string Worktree);
 
@@ -73,8 +74,9 @@ public sealed class FixtureJournal
                 return saved;
             if (command.SaveProfile is { } update)
             {
-                if (state.Project == null || update.Project != state.Project || update.Profile == null)
+                if (update.Project != null && update.Project != state.Project)
                     return new("The selected project changed. Reopen project models.", run);
+                if (update.Profile == null) return new("Provide a model profile.", run);
                 var routes = Routes().ToHashSet();
                 var profile = update.Profile;
                 if (profile.Workers is { Length: > 20 } ||
@@ -82,7 +84,7 @@ public sealed class FixtureJournal
                     profile.Planner != null && !routes.Contains(profile.Planner) ||
                     profile.Reviewer != null && !routes.Contains(profile.Reviewer))
                     return new("Choose available model routes and up to 20 workers.", run);
-                return SaveProjectProfile(command.Id, profile, run);
+                return SaveModelProfile(command.Id, update.Project, profile, run);
             }
             if (command.SelectProject != null)
             {
@@ -98,7 +100,7 @@ public sealed class FixtureJournal
                 if (state.Project == null) return new("Select a Git project and base revision first.", run);
                 if (string.IsNullOrWhiteSpace(edit.Path) || string.IsNullOrEmpty(edit.Before) || edit.Before == edit.After)
                     return new("Provide a file path and a nonempty, changed replacement.", run);
-                var profile = SelectedProfile();
+                var profile = EffectiveProfile();
                 ProviderConnection[]? providers = null;
                 ProviderRunBounds? bounds = null;
                 if (edit.Instruction != null)
@@ -127,7 +129,7 @@ public sealed class FixtureJournal
             {
                 if (coding || activeProjectCancellation != null || run is { Steps: < 20 }) return new("Finish the active run before launching CSV.", run);
                 if (state.Project == null) return new("Select a Git project and base revision first.", run);
-                var profile = SelectedProfile();
+                var profile = EffectiveProfile();
                 var configured = new[] { profile?.Planner, profile?.Reviewer }.OfType<ModelRoute>()
                     .Concat(profile?.Workers ?? []);
                 ProviderConnection[]? providers = null;
@@ -166,9 +168,11 @@ public sealed class FixtureJournal
                 return launch;
             }
             if (text == "/profile" || text.StartsWith("/profile ", StringComparison.Ordinal))
-                return ProjectProfile(command.Id, text, run);
+                return ModelProfile(command.Id, text, run, application: false);
+            if (text == "/app-profile" || text.StartsWith("/app-profile ", StringComparison.Ordinal))
+                return ModelProfile(command.Id, text, run, application: true);
             if (text == "/help")
-                return new("/goal <text>, /run-csv, /run-csv-live, /status, /workers, /usage, /report, /budget, /models, /model, /profile, /providers, /provider, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /help, /steer planner|task:<id> <message>. Plain text adds direction.", run);
+                return new("/goal <text>, /run-csv, /run-csv-live, /status, /workers, /usage, /report, /budget, /models, /model, /profile, /app-profile, /providers, /provider, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /help, /steer planner|task:<id> <message>. Plain text adds direction.", run);
             if (text == "/workers" || text.StartsWith("/workers ", StringComparison.Ordinal))
                 return Workers(command.Id, text, run);
             if (text == "/budget")
@@ -323,16 +327,29 @@ public sealed class FixtureJournal
     private ProjectModelProfile? SelectedProfile() =>
         state.Project == null ? null : state.Profiles?.GetValueOrDefault(state.Project.Root.ToUpperInvariant());
 
-    private Reply ProjectProfile(Guid id, string text, FixtureRun? run)
+    private ProjectModelProfile? EffectiveProfile()
     {
-        if (state.Project == null) return new("Select a project first.", run);
-        var profile = SelectedProfile() ?? new ProjectModelProfile();
-        if (text == "/profile")
-            return new(JsonSerializer.Serialize(profile), run);
+        var project = SelectedProfile();
+        var application = state.ApplicationProfile;
+        if (project == null) return application;
+        if (application == null) return project;
+        return new(project.Planner ?? application.Planner,
+            project.Workers is { Length: > 0 } ? project.Workers : application.Workers,
+            project.Reviewer ?? application.Reviewer);
+    }
+
+    private Reply ModelProfile(Guid id, string text, FixtureRun? run, bool application)
+    {
+        var project = application ? null : state.Project;
+        if (!application && project == null) return new("Select a project first.", run);
+        var profile = (application ? state.ApplicationProfile : SelectedProfile()) ?? new ProjectModelProfile();
+        var command = application ? "/app-profile" : "/profile";
+        if (text == command)
+            return new(JsonSerializer.Serialize(profile), run, Project: project, Models: Routes(), Profile: profile);
         var parts = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length < 3 || parts[1] is not ("planner" or "workers" or "reviewer") ||
             (parts[1] != "workers" && parts.Length != 3) || parts.Length > 22)
-            return new("Use /profile planner|workers|reviewer <connection>/<model> [...].", run);
+            return new($"Use {command} planner|workers|reviewer <connection>/<model> [...].", run);
 
         var selected = new List<ModelRoute>();
         foreach (var key in parts.Skip(2))
@@ -347,12 +364,17 @@ public sealed class FixtureJournal
             "workers" => profile with { Workers = selected.ToArray() },
             _ => profile with { Reviewer = selected[0] }
         };
-        return SaveProjectProfile(id, profile, run);
+        return SaveModelProfile(id, project, profile, run);
     }
 
-    private Reply SaveProjectProfile(Guid id, ProjectModelProfile profile, FixtureRun? run)
+    private Reply SaveModelProfile(Guid id, ProjectContext? project, ProjectModelProfile profile, FixtureRun? run)
     {
-        var project = state.Project!;
+        if (project == null)
+        {
+            var applicationReply = new Reply("Application model profile saved.", run, Profile: profile);
+            Save(state with { ApplicationProfile = profile, Receipts = new(state.Receipts) { [id] = applicationReply } });
+            return applicationReply;
+        }
         var profiles = new Dictionary<string, ProjectModelProfile>(state.Profiles ?? [])
         {
             [project.Root.ToUpperInvariant()] = profile

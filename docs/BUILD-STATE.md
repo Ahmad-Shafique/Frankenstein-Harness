@@ -11,3 +11,7 @@ Tray reopening and a real sign-in transition require an interactive Windows surf
 ## M3 · desktop project model pickers
 
 The desktop project model pickers passed interactive fixture verification. The M3 suite passed all 15 commands on clean commit `668a4e913ff73962d5f04c246dffd313967ae416`. Rerun with `powershell -NoProfile -File eng/verify.ps1 -Scope Milestone -Milestone M3`. See `docs/checkpoints/M3.md`. The next model configuration slice is application defaults inherited by project and run profiles.
+
+## M3 · application model defaults
+
+On `build/application-model-defaults`, persist application defaults, apply project overrides per role, and capture the effective profile at launch. Verify settings recovery and route attribution through the Windows project-launch test and the M3 suite.
