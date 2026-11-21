@@ -70,6 +70,10 @@ internal static class StaffingContracts
             Enumerable.Range(0, 4).All(_ => queue.ClaimTask() != null), "returning to Auto restores admission using the saved plan");
 
         var runId = journal.Snapshot()!.Id;
+        var stale = journal.Execute(new(Guid.NewGuid(), "/deadline none", ExpectedRunId: Guid.NewGuid()));
+        check(stale.Message.Contains("selected run changed", StringComparison.Ordinal) &&
+            journal.Snapshot()?.Staffing?.Deadline == reopened.Staffing?.Deadline,
+            "a stale planning window cannot edit another run");
         var command = new Command(Guid.NewGuid(), "", LoadPlanningSkill: new(runId, "Method.md", "Estimate in minutes."));
         var skill = journal.Execute(command).Run!.Policy!.Skill!;
         Send("/planning instructions Prefer smaller tasks.");

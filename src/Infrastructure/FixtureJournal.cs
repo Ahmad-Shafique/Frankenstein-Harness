@@ -73,6 +73,8 @@ public sealed class FixtureJournal
             var run = state.Run;
             if (state.Receipts.TryGetValue(command.Id, out var saved))
                 return saved;
+            if (command.ExpectedRunId is { } expectedRunId && expectedRunId != run?.Id)
+                return new("The selected run changed. Reopen planning for the current run.", run);
             if (command.LoadPlanningSkill is { } skill)
             {
                 if (run == null || run.Steps == 20 || run.Id != skill.RunId)

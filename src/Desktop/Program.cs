@@ -43,6 +43,7 @@ internal static class Program
         var workerLimit = new TextBox { Width = 42, Text = "2", ToolTip = "Worker limit from 1 through 20" };
         var applyWorkers = new Button { Content = "Set workers", Margin = new Thickness(8, 0, 0, 0) };
         var automaticWorkers = new Button { Content = "Auto workers", Margin = new Thickness(8, 0, 0, 0) };
+        var planning = new Button { Content = "Planning", Margin = new Thickness(8, 0, 0, 0) };
         var workers = new TextBlock { Margin = new Thickness(8, 3, 0, 0), Text = "Workers" };
         var settings = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
         var projectRow = new WrapPanel { Margin = new Thickness(0, 4, 0, 4) };
@@ -56,6 +57,7 @@ internal static class Program
         workerRow.Children.Add(workerLimit);
         workerRow.Children.Add(applyWorkers);
         workerRow.Children.Add(automaticWorkers);
+        workerRow.Children.Add(planning);
         workerRow.Children.Add(workers);
         settings.Children.Add(projectLabel);
         settings.Children.Add(projectRow);
@@ -211,6 +213,7 @@ internal static class Program
         projectModels.Click += async (_, _) => await OpenModelSettingsAsync(projectModels, application: false);
         applicationModels.Click += async (_, _) => await OpenModelSettingsAsync(applicationModels, application: true);
         usageDetails.Click += (_, _) => new UsageWindow(window, pipe).ShowDialog();
+        planning.Click += (_, _) => new PlanningWindow(window, pipe).ShowDialog();
         automaticWorkers.Click += async (_, _) => await ExchangeAsync(new Command(Guid.NewGuid(), "/workers auto"), true);
         applyWorkers.Click += async (_, _) =>
         {
