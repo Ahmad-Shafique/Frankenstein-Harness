@@ -10,4 +10,4 @@ Tray reopening and a real sign-in transition require an interactive Windows surf
 
 ## M3 · desktop project model pickers
 
-On `build/desktop-model-pickers`, expose the coordinator catalog and saved project profile to all three desktop role pickers. Acceptance is one atomic profile save with an ordered worker pool, exact route IDs, a replay receipt, and persistence across coordinator restart. The affected paths are the pipe protocol, journal, desktop, and pipe verification script. Run `powershell -NoProfile -File eng/verify.ps1 -Scope Quick`.
+The desktop project model pickers passed interactive fixture verification. The M3 suite passed all 15 commands on clean commit `668a4e913ff73962d5f04c246dffd313967ae416`. Rerun with `powershell -NoProfile -File eng/verify.ps1 -Scope Milestone -Milestone M3`. See `docs/checkpoints/M3.md`. The next model configuration slice is application defaults inherited by project and run profiles.
