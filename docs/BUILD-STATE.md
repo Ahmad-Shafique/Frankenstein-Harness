@@ -50,4 +50,4 @@ All 15 M3 commands passed on `bff8d2283c8f323e60e20b7801bac0b5e70cc7b9` with pen
 
 ## Planner workspace · planning panel
 
-On `build/planning-panel`, add a desktop drawer for staffing, deadlines, instructions, and explicit Markdown preview and activation. Verify run-bound edits and exercise the drawer on Windows.
+All 15 M3 commands passed on `0fe3c3388d2993dad298497ad6699f8d78f662b3` with pending handover documents. The planning dialog and native file picker opened in the Windows fixture. The automation surface could not reliably confirm focus in the picker, so interactive preview and activation remain open. See `docs/checkpoints/M3.md`. The next desktop slice is the pinned planner header and conversation layout.

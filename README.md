@@ -37,6 +37,8 @@ Use `/deadline 15d`, `/deadline 1mo`, or `/deadline YYYY-MM-DD` to revise an act
 
 Use `/planning` to inspect the active planning policy. `/planning instructions <text>` saves direct instructions for subsequent planner turns. `/planning reset` clears those instructions, and `/planning unload` clears the saved skill.
 
+Open **Planning** on the dashboard to edit the target, pin the worker limit or return to Auto, and edit instructions. **Preview a Markdown skill** opens a local file chooser and shows the selected text and digest before you activate it.
+
 The selectable project catalog currently contains offline fixture routes. The separate DeepSeek probe tests a credentialed connection when configured.
 
 ## Shared provider catalog
