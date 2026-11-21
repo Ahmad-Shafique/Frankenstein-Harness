@@ -183,11 +183,11 @@ internal static class CsvCodingFixture
                         task.Prerequisites.ToHashSet(StringComparer.Ordinal).SetEquals(required.Prerequisites))))
                     throw new ArgumentException("The CSV plan must preserve the format and round-trip dependencies.");
             }, Report, () => journal?.Pending("planner") ?? [],
-            (messages, request) => journal?.MarkDelivered(messages, request),
             journal == null || live ? null : async () =>
             {
                 await WaitForDirectionAsync("planner");
-            }, cancellationToken, () => journal?.Snapshot(), (basis, plan) => journal!.TryAcceptPlan(basis, plan));
+            }, cancellationToken, () => journal?.Snapshot(),
+            (basis, plan, messages, request) => journal!.TryAcceptPlan(basis, plan, messages, request));
 
         string? resumedTree = null;
         ToolAction? interrupted = null;

@@ -5,9 +5,9 @@ internal static class ModelPlanner
 {
     public static async Task<PlannedTask[]> PlanAsync(TrackedModelTurns turns, ModelRoute route, Func<string> currentGoal,
         Action<PlannedTask[]> validate, Action<string> report, Func<RunEvent[]>? pending = null,
-        Action<RunEvent[], string>? delivered = null, Func<Task>? beforeRepair = null,
+        Func<Task>? beforeRepair = null,
         CancellationToken cancellationToken = default, Func<FixtureRun?>? snapshot = null,
-        Func<FixtureRun, PlannedTask[], bool>? accept = null)
+        Func<FixtureRun, PlannedTask[], RunEvent[], string, bool>? accept = null)
     {
         string? error = null;
         for (var attempt = 1; attempt <= 2;)
@@ -42,20 +42,18 @@ internal static class ModelPlanner
                     throw new ArgumentException("Provide positive effort estimates and nonempty exclusive resource names.");
                 _ = new WorkQueue(plan);
                 validate(plan);
-                if (run != null && accept != null && !accept(run, plan))
+                if (run != null && accept != null && !accept(run, plan, direction, reply.RequestId))
                 {
-                    report("plan superseded by a run settings change");
+                    report("plan superseded by updated run inputs");
                     attempt = 1;
                     error = null;
                     continue;
                 }
-                delivered?.Invoke(direction, reply.RequestId);
                 return plan;
             }
             catch (Exception failure) when (failure is JsonException or ArgumentException)
             {
                 error = failure.Message;
-                delivered?.Invoke(direction, reply.RequestId);
                 report($"plan-invalid {attempt}");
                 attempt++;
             }

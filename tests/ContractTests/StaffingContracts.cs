@@ -131,6 +131,7 @@ internal static class StaffingContracts
     {
         var journal = new FixtureJournal(directory);
         journal.StartCoding();
+        journal.Execute(new(Guid.NewGuid(), "/steer planner Preserve the shared interface."));
         var requests = 0;
         var connection = new ScriptedConnection("fixture", "planner", input =>
         {
@@ -145,6 +146,11 @@ internal static class StaffingContracts
             }
             else if (planning.GetProperty("userInstructions").GetString() != "Use the revised estimate.")
                 throw new InvalidOperationException("Replacement plan did not receive the updated policy.");
+            if (requests == 2)
+                journal.Execute(new(Guid.NewGuid(), "/steer planner Keep checks local."));
+            var expectedDirections = requests < 3 ? 1 : 2;
+            if (document.RootElement.GetProperty("direction").GetArrayLength() != expectedDirections)
+                throw new InvalidOperationException("Replacement plan lost an undelivered direction.");
             return JsonSerializer.Serialize(new PlannedTask[]
             {
                 new("edit", "Edit the fixture", [], "Verify the fixture", requests == 1 ? 50 : 10)
@@ -158,11 +164,17 @@ internal static class StaffingContracts
         var plan = await ModelPlanner.PlanAsync(turns, route, () => journal.Snapshot()!.Goal, _ => { },
             text => journal.RecordCodingEvent(text), snapshot: journal.Snapshot, accept: journal.TryAcceptPlan);
         var persisted = new FixtureJournal(directory);
-        check(requests == 2 && plan.Single().EstimatedMinutes == 10 &&
+        check(requests == 3 && plan.Single().EstimatedMinutes == 10 &&
             persisted.SavedPlan()?.Single().EstimatedMinutes == 10 &&
             persisted.Snapshot()?.Events.Count(item => item.Kind == "Plan accepted") == 1 &&
-            persisted.Snapshot()?.Events.Any(item => item.Text == "plan superseded by a run settings change") == true,
-            "an in-flight policy change supersedes the old plan before acceptance");
+            persisted.Snapshot()?.Events.Count(item => item.Text == "plan superseded by updated run inputs") == 2,
+            "in-flight policy and steering changes supersede outdated plans before acceptance");
+        var events = persisted.Snapshot()!.Events;
+        var accepted = events.Single(item => item.Kind == "Plan accepted");
+        var delivered = events.Where(item => item.Kind == "Direction delivered").ToArray();
+        check(persisted.Pending("planner").Length == 0 && delivered.Length == 2 && accepted.RequestId != null &&
+            delivered.All(item => item.RequestId == accepted.RequestId && item.Number < accepted.Number),
+            "only the accepted planner request acknowledges both steering messages after reopen");
     }
 
     private static PlannedTask[] Chain(string name, int count) => Enumerable.Range(1, count)

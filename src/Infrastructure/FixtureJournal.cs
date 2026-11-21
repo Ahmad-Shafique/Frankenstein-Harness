@@ -796,19 +796,22 @@ public sealed class FixtureJournal
         }
     }
 
-    public bool TryAcceptPlan(FixtureRun basis, PlannedTask[] plan)
+    public bool TryAcceptPlan(FixtureRun basis, PlannedTask[] plan, RunEvent[] messages, string requestId)
     {
         lock (gate)
         {
             var run = state.Run;
             if (run == null || run.Id != basis.Id || run.Steps == 20 || state.Plan != null ||
                 run.Goal != basis.Goal || run.Policy?.Revision != basis.Policy?.Revision ||
-                run.Staffing?.Version != basis.Staffing?.Version)
+                run.Staffing?.Version != basis.Staffing?.Version ||
+                !PendingFor(run.Events, "planner").SequenceEqual(messages))
                 return false;
+            run = AppendDeliveries(run, messages, requestId);
             SaveWithStaffing(state with
             {
                 Plan = plan,
-                Run = Append(run, "Plan accepted", $"{plan.Length} tasks · policy revision {run.Policy?.Revision ?? 0}")
+                Run = Append(run, "Plan accepted", $"{plan.Length} tasks · policy revision {run.Policy?.Revision ?? 0}",
+                    requestId: requestId)
             });
             return true;
         }
@@ -837,13 +840,21 @@ public sealed class FixtureJournal
 
     public RunEvent[] Pending(string target)
     {
-        lock (gate)
-        {
-            var events = state.Run?.Events ?? [];
-            var delivered = events.Where(e => e.Kind == "Direction delivered").Select(e => e.MessageId).ToHashSet();
-            return events.Where(e => e.Kind == "Direction recorded" && e.Target == target &&
-                !delivered.Contains(e.MessageId)).ToArray();
-        }
+        lock (gate) return PendingFor(state.Run?.Events ?? [], target);
+    }
+
+    private static RunEvent[] PendingFor(RunEvent[] events, string target)
+    {
+        var delivered = events.Where(e => e.Kind == "Direction delivered").Select(e => e.MessageId).ToHashSet();
+        return events.Where(e => e.Kind == "Direction recorded" && e.Target == target &&
+            !delivered.Contains(e.MessageId)).ToArray();
+    }
+
+    private static FixtureRun AppendDeliveries(FixtureRun run, RunEvent[] messages, string requestId)
+    {
+        foreach (var message in messages)
+            run = Append(run, "Direction delivered", message.Text, message.Target, message.MessageId, requestId);
+        return run;
     }
 
     public void MarkDelivered(RunEvent[] messages, string requestId)
@@ -852,9 +863,7 @@ public sealed class FixtureJournal
         lock (gate)
         {
             var run = state.Run ?? throw new InvalidOperationException("No coding run.");
-            foreach (var message in messages)
-                run = Append(run, "Direction delivered", message.Text, message.Target, message.MessageId, requestId);
-            Save(state with { Run = run });
+            Save(state with { Run = AppendDeliveries(run, messages, requestId) });
         }
     }
 
