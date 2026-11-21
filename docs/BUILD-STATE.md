@@ -18,4 +18,4 @@ All 15 M3 commands passed on clean commit `25efab0ce24800e84b7e6318a864c77086da3
 
 ## M3 · refresh open model pickers
 
-On `build/live-model-catalog`, reload the local catalog in open model settings and preserve the unsaved profile, including unavailable selections and duplicate workers. Run the M3 suite from the clean candidate.
+All 15 automated M3 commands passed on clean commit `2c6e5db6a27ba463b4a77c1bb53d149c8f11ed91`. Interactive fixture verification confirmed that withdrawing a route updates the open dialog while preserving unsaved selections and duplicate workers. See `docs/checkpoints/M3.md`. Manual catalog import remains open.
