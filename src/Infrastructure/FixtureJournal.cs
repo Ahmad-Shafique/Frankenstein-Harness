@@ -47,7 +47,8 @@ public sealed class FixtureJournal
     private ModelRoute[] fixtureRoutes = [];
     private ModelRoute[] runProviderRoutes = [];
     private ModelRoute[] Routes() => [.. fixtureRoutes,
-        .. (state.ProviderCatalogs ?? []).SelectMany(entry => entry.Snapshot?.Models ?? []).Select(model => model.Route)];
+        .. (state.ProviderCatalogs ?? []).SelectMany(entry => entry.Snapshot?.Models ?? []).Select(model => model.Route),
+        .. (state.Providers ?? []).SelectMany(provider => (provider.ManualModelIds ?? []).Select(id => new ModelRoute(provider.Id, id)))];
     public FixtureJournal(string directory, bool coding = false)
     {
         this.coding = coding;
@@ -209,6 +210,8 @@ public sealed class FixtureJournal
             {
                 var summaries = (state.Providers ?? []).Select(provider =>
                 {
+                    if (provider.ManualModelIds is { } manual)
+                        return $"{provider.Id} · DeepSeek · manual · {manual.Length} models";
                     var catalog = (state.ProviderCatalogs ?? []).FirstOrDefault(item => item.Id == provider.Id);
                     var freshness = catalog?.Failure ?? (catalog?.Snapshot == null ? "not refreshed" : "available");
                     return $"{provider.Id} · DeepSeek · {freshness} · {catalog?.Snapshot?.Models.Count ?? 0} models";
@@ -710,13 +713,35 @@ public sealed class FixtureJournal
                 return new("Choose a connection ID distinct from fixture connections.", run);
             var previous = (state.Providers ?? []).FirstOrDefault(provider => provider.Id == connection.Id);
             var catalog = state.ProviderCatalogs ?? [];
-            if (previous != null && previous.CredentialTarget != connection.CredentialTarget)
+            if (previous != null && (previous.CredentialTarget != connection.CredentialTarget ||
+                (previous.ManualModelIds == null) != (connection.ManualModelIds == null)))
                 catalog = catalog.Where(item => item.Id != connection.Id).ToArray();
-            var reply = new Reply("Provider connection saved. Use /provider refresh " + connection.Id + ".", run);
+            if (previous?.ManualModelIds != null && connection.ManualModelIds != null)
+                connection = connection with { ManualModelIds = previous.ManualModelIds };
+            var nextCommand = connection.ManualModelIds == null ? "refresh" : "set-models";
+            var reply = new Reply($"Provider connection saved. Use /provider {nextCommand} {connection.Id}.", run);
             Save(state with
             {
                 Providers = [.. (state.Providers ?? []).Where(provider => provider.Id != connection.Id), connection],
                 ProviderCatalogs = catalog,
+                Receipts = new(state.Receipts) { [commandId] = reply }
+            });
+            return reply;
+        }
+    }
+
+    public Reply SaveManualModels(Guid commandId, string id, string[] models)
+    {
+        lock (gate)
+        {
+            if (state.Receipts.TryGetValue(commandId, out var saved)) return saved;
+            var providers = state.Providers ?? [];
+            if (providers.FirstOrDefault(provider => provider.Id == id)?.ManualModelIds == null)
+                return new("Configure a manual provider connection first.", state.Run);
+            var reply = new Reply($"Saved {models.Length} manual models for {id}.", state.Run);
+            Save(state with
+            {
+                Providers = providers.Select(provider => provider.Id == id ? provider with { ManualModelIds = models } : provider).ToArray(),
                 Receipts = new(state.Receipts) { [commandId] = reply }
             });
             return reply;

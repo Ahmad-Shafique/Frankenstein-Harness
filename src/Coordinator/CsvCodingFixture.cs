@@ -154,13 +154,14 @@ internal static class CsvCodingFixture
         if (run?.RunProviders is { } providers)
             connections = providers.Select(connect ?? throw new InvalidOperationException("Provider factory unavailable.")).ToArray();
         var catalog = new ModelCatalog();
-        var snapshots = await Task.WhenAll(connections.Select(connection => catalog.RefreshAsync(connection, cancellationToken)));
+        var snapshots = await Task.WhenAll(connections.Select(connection => catalog.LoadAsync(connection,
+            run?.RunProviders?.FirstOrDefault(provider => provider.Id == connection.Id)?.ManualModelIds, cancellationToken)));
         var routes = snapshots.SelectMany(snapshot => snapshot.Models).Select(model => model.Route).ToArray();
         if (live)
         {
             var configured = new[] { profile!.Planner!, profile.Reviewer! }.Concat(profile.Workers!);
             if (configured.Any(route => !routes.Contains(route)))
-                throw new InvalidOperationException("A selected model is absent from fresh provider discovery.");
+                throw new InvalidOperationException("A selected model is absent from the run's provider catalog.");
             journal!.SetRunProviderRoutes(routes);
         }
         else

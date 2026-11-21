@@ -86,9 +86,9 @@ internal static class DeepSeekContracts
             "failed provider refresh preserves catalog and profile with redacted diagnostics across restart");
     }
 
-    public static async Task VerifyRunAsync(string repository, Action<bool, string> check)
+    public static async Task VerifyRunAsync(string repository, Action<bool, string> check, bool manual = false)
     {
-        var directory = Path.Combine(Path.GetDirectoryName(repository)!, "provider-run");
+        var directory = Path.Combine(Path.GetDirectoryName(repository)!, manual ? "manual-provider-run" : "provider-run");
         var journal = new FixtureJournal(directory);
         journal.SetCatalog(CsvCodingFixture.AvailableRoutes(projectLaunch: true));
         var basis = await CodingRun.Git(repository, "rev-parse", "HEAD");
@@ -99,6 +99,7 @@ internal static class DeepSeekContracts
         using var transport = new ContractTransport
         {
             ExpectedMaximum = 128,
+            RejectDiscovery = manual,
             Complete = input =>
             {
                 var separator = input.IndexOf("\n\n", StringComparison.Ordinal);
@@ -130,8 +131,26 @@ internal static class DeepSeekContracts
             return new DeepSeekConnection(route.Id, http, () => "synthetic-key");
         }
         var commands = new ProviderCommands(journal, Connect);
-        await commands.ExecuteAsync(new(Guid.NewGuid(), "/provider add-deepseek coding Test Credential"), default);
-        await commands.ExecuteAsync(new(Guid.NewGuid(), "/provider refresh coding"), default);
+        var configure = manual ? "add-deepseek-manual" : "add-deepseek";
+        await commands.ExecuteAsync(new(Guid.NewGuid(), $"/provider {configure} coding Test Credential"), default);
+        if (manual)
+        {
+            var import = new Command(Guid.NewGuid(), "/provider set-models coding example-model Vendor/Other");
+            var imported = await commands.ExecuteAsync(import, default);
+            var replay = await commands.ExecuteAsync(import with { Text = "/provider set-models coding wrong" }, default);
+            var invalid = await commands.ExecuteAsync(new(Guid.NewGuid(), "/provider set-models coding duplicate duplicate"), default);
+            var reopened = new FixtureJournal(directory);
+            check(imported.Message == "Saved 2 manual models for coding." && replay.Message == imported.Message &&
+                invalid.Message.Contains("distinct") &&
+                reopened.Execute(new(Guid.NewGuid(), "/providers")).Message.Contains("manual · 2 models") &&
+                reopened.Execute(new(Guid.NewGuid(), "/models")).Models!.SequenceEqual(
+                    [new("coding", "example-model"), new("coding", "Vendor/Other")]),
+                "manual catalog labels its source, survives restart, and retains exact IDs after replay or invalid import");
+        }
+        else
+        {
+            await commands.ExecuteAsync(new(Guid.NewGuid(), "/provider refresh coding"), default);
+        }
         foreach (var role in new[] { "planner", "workers", "reviewer" })
             journal.Execute(new(Guid.NewGuid(), $"/profile {role} coding/example-model"));
         var tooSmall = journal.Execute(new(Guid.NewGuid(), "/run-csv-live 150 128")).Run!;
@@ -148,6 +167,14 @@ internal static class DeepSeekContracts
         journal.RecordCodingEvent("budget exhausted", terminal: true);
         var launch = journal.Execute(new(Guid.NewGuid(), "/run-csv-live 4096 128"));
         var run = launch.Run ?? throw new InvalidOperationException(launch.Message);
+        if (manual)
+        {
+            await commands.ExecuteAsync(new(Guid.NewGuid(), "/provider set-models coding replacement"), default);
+            journal = new FixtureJournal(directory);
+            check(journal.Snapshot()?.RunProviders?.Single().ManualModelIds?.Contains("example-model") == true &&
+                journal.Execute(new(Guid.NewGuid(), "/models")).Models!.SequenceEqual([new("coding", "replacement")]),
+                "manual catalog replacement preserves the active run's saved routes");
+        }
         var result = await CsvCodingFixture.RunAsync(repository, Path.Combine(directory, "trees"), false, journal,
             project: run.Project, runId: run.Id, connect: Connect);
         var usage = journal.Execute(new(Guid.NewGuid(), "/usage")).Usage;
@@ -159,7 +186,8 @@ internal static class DeepSeekContracts
             settled is { Limit: 4096, Settled: 700, Reserved: 0, Remaining: 3396 } && usage is { Attempts: 5, Input: 500, Output: 200 } &&
             journal.Snapshot()!.Events.Any(entry => entry.Text.StartsWith($"review {revision} approved coding example-model",
                 StringComparison.Ordinal)) && await CodingRun.Git(repository, "rev-parse", "HEAD") == basis,
-            "provider-backed project routes each role through HTTP and publishes the verified commit");
+            manual ? "manual catalog routes all roles and publishes the verified commit without discovery" :
+                "provider-backed project routes each role through HTTP and publishes the verified commit");
     }
 
     public static async Task VerifyCancellationAsync(string repository, Action<bool, string> check)
@@ -389,6 +417,7 @@ internal static class DeepSeekContracts
     private sealed class ContractTransport : HttpMessageHandler
     {
         public int? ExpectedMaximum { get; init; }
+        public bool RejectDiscovery { get; init; }
         public bool HoldCompletion { get; init; }
         public Action? OnCompletionDispatch { get; init; }
         public TaskCompletionSource CompletionStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -407,7 +436,10 @@ internal static class DeepSeekContracts
             if (Status != HttpStatusCode.OK)
                 return new(Status) { Content = new StringContent("sensitive body") };
             if (request.Method == HttpMethod.Get && request.RequestUri.AbsolutePath == "/models")
+            {
+                if (RejectDiscovery) throw new InvalidOperationException("Manual catalog issued a discovery request.");
                 return new(Status) { Content = new StringContent("""{"data":[{"id":"example-model","name":"Example","context_window":2048}]}""") };
+            }
             if (request.Method != HttpMethod.Post || request.RequestUri.AbsolutePath != "/chat/completions" ||
                 request.Content == null)
                 throw new InvalidOperationException("Wrong chat endpoint.");

@@ -73,7 +73,7 @@ internal static class ProjectTextWorkflow
             var bounds = run.ProviderBounds!;
             var connection = (connect ?? throw new InvalidOperationException("Provider factory unavailable."))(configuration);
             var catalog = new ModelCatalog();
-            var listing = await catalog.RefreshAsync(connection, cancellationToken);
+            var listing = await catalog.LoadAsync(connection, configuration.ManualModelIds, cancellationToken);
             var router = new ModelRouter(catalog, [connection]);
             _ = router.Bind(proposalRoute, bounds.MaxOutputTokens);
             journal.SetRunProviderRoutes(listing.Models.Select(model => model.Route));

@@ -28,6 +28,17 @@ public sealed class ModelCatalog
 
     public CatalogSnapshot? Get(string connectionId) => snapshots.GetValueOrDefault(connectionId);
 
+    public Task<CatalogSnapshot> LoadAsync(IModelConnection connection, IReadOnlyList<string>? manualIds,
+        CancellationToken cancellationToken)
+    {
+        if (manualIds == null) return RefreshAsync(connection, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        var models = manualIds.Select(id => new ModelEntry(new ModelRoute(connection.Id, id), id)).ToArray();
+        var snapshot = new CatalogSnapshot(DateTimeOffset.UtcNow, Array.AsReadOnly(models));
+        snapshots[connection.Id] = snapshot;
+        return Task.FromResult(snapshot);
+    }
+
     public async Task<CatalogSnapshot> RefreshAsync(
         IModelConnection connection, CancellationToken cancellationToken = default)
     {

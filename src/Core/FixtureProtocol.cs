@@ -12,7 +12,7 @@ public sealed record ProjectModelProfile(ModelRoute? Planner = null, ModelRoute[
 public sealed record ProjectProfileUpdate(ProjectContext? Project, ProjectModelProfile Profile);
 
 public sealed record ProviderRunBounds(long TokenLimit, int MaxOutputTokens);
-public sealed record ProviderConnection(string Id, string CredentialTarget);
+public sealed record ProviderConnection(string Id, string CredentialTarget, string[]? ManualModelIds = null);
 public sealed record ProviderCatalogStatus(string Id, CatalogSnapshot? Snapshot, string? Failure);
 
 public sealed record ProjectTextEdit(string Path, string Before, string After, string? Instruction = null, string? RequiredText = null, ProjectCheck? Check = null);

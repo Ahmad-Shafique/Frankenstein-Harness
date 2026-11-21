@@ -19,3 +19,7 @@ All 15 M3 commands passed on clean commit `25efab0ce24800e84b7e6318a864c77086da3
 ## M3 · refresh open model pickers
 
 All 15 automated M3 commands passed on clean commit `2c6e5db6a27ba463b4a77c1bb53d149c8f11ed91`. Interactive fixture verification confirmed that withdrawing a route updates the open dialog while preserving unsaved selections and duplicate workers. See `docs/checkpoints/M3.md`. Manual catalog import remains open.
+
+## M3 · manual provider catalog
+
+On `build/manual-provider-catalog`, let a DeepSeek connection use a maintained list of exact model IDs. Verify the list through the shared catalog, its durability, and bounded dispatch without calling model discovery. Run the M3 suite from the clean candidate.

@@ -43,6 +43,7 @@ if (args is [var fixture])
     await GitContracts.RunAsync(fixture, Check);
     await ProjectRecoveryContracts.RunAsync(fixture, Check);
     await DeepSeekContracts.VerifyRunAsync(fixture, Check);
+    await DeepSeekContracts.VerifyRunAsync(fixture, Check, manual: true);
     await DeepSeekContracts.VerifyCancellationAsync(fixture, Check);
     await DeepSeekContracts.VerifyDispatchCrashAsync(fixture, Check);
     await DeepSeekContracts.VerifyProposalAsync(Path.GetDirectoryName(fixture)!, Check);
