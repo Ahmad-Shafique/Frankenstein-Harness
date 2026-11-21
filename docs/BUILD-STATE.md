@@ -51,3 +51,7 @@ All 15 M3 commands passed on `bff8d2283c8f323e60e20b7801bac0b5e70cc7b9` with pen
 ## Planner workspace · planning panel
 
 All 15 M3 commands passed on `0fe3c3388d2993dad298497ad6699f8d78f662b3` with pending handover documents. The planning dialog and native file picker opened in the Windows fixture. The automation surface could not reliably confirm focus in the picker, so interactive preview and activation remain open. See `docs/checkpoints/M3.md`. The next desktop slice is the pinned planner header and conversation layout.
+
+## Planner workspace · dashboard layout
+
+On `build/planner-workspace-layout`, use the supplied role art in the desktop, pin the planner above the conversation, and expose the accepted plan and activity as separate views. Keep existing controls and tray lifetime.

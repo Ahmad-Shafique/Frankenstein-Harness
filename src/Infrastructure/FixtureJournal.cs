@@ -252,7 +252,8 @@ public sealed class FixtureJournal
             if (text == "/status")
                 return new(run == null ? "No fixture run." : run.Lifecycle != RunLifecycle.Running ?
                     run.Lifecycle.ToString() : (coding || run.ProjectCsv || run.TextEdit != null) ? run.Events[^1].Text : $"Checkpoint {run.Steps}/20", run,
-                    Usage: UsageSummary.From(UsageFor(run)), Workers: CurrentWorkers(run), Project: state.Project);
+                    Usage: UsageSummary.From(UsageFor(run)), Workers: CurrentWorkers(run), Project: state.Project,
+                    PlannerBinding: state.Bindings?.GetValueOrDefault("planner"), Plan: state.Plan);
             if (text.StartsWith("/steer ", StringComparison.Ordinal))
             {
                 var parts = text.Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);

@@ -11,7 +11,8 @@ public sealed record PlanningSkillSnapshot(string Name, string Markdown, string 
 public sealed record PlanningPolicy(long Revision = 0, PlanningSkillSnapshot? Skill = null, string? Instructions = null);
 public enum RunLifecycle { Running, Paused, Cancelled, Completed, Rejected }
 public sealed record Reply(string Message, FixtureRun? Run, UsageSummary? Usage = null, ToolAction[]? Approvals = null, BudgetSummary? Budget = null, WorkerStatus? Workers = null, ProjectContext? Project = null,
-    UsageBreakdown? Breakdown = null, RunReport? Report = null, ModelRoute[]? Models = null, ProjectModelProfile? Profile = null);
+    UsageBreakdown? Breakdown = null, RunReport? Report = null, ModelRoute[]? Models = null, ProjectModelProfile? Profile = null,
+    ModelBinding? PlannerBinding = null, PlannedTask[]? Plan = null);
 
 public sealed record ProjectModelProfile(ModelRoute? Planner = null, ModelRoute[]? Workers = null, ModelRoute? Reviewer = null);
 public sealed record ProjectProfileUpdate(ProjectContext? Project, ProjectModelProfile Profile);

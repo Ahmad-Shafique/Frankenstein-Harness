@@ -8,5 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Infrastructure\Infrastructure.csproj" />
+    <Resource Include="Assets\planner-portrait.png;Assets\worker-robot.png" />
   </ItemGroup>
 </Project>

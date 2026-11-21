@@ -3,8 +3,10 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using Harness.Core;
 using Harness.Infrastructure;
@@ -32,8 +34,10 @@ internal static class Program
 
         var pipe = args.Length == 1 ? args[0] : FixtureProtocol.PipeName;
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-        var window = new Window { Title = "Harness", Width = 760, Height = 530, MinWidth = 420, MinHeight = 320 };
-        var status = new TextBlock { Margin = new Thickness(0, 0, 0, 12), TextWrapping = TextWrapping.Wrap };
+        var window = new Window { Title = "Harness", Width = 920, Height = 620, MinWidth = 420, MinHeight = 320,
+            Background = new SolidColorBrush(Color.FromRgb(251, 252, 248)),
+            Foreground = new SolidColorBrush(Color.FromRgb(34, 38, 33)), FontSize = 14 };
+        var status = new TextBlock { Margin = new Thickness(0, 4, 0, 8), TextWrapping = TextWrapping.Wrap };
         var projectLabel = new TextBlock { Text = "No project selected", TextWrapping = TextWrapping.Wrap };
         var revision = new TextBox { Text = "HEAD", Width = 110, ToolTip = "Git base revision" };
         var chooseProject = new Button { Content = "Select project", Margin = new Thickness(8, 0, 0, 0) };
@@ -57,7 +61,6 @@ internal static class Program
         workerRow.Children.Add(workerLimit);
         workerRow.Children.Add(applyWorkers);
         workerRow.Children.Add(automaticWorkers);
-        workerRow.Children.Add(planning);
         workerRow.Children.Add(workers);
         settings.Children.Add(projectLabel);
         settings.Children.Add(projectRow);
@@ -65,29 +68,71 @@ internal static class Program
         var usageLabel = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var usageRow = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
         var usageDetails = new Button { Content = "Usage details", Margin = new Thickness(0, 0, 8, 0) };
-        usageRow.Children.Add(usageDetails);
         usageRow.Children.Add(usageLabel);
         settings.Children.Add(usageRow);
         var notice = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        var timeline = new ListBox();
+        var timeline = new WorkspaceTimeline();
         var command = new TextBox { MinHeight = 30, Margin = new Thickness(0, 10, 8, 0), ToolTip = "Enter /help for commands" };
         var send = new Button { Content = "Send", MinWidth = 70, Margin = new Thickness(0, 10, 0, 0) };
         var composer = new DockPanel();
         DockPanel.SetDock(send, Dock.Right);
         composer.Children.Add(send);
         composer.Children.Add(command);
-        var layout = new DockPanel { Margin = new Thickness(18) };
-        DockPanel.SetDock(status, Dock.Top);
+        var layout = new DockPanel { Margin = new Thickness(16, 8, 16, 12) };
+        var runSummary = new ScrollViewer { Content = status, MaxHeight = 75, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        DockPanel.SetDock(runSummary, Dock.Top);
         DockPanel.SetDock(composer, Dock.Bottom);
-        DockPanel.SetDock(settings, Dock.Top);
-        var noticePanel = new ScrollViewer { Content = notice, MaxHeight = 100, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var projectSettings = new Expander { Header = "Project settings", Content = new ScrollViewer
+            { Content = settings, MaxHeight = 120, VerticalScrollBarVisibility = ScrollBarVisibility.Auto } };
+        DockPanel.SetDock(projectSettings, Dock.Top);
+        var noticePanel = new ScrollViewer { Content = notice, MaxHeight = 60, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         DockPanel.SetDock(noticePanel, Dock.Bottom);
-        layout.Children.Add(settings);
-        layout.Children.Add(status);
-        layout.Children.Add(noticePanel);
         layout.Children.Add(composer);
+        layout.Children.Add(noticePanel);
+        layout.Children.Add(projectSettings);
+        layout.Children.Add(runSummary);
         layout.Children.Add(timeline);
-        window.Content = layout;
+        var plannerRoute = new TextBlock { Text = "Awaiting a model binding", TextTrimming = TextTrimming.CharacterEllipsis };
+        var plannerStatus = new TextBlock { Text = "Connecting", Foreground = new SolidColorBrush(Color.FromRgb(22, 104, 76)) };
+        var plannerDetails = new StackPanel();
+        plannerDetails.Children.Add(new TextBlock { Text = "Planner", FontSize = 18, FontWeight = FontWeights.SemiBold });
+        plannerDetails.Children.Add(plannerRoute);
+        plannerDetails.Children.Add(plannerStatus);
+        var header = new DockPanel { Margin = new Thickness(16, 8, 16, 8), LastChildFill = true };
+        var portrait = WorkspaceTimeline.Avatar("planner-portrait.png", 46);
+        portrait.Margin = new Thickness(0, 0, 10, 0);
+        header.Children.Add(portrait);
+        header.Children.Add(plannerDetails);
+        AutomationProperties.SetName(header, "Pinned planner");
+        var headerSurface = new Border { Child = header, Background = Brushes.White,
+            BorderBrush = new SolidColorBrush(Color.FromRgb(221, 225, 216)), BorderThickness = new Thickness(0, 0, 0, 1) };
+
+        var navigation = new WrapPanel { Margin = new Thickness(8) };
+        foreach (var label in new[] { "Conversation", "Plan", "Activity" })
+        {
+            var button = new Button { Content = label, Margin = new Thickness(2), Padding = new Thickness(5, 2, 5, 2) };
+            button.Click += (_, _) => timeline.Show(label);
+            navigation.Children.Add(button);
+        }
+        usageDetails.Margin = planning.Margin = new Thickness(2);
+        navigation.Children.Add(usageDetails);
+        navigation.Children.Add(planning);
+        var rail = new Border { Child = navigation, Background = new SolidColorBrush(Color.FromRgb(236, 239, 231)) };
+        var workspace = new DockPanel();
+        DockPanel.SetDock(headerSurface, Dock.Top);
+        workspace.Children.Add(headerSurface);
+        workspace.Children.Add(rail);
+        workspace.Children.Add(layout);
+        void UpdateRail()
+        {
+            var narrow = window.ActualWidth < 620;
+            DockPanel.SetDock(rail, narrow ? Dock.Top : Dock.Left);
+            navigation.Orientation = narrow ? Orientation.Horizontal : Orientation.Vertical;
+            rail.Width = narrow ? double.NaN : 125;
+        }
+        window.Loaded += (_, _) => UpdateRail();
+        window.SizeChanged += (_, _) => UpdateRail();
+        window.Content = workspace;
 
         using var tray = new Forms.NotifyIcon
         {
@@ -135,10 +180,15 @@ internal static class Program
                     latestEvent = run.Events.Length;
                     status.Text = $"{run.Goal}\nRun {run.Id} · checkpoint {run.Steps}/20" +
                         (run.Project is { } selected ? $"\nFixture project: {selected.Root} at {selected.BaseCommit}" : "");
-                    timeline.Items.Clear();
-                    foreach (var item in run.Events)
-                        timeline.Items.Add($"{item.Number}. {item.Kind}  {item.Text}");
-                    if (timeline.Items.Count > 0) timeline.ScrollIntoView(timeline.Items[^1]);
+                    timeline.Update(run, reply.Plan, request.Text == "/status");
+                    if (request.Text == "/status")
+                    {
+                        var actual = reply.PlannerBinding?.Effective;
+                        var selected = run.Models?.Planner;
+                        plannerRoute.Text = actual != null ? $"{actual.ConnectionId}/{actual.ModelId}" :
+                            selected == null ? "Awaiting a model binding" : $"Configured · {selected.ConnectionId}/{selected.ModelId}";
+                        plannerStatus.Text = run.Lifecycle.ToString();
+                    }
                     tray.Text = run.Lifecycle switch
                     {
                         RunLifecycle.Paused => "Harness paused",
@@ -152,6 +202,8 @@ internal static class Program
                 else if (reply.Run is null)
                 {
                     status.Text = reply.Message;
+                    plannerRoute.Text = "Awaiting a model binding";
+                    plannerStatus.Text = "Ready";
                     tray.Text = "Harness ready";
                 }
 
@@ -166,6 +218,7 @@ internal static class Program
             catch (Exception error) when (error is IOException or OperationCanceledException or UnauthorizedAccessException)
             {
                 status.Text = "Coordinator connection unavailable. The next connection attempt will retry.";
+                plannerStatus.Text = "Coordinator unavailable";
                 tray.Text = "Harness needs attention";
             }
             finally
