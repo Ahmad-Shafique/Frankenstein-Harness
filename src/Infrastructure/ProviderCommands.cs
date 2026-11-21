@@ -4,6 +4,9 @@ namespace Harness.Infrastructure;
 
 public sealed class ProviderCommands(FixtureJournal journal, Func<ProviderConnection, IModelConnection> connect)
 {
+    public Task RefreshConfiguredAsync(CancellationToken cancellationToken) =>
+        Task.WhenAll(journal.DiscoveryConnections().Select(connection => RefreshAsync(connection, null, cancellationToken)));
+
     public async Task<Reply> ExecuteAsync(Command command, CancellationToken cancellationToken)
     {
         if (journal.FindReceipt(command.Id) is { } replay) return replay;
@@ -11,7 +14,13 @@ public sealed class ProviderCommands(FixtureJournal journal, Func<ProviderConnec
         if (parts is ["/provider", "add-deepseek" or "add-deepseek-manual", var id, var credentialTarget] &&
             id.Length is > 0 and <= 64 && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') &&
             !string.IsNullOrWhiteSpace(credentialTarget))
-            return journal.SaveProvider(command.Id, new(id, credentialTarget, parts[1] == "add-deepseek-manual" ? [] : null));
+        {
+            var configuration = new ProviderConnection(id, credentialTarget, parts[1] == "add-deepseek-manual" ? [] : null);
+            var saved = journal.SaveProvider(command.Id, configuration);
+            if (configuration.ManualModelIds == null && journal.Provider(id) == configuration)
+                await RefreshAsync(configuration, null, cancellationToken);
+            return saved;
+        }
 
         if (parts is ["/provider", "set-models", var manualId, ..])
         {
@@ -29,6 +38,11 @@ public sealed class ProviderCommands(FixtureJournal journal, Func<ProviderConnec
         if (connection.ManualModelIds != null)
             return new("This connection uses manual model IDs. Use /provider set-models " + connection.Id + " [models].", journal.Snapshot());
 
+        return await RefreshAsync(connection, command.Id, cancellationToken);
+    }
+
+    private async Task<Reply> RefreshAsync(ProviderConnection connection, Guid? commandId, CancellationToken cancellationToken)
+    {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(3));
         CatalogSnapshot? snapshot = null;
@@ -41,6 +55,7 @@ public sealed class ProviderCommands(FixtureJournal journal, Func<ProviderConnec
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { failure = "timeout"; }
         catch (IOException) { failure = "credential or transport unavailable"; }
         catch (InvalidDataException) { failure = "invalid model catalog"; }
-        return journal.SaveProviderRefresh(command.Id, connection, snapshot, failure);
+        cancellationToken.ThrowIfCancellationRequested();
+        return journal.SaveProviderRefresh(commandId, connection, snapshot, failure);
     }
 }

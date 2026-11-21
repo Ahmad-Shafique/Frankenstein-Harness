@@ -48,6 +48,7 @@ if (args is [var fixture])
     await DeepSeekContracts.VerifyDispatchCrashAsync(fixture, Check);
     await DeepSeekContracts.VerifyProposalAsync(Path.GetDirectoryName(fixture)!, Check);
     await DeepSeekContracts.VerifyConfigurationAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "provider-contract"), Check);
+    await DeepSeekContracts.VerifyStartupDiscoveryAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "provider-startup"), Check);
     UsageContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "usage-contract"), Check);
 }
 

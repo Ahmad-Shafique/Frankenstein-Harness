@@ -37,7 +37,7 @@ The selectable project catalog currently contains offline fixture routes. The se
 
 ## Shared provider catalog
 
-Create a Generic Credential in Windows Credential Manager and put the provider key in its password field. In the dashboard command input, enter /provider add-deepseek followed by a connection ID and the Credential Manager target name. Enter /provider refresh followed by the connection ID to discover its models. /providers shows refresh status. /models includes discovered routes alongside the fixture catalog. After a failed refresh, the last successful list remains available and the failure is reported.
+Create a Generic Credential in Windows Credential Manager and put the provider key in its password field. In the dashboard command input, enter /provider add-deepseek followed by a connection ID and the Credential Manager target name. The coordinator discovers models on connection setup and startup. Use /provider refresh followed by a connection ID to repeat discovery. /providers shows refresh status and the last successful refresh time. /models includes discovered routes alongside the fixture catalog. After a failed refresh, the last successful list remains available and the failure is reported.
 
 For a connection that cannot list models, use `/provider add-deepseek-manual <id> <credential-target>`. Use `/provider set-models <id> <model-id> [more-model-ids]` to replace the full list, or omit model IDs to clear it. The exact IDs are case-sensitive and appear in the shared pickers. `/providers` labels the connection as manual. A launched run keeps its saved manual list and sends completion requests directly.
 

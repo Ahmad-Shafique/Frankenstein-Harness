@@ -59,14 +59,17 @@ internal static class DeepSeekContracts
         }
 
         var coordinator = new ProviderCommands(journal, Connect);
-        var configured = await coordinator.ExecuteAsync(new(Guid.NewGuid(),
-            "/provider add-deepseek work-deepseek Fixture Credential"), default);
+        var add = new Command(Guid.NewGuid(), "/provider add-deepseek work-deepseek Fixture Credential");
+        var configured = await coordinator.ExecuteAsync(add, default);
+        await coordinator.ExecuteAsync(add, default);
+        check(lookups == 1 && journal.Execute(new(Guid.NewGuid(), "/models")).Message == "work-deepseek/example-model",
+            "connection setup discovers routes and replay skips the request");
         var refresh = new Command(Guid.NewGuid(), "/provider refresh work-deepseek");
         var discovered = await coordinator.ExecuteAsync(refresh, default);
         var replay = await coordinator.ExecuteAsync(refresh, default);
         check(configured.Message.StartsWith("Provider connection saved", StringComparison.Ordinal) &&
             discovered.Message == "Discovered 1 models for work-deepseek." && replay.Message == discovered.Message &&
-            lookups == 1 && journal.Execute(new(Guid.NewGuid(), "/models")).Message == "work-deepseek/example-model",
+            lookups == 2 && journal.Execute(new(Guid.NewGuid(), "/models")).Message == "work-deepseek/example-model",
             "configured provider refresh publishes discovered routes and replays without new HTTP traffic");
 
         var profile = journal.Execute(new(Guid.NewGuid(), "/profile planner work-deepseek/example-model"));
@@ -84,6 +87,49 @@ internal static class DeepSeekContracts
             savedProfile.Message.Contains("example-model") &&
             !state.Contains("synthetic-key") && !state.Contains("sensitive body"),
             "failed provider refresh preserves catalog and profile with redacted diagnostics across restart");
+    }
+
+    public static async Task VerifyStartupDiscoveryAsync(string directory, Action<bool, string> check)
+    {
+        var journal = new FixtureJournal(directory);
+        var healthy = new ProviderConnection("startup-healthy", "fixture");
+        var unavailable = new ProviderConnection("startup-unavailable", "fixture");
+        var manual = new ProviderConnection("startup-manual", "fixture", ["manual-model"]);
+        var lastSuccess = DateTimeOffset.UnixEpoch;
+        foreach (var configuration in new[] { healthy, unavailable, manual })
+            journal.SaveProvider(Guid.NewGuid(), configuration);
+        journal.SaveProviderRefresh(null, unavailable,
+            new(lastSuccess, [new(new(unavailable.Id, "cached-model"), "Cached")]), null);
+        journal.SaveProviderRefresh(null, healthy,
+            new(lastSuccess, [new(new(healthy.Id, "old-model"), "Old")]), null);
+
+        var contacted = new System.Collections.Concurrent.ConcurrentBag<string>();
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var pipe = "HarnessStartupDiscovery." + Guid.NewGuid().ToString("N");
+        var server = FixtureServer.RunAsync(directory, pipe, providerFactory: configuration =>
+        {
+            contacted.Add(configuration.Id);
+            return configuration.Id == healthy.Id
+                ? new ScriptedConnection(healthy.Id, "new-model", _ => throw new InvalidOperationException("Unexpected completion."))
+                : throw new IOException("private credential lookup detail");
+        }, serverToken: stop.Token);
+        try
+        {
+            var catalog = (await FixtureClient.SendAsync(pipe, new(Guid.NewGuid(), "/models"), stop.Token)).Models!;
+            var status = (await FixtureClient.SendAsync(pipe, new(Guid.NewGuid(), "/providers"), stop.Token)).Message;
+            check(contacted.Count == 2 && contacted.Contains(healthy.Id) && contacted.Contains(unavailable.Id) &&
+                catalog.Contains(new(healthy.Id, "new-model")) && !catalog.Contains(new(healthy.Id, "old-model")) &&
+                catalog.Contains(new(unavailable.Id, "cached-model")) && catalog.Contains(new(manual.Id, "manual-model")) &&
+                status.Contains("credential or transport unavailable · 1 models · last refreshed 1970-01-01") &&
+                !status.Contains("private credential lookup detail"),
+                "coordinator startup independently refreshes configured catalogs and preserves failed and manual lists");
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            try { await server; }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        }
     }
 
     public static async Task VerifyRunAsync(string repository, Action<bool, string> check, bool manual = false)

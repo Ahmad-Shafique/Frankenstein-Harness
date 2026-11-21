@@ -23,3 +23,7 @@ All 15 automated M3 commands passed on clean commit `2c6e5db6a27ba463b4a77c1bb53
 ## M3 · manual provider catalog
 
 All 15 M3 commands passed on clean commit `f5b57bf0bdcc5a86078cd313cd00a89a248f9a4d`. The offline provider test verified persisted manual imports, replay, launch snapshot isolation, and five bounded completions with no discovery traffic. See `docs/checkpoints/M3.md`. Automatic discovery on coordinator startup remains open.
+
+## M3 · automatic provider discovery
+
+On `build/automatic-provider-discovery`, refresh automatic catalogs on connection setup and coordinator startup. Verify startup through the real pipe with one successful provider, one unavailable provider with cached models, and one manual connection.

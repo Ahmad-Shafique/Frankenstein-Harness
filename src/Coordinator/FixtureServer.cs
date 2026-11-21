@@ -26,6 +26,7 @@ internal static class FixtureServer
         }
         var providers = new ProviderCommands(journal, Connect);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(serverToken);
+        await providers.RefreshConfiguredAsync(stop.Token);
         using var runStop = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
         var progress = csvRepository == null
             ? TickAsync(journal, directory, Connect, hold, stop.Token)

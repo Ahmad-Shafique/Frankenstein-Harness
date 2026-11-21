@@ -214,7 +214,8 @@ public sealed class FixtureJournal
                         return $"{provider.Id} · DeepSeek · manual · {manual.Length} models";
                     var catalog = (state.ProviderCatalogs ?? []).FirstOrDefault(item => item.Id == provider.Id);
                     var freshness = catalog?.Failure ?? (catalog?.Snapshot == null ? "not refreshed" : "available");
-                    return $"{provider.Id} · DeepSeek · {freshness} · {catalog?.Snapshot?.Models.Count ?? 0} models";
+                    var lastSuccess = catalog?.Snapshot is { } snapshot ? $" · last refreshed {snapshot.RefreshedAt.UtcDateTime:u}" : "";
+                    return $"{provider.Id} · DeepSeek · {freshness} · {catalog?.Snapshot?.Models.Count ?? 0} models{lastSuccess}";
                 }).ToArray();
                 return new(summaries.Length == 0 ? "No provider connections configured." : string.Join("\n", summaries), run);
             }
@@ -703,6 +704,11 @@ public sealed class FixtureJournal
         lock (gate) return (state.Providers ?? []).FirstOrDefault(provider => provider.Id == id);
     }
 
+    public ProviderConnection[] DiscoveryConnections()
+    {
+        lock (gate) return (state.Providers ?? []).Where(provider => provider.ManualModelIds == null).ToArray();
+    }
+
     public Reply SaveProvider(Guid commandId, ProviderConnection connection)
     {
         lock (gate)
@@ -748,11 +754,11 @@ public sealed class FixtureJournal
         }
     }
 
-    public Reply SaveProviderRefresh(Guid commandId, ProviderConnection connection, CatalogSnapshot? snapshot, string? failure)
+    public Reply SaveProviderRefresh(Guid? commandId, ProviderConnection connection, CatalogSnapshot? snapshot, string? failure)
     {
         lock (gate)
         {
-            if (state.Receipts.TryGetValue(commandId, out var saved)) return saved;
+            if (commandId is { } id && state.Receipts.TryGetValue(id, out var saved)) return saved;
             if (!(state.Providers ?? []).Contains(connection)) return new("Provider configuration changed during refresh.", state.Run);
             var catalogs = state.ProviderCatalogs ?? [];
             var previous = catalogs.FirstOrDefault(item => item.Id == connection.Id);
@@ -762,7 +768,7 @@ public sealed class FixtureJournal
             Save(state with
             {
                 ProviderCatalogs = [.. catalogs.Where(item => item.Id != connection.Id), status],
-                Receipts = new(state.Receipts) { [commandId] = reply }
+                Receipts = commandId is { } receiptId ? new(state.Receipts) { [receiptId] = reply } : state.Receipts
             });
             return reply;
         }
