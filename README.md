@@ -45,7 +45,7 @@ Provider routes can be saved in project profiles. The offline CSV launch require
 
 Provider-backed CSV launch accepts /run-csv-live <token-limit> <max-output-tokens>. Without arguments it uses 8192 total tokens and 1024 output tokens per request. /budget shows settled tokens, reservations, and available capacity. Reservations use a prompt-size estimate plus the requested output cap. Measured provider usage replaces the reservation when available. The estimate is a local admission control rather than a provider billing limit.
 
-Use /usage --by model or /usage --by role for grouped totals. Add --role, --model, or --task to filter. The dashboard shows the current run's aggregate. /report shows the final run summary and accepted commit when available.
+Use **Usage details** in the dashboard to group observed run usage by model, role, provider connection, or task. The same groups are available through `/usage --by model|role|connection|task`. Add `--role`, `--model`, or `--task` to filter on the command line. The detail view shows reported token subtotals, including cache and reasoning fields where measured. `/report` shows the final run summary and accepted commit when available.
 
 ## Verification scopes
 

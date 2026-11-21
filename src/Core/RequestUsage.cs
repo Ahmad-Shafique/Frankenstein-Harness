@@ -11,7 +11,7 @@ public sealed record ModelAttempt(Guid Id, Guid OperationId, Guid RunId, string 
     string? ResolvedModel = null, string? BindingTarget = null, long BindingGeneration = 0, long ReservedTokens = 0);
 
 public sealed record UsageSummary(int Operations, int Attempts, int Retries, int UnknownUsage,
-    int Unresolved, int RateLimited, long? Input, long? Output, string[] Sources)
+    int Unresolved, int RateLimited, long? Input, long? Output, string[] Sources, UsageTokenDetails? TokenDetails = null)
 {
     public long? KnownTotal => Input == null && Output == null ? null : checked((Input ?? 0) + (Output ?? 0));
 
@@ -25,7 +25,12 @@ public sealed record UsageSummary(int Operations, int Attempts, int Retries, int
             attempts.Count(record => record.Outcome == AttemptOutcome.RateLimited),
             Sum(attempts.Select(record => record.Tokens?.Input)),
             Sum(attempts.Select(record => record.Tokens?.Output)),
-            attempts.Select(record => record.Tokens?.Source).OfType<string>().Distinct().Order().ToArray());
+            attempts.Select(record => record.Tokens?.Source).OfType<string>().Distinct().Order().ToArray(),
+            new(
+                Sum(attempts.Select(record => record.Tokens?.ProviderTotal)),
+                Sum(attempts.Select(record => record.Tokens?.CacheHitsIncludedInInput)),
+                Sum(attempts.Select(record => record.Tokens?.CacheMissesIncludedInInput)),
+                Sum(attempts.Select(record => record.Tokens?.ReasoningIncludedInOutput))));
     }
 
     private static long? Sum(IEnumerable<long?> values)
@@ -35,6 +40,9 @@ public sealed record UsageSummary(int Operations, int Attempts, int Retries, int
     }
 }
 
+public sealed record UsageTokenDetails(long? ProviderTotal, long? CacheHitsIncludedInInput,
+    long? CacheMissesIncludedInInput, long? ReasoningIncludedInOutput);
+
 public sealed record UsageGroup(string Key, UsageSummary Usage);
 public sealed record UsageBreakdown(string? GroupBy, UsageGroup[] Groups, string? Role, string? Model, string? Task);
 public sealed record RunReport(Guid RunId, RunLifecycle Lifecycle, string? AcceptedCommit, UsageSummary Usage);
@@ -42,13 +50,19 @@ public sealed record RunReport(Guid RunId, RunLifecycle Lifecycle, string? Accep
 public static class UsageText
 {
     public static string Compact(UsageSummary usage) =>
-        $"{usage.Attempts} model attempts · {usage.KnownTotal?.ToString() ?? "unknown"} known tokens · " +
+        $"{usage.Attempts} model attempts · known tokens {usage.KnownTotal?.ToString() ?? "unavailable"} · " +
         $"{usage.UnknownUsage} missing · {usage.Unresolved} unresolved";
 
     public static string Detailed(UsageSummary usage) =>
         $"{Compact(usage)} · {usage.Operations} operations · {usage.Retries} retries · {usage.RateLimited} rate-limited" +
         $" · input {usage.Input?.ToString() ?? "unavailable"}, output {usage.Output?.ToString() ?? "unavailable"}" +
-        $" · sources {(usage.Sources.Length == 0 ? "unavailable" : string.Join(", ", usage.Sources))}";
+        $" · sources {(usage.Sources.Length == 0 ? "unavailable" : string.Join(", ", usage.Sources))}" +
+        $" · reported total {Available(usage.TokenDetails?.ProviderTotal)}" +
+        $" · cache hits in input {Available(usage.TokenDetails?.CacheHitsIncludedInInput)}" +
+        $" · cache misses in input {Available(usage.TokenDetails?.CacheMissesIncludedInInput)}" +
+        $" · reasoning in output {Available(usage.TokenDetails?.ReasoningIncludedInOutput)}";
+
+    private static string Available(long? value) => value?.ToString() ?? "unavailable";
 }
 
 public sealed record TokenBudget(long Limit, long ReservePerAttempt);

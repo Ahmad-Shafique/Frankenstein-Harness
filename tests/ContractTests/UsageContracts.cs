@@ -34,6 +34,17 @@ internal static class UsageContracts
             usage.Input == 150 && usage.Output == 60 && usage.KnownTotal == 210 && usage.RateLimited == 1 &&
             usage.UnknownUsage == 1 && usage.Unresolved == 0,
             "durable usage deduplicates completion and groups retries");
+        check(usage.TokenDetails is { ProviderTotal: 140, CacheHitsIncludedInInput: 30,
+            CacheMissesIncludedInInput: null, ReasoningIncludedInOutput: 10 },
+            "usage exposes reported token details without double-counting included tokens");
+
+        var connections = reopened.Execute(new(Guid.NewGuid(), "/usage --by connection")).Breakdown!.Groups;
+        var tasks = reopened.Execute(new(Guid.NewGuid(), "/usage --by task")).Breakdown!.Groups;
+        check(connections.Length == 2 && connections[0] is { Key: "one", Usage.TokenDetails.CacheHitsIncludedInInput: 30 } &&
+            connections[1] is { Key: "two", Usage.TokenDetails.ProviderTotal: null } &&
+            tasks.Length == 2 && tasks[0] is { Key: "(no task)", Usage.KnownTotal: 140 } &&
+            tasks[1] is { Key: "import", Usage.KnownTotal: 70, Usage.RateLimited: 1 },
+            "usage groups by connection and task with independent token details");
 
         var grouped = reopened.Execute(new(Guid.NewGuid(), "/usage --by model --role worker --task import"));
         var groups = grouped.Breakdown!.Groups;

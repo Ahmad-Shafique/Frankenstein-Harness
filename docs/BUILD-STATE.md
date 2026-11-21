@@ -29,3 +29,7 @@ All 15 M3 commands passed on clean commit `f5b57bf0bdcc5a86078cd313cd00a89a248f9
 All 15 M3 commands passed on clean commit `a30f459852e9ea896af1583d7b4eef102f1d3585`. The Windows pipe startup fixture verified a refreshed connection, an unavailable connection with a retained cache and timestamp, and an untouched manual connection. See `docs/checkpoints/M3.md`.
 
 The first M3 attempt stopped in the approval recovery fixture because its restart prohibited provider discovery as well as completion. The updated assertion expects one discovery and still requires exactly one completion across both coordinator sessions.
+
+## M5 · run usage drill-down
+
+On `build/usage-drilldown`, expose a dashboard view of current run usage by model, role, provider connection, and task. Use the same ledger as commands and reports, including measured cache and reasoning details. Verify with the M3 suite and an interactive Windows fixture.

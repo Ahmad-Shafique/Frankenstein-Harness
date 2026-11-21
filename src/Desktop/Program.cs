@@ -59,7 +59,11 @@ internal static class Program
         settings.Children.Add(projectRow);
         settings.Children.Add(workerRow);
         var usageLabel = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        settings.Children.Add(usageLabel);
+        var usageRow = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
+        var usageDetails = new Button { Content = "Usage details", Margin = new Thickness(0, 0, 8, 0) };
+        usageRow.Children.Add(usageDetails);
+        usageRow.Children.Add(usageLabel);
+        settings.Children.Add(usageRow);
         var notice = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var timeline = new ListBox();
         var command = new TextBox { MinHeight = 30, Margin = new Thickness(0, 10, 8, 0), ToolTip = "Enter /help for commands" };
@@ -202,6 +206,7 @@ internal static class Program
         }
         projectModels.Click += async (_, _) => await OpenModelSettingsAsync(projectModels, application: false);
         applicationModels.Click += async (_, _) => await OpenModelSettingsAsync(applicationModels, application: true);
+        usageDetails.Click += (_, _) => new UsageWindow(window, pipe).ShowDialog();
         applyWorkers.Click += async (_, _) =>
         {
             if (!int.TryParse(workerLimit.Text, out var limit) || limit is < 1 or > 20)

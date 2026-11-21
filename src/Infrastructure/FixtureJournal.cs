@@ -296,7 +296,7 @@ public sealed class FixtureJournal
     {
         var fields = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var filters = new Dictionary<string, string>(StringComparer.Ordinal);
-        const string help = "Use /usage [--by model|role] [--role planner|worker|reviewer] [--model connection/model] [--task id].";
+        const string help = "Use /usage [--by model|role|connection|task] [--role planner|worker|reviewer] [--model connection/model] [--task id].";
         for (var offset = 1; offset < fields.Length; offset += 2)
         {
             if (offset + 1 >= fields.Length || fields[offset] is not ("--by" or "--role" or "--model" or "--task") ||
@@ -308,7 +308,7 @@ public sealed class FixtureJournal
         var role = filters.GetValueOrDefault("--role");
         var model = filters.GetValueOrDefault("--model");
         var task = filters.GetValueOrDefault("--task");
-        if (by is not (null or "model" or "role") || role is not (null or "planner" or "worker" or "reviewer"))
+        if (by is not (null or "model" or "role" or "connection" or "task") || role is not (null or "planner" or "worker" or "reviewer"))
             return new(help, run);
 
         var all = UsageFor(run);
@@ -317,7 +317,13 @@ public sealed class FixtureJournal
         var selected = all.Where(attempt => (role == null || attempt.Role == role) &&
             (model == null || ModelKey(attempt) == model) && (task == null || attempt.TaskId == task)).ToArray();
         var usage = UsageSummary.From(selected, retryIds);
-        var groups = by == null ? [] : selected.GroupBy(attempt => by == "role" ? attempt.Role : ModelKey(attempt))
+        var groups = by == null ? [] : selected.GroupBy(attempt => by switch
+            {
+                "role" => attempt.Role,
+                "connection" => attempt.Route.ConnectionId,
+                "task" => attempt.TaskId ?? "(no task)",
+                _ => ModelKey(attempt)
+            })
             .OrderBy(group => group.Key, StringComparer.Ordinal)
             .Select(group => new UsageGroup(group.Key, UsageSummary.From(group, retryIds))).ToArray();
         var message = string.Join(Environment.NewLine, new[] { UsageText.Detailed(usage) }.Concat(
