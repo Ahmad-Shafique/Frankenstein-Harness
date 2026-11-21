@@ -33,6 +33,8 @@ Open **Application models** to set the planner, reviewer, and ordered worker poo
 
 Use /models to see exact connection and model IDs. The /app-profile and /profile commands accept planner, workers, or reviewer followed by route IDs. The worker pool accepts an ordered list of up to 20 routes. Run either command without arguments to inspect its saved settings. Active runs keep the effective profile captured at launch. Use /model for an explicit change to an active run target.
 
+Use `/deadline 15d`, `/deadline 1mo`, or `/deadline YYYY-MM-DD` to revise an active run’s delivery target. Relative targets are measured from run start in the coordinator’s local time zone. A date means local midnight at the start of that date. Use `/deadline none` to clear the target. Where the plan has effort estimates, Auto uses the forecast to size the worker pool. `/workers N` pins the limit, and `/workers auto` restores automatic sizing.
+
 The selectable project catalog currently contains offline fixture routes. The separate DeepSeek probe tests a credentialed connection when configured.
 
 ## Shared provider catalog

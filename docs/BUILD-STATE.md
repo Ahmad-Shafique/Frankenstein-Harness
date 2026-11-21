@@ -42,4 +42,4 @@ Next, persist per-run deadlines and Auto or Manual ownership, expose the recomme
 
 ## Planner workspace · run staffing controls
 
-On `build/run-staffing-controls`, persist active-run deadlines and manual pins, apply estimates through the existing queue, and verify restart, drain, and return to Auto.
+On `3baebba982e31c0e4d8ec40da3dbe74a714fcbe4`, M3 passed all 15 commands with the pending user handover documents in the primary checkout. The clean Policy scope passed all 11 targeted mutations, including the manual override mutation. See `docs/checkpoints/M3.md`. Next, feed skill and policy inputs to planner turns and build out the planning panel.
