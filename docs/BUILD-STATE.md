@@ -62,4 +62,4 @@ All 34 M4 commands passed on `33e42aaa815ab4793be184a39e9444fcf35c9a8a` with pen
 
 ## Planner workspace · in-flight policy changes
 
-On `build/planner-policy-fence`, reject outdated plan acceptance atomically and rerun the planner with current inputs. The initial M3 test stopped because the isolated test had not registered its planner route with the journal. Register it and rerun M3.
+All 15 M3 commands passed on `4dab75c7e7350f30a74de920198356da9ac19712` with pending user handover documents. The journal rejects stale initial plans at acceptance and the planner retries against the latest inputs. See `docs/checkpoints/M3.md`. Plan revisions after execution begins and variable project graphs remain open.
