@@ -184,9 +184,10 @@ internal static class Program
                     if (request.Text == "/status")
                     {
                         var actual = reply.PlannerBinding?.Effective;
-                        var selected = run.Models?.Planner;
+                        var configuredPlanner = run.Models?.Planner;
                         plannerRoute.Text = actual != null ? $"{actual.ConnectionId}/{actual.ModelId}" :
-                            selected == null ? "Awaiting a model binding" : $"Configured · {selected.ConnectionId}/{selected.ModelId}";
+                            configuredPlanner == null ? "Awaiting a model binding" :
+                            $"Configured · {configuredPlanner.ConnectionId}/{configuredPlanner.ModelId}";
                         plannerStatus.Text = run.Lifecycle.ToString();
                     }
                     tray.Text = run.Lifecycle switch
