@@ -153,6 +153,7 @@ internal static class StaffingContracts
         var catalog = new ModelCatalog();
         await catalog.RefreshAsync(connection);
         var route = new ModelRoute(connection.Id, "planner");
+        journal.SetCatalog([route]);
         var turns = new TrackedModelTurns(new ModelRouter(catalog, [connection]), journal);
         var plan = await ModelPlanner.PlanAsync(turns, route, () => journal.Snapshot()!.Goal, _ => { },
             text => journal.RecordCodingEvent(text), snapshot: journal.Snapshot, accept: journal.TryAcceptPlan);
