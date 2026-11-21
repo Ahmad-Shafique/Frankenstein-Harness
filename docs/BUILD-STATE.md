@@ -27,3 +27,5 @@ All 15 M3 commands passed on clean commit `f5b57bf0bdcc5a86078cd313cd00a89a248f9
 ## M3 · automatic provider discovery
 
 On `build/automatic-provider-discovery`, refresh automatic catalogs on connection setup and coordinator startup. Verify startup through the real pipe with one successful provider, one unavailable provider with cached models, and one manual connection.
+
+The first M3 attempt stopped in the approval recovery fixture because its restart prohibited provider discovery as well as completion. The updated assertion expects one discovery and still requires exactly one completion across both coordinator sessions.

@@ -432,12 +432,14 @@ internal static class DeepSeekContracts
             await originalStop.CancelAsync();
             try { await server; }
             catch (OperationCanceledException) when (originalStop.IsCancellationRequested) { }
+            var discoveriesBeforeRestart = transport.DiscoveryRequests;
             server = FixtureServer.RunAsync(state, pipe,
-                providerFactory: _ => throw new InvalidOperationException("Recovered proposal contacted the provider."),
+                providerFactory: provider => new DeepSeekConnection(provider.Id, http, () => "synthetic-key"),
                 serverToken: timeout.Token);
             var recovered = (await Send("/approvals")).Approvals?.SingleOrDefault();
             check(recovered?.Id == pending.Id && recovered.ExpectedSha256 == pending.ExpectedSha256 &&
-                recovered.ProposedText == pending.ProposedText && transport.CompletionRequests == 1,
+                recovered.ProposedText == pending.ProposedText && transport.CompletionRequests == 1 &&
+                transport.DiscoveryRequests == discoveriesBeforeRestart + 1,
                 "restart preserves the proposal and approval without repeating provider dispatch");
             await Send($"/approve {pending.Id}");
             Reply report;
@@ -469,7 +471,9 @@ internal static class DeepSeekContracts
         public TaskCompletionSource CompletionStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource CompletionCancelled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int completionRequests;
+        private int discoveryRequests;
         public int CompletionRequests => Volatile.Read(ref completionRequests);
+        public int DiscoveryRequests => Volatile.Read(ref discoveryRequests);
         public Func<string, string>? Complete { get; init; }
         public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
 
@@ -483,6 +487,7 @@ internal static class DeepSeekContracts
                 return new(Status) { Content = new StringContent("sensitive body") };
             if (request.Method == HttpMethod.Get && request.RequestUri.AbsolutePath == "/models")
             {
+                Interlocked.Increment(ref discoveryRequests);
                 if (RejectDiscovery) throw new InvalidOperationException("Manual catalog issued a discovery request.");
                 return new(Status) { Content = new StringContent("""{"data":[{"id":"example-model","name":"Example","context_window":2048}]}""") };
             }
