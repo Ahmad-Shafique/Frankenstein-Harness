@@ -29,7 +29,7 @@ The adapter uses DeepSeek's single-page model listing and non-streaming Chat Com
 
 ## Offline project model profiles
 
-Open **Application models** to set the planner, reviewer, and ordered worker pool shared by new launches. After selecting a project, use **Project models** to override any role. An empty project worker pool inherits the application pool. Add the same route more than once to give it multiple places in the pool. Reopen the dialog after refreshing a provider catalog to load its latest routes.
+Open **Application models** to set the planner, reviewer, and ordered worker pool shared by new launches. After selecting a project, use **Project models** to override any role. An empty project worker pool inherits the application pool. Add the same route more than once to give it multiple places in the pool. Open model settings update when the coordinator's catalog changes and mark withdrawn selections as unavailable.
 
 Use /models to see exact connection and model IDs. The /app-profile and /profile commands accept planner, workers, or reviewer followed by route IDs. The worker pool accepts an ordered list of up to 20 routes. Run either command without arguments to inspect its saved settings. Active runs keep the effective profile captured at launch. Use /model for an explicit change to an active run target.
 

@@ -15,3 +15,7 @@ The desktop project model pickers passed interactive fixture verification. The M
 ## M3 · application model defaults
 
 All 15 M3 commands passed on clean commit `25efab0ce24800e84b7e6318a864c77086da3b94`. The Windows project-launch test verified persistence, per-role overrides, and snapshot isolation. To reproduce, run `powershell -NoProfile -File eng/verify.ps1 -Scope Milestone -Milestone M3`. The next model configuration slice is updating open pickers when the catalog changes.
+
+## M3 · refresh open model pickers
+
+On `build/live-model-catalog`, reload the local catalog in open model settings and preserve the unsaved profile, including unavailable selections and duplicate workers. Run the M3 suite from the clean candidate.
