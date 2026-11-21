@@ -32,4 +32,4 @@ The first M3 attempt stopped in the approval recovery fixture because its restar
 
 ## M5 · run usage drill-down
 
-On `build/usage-drilldown`, expose a dashboard view of current run usage by model, role, provider connection, and task. Use the same ledger as commands and reports, including measured cache and reasoning details. Verify with the M3 suite and an interactive Windows fixture.
+All 15 M3 commands passed on clean commit `5c7aa85c0a635bc3e83a59735f0caf7d824bbe4e`. The interactive Windows fixture verified the usage dialog and model-to-task grouping. See `docs/checkpoints/M5.md`. Streaming replay, latency and outcome detail, and currency accounting remain open.
