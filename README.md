@@ -29,6 +29,8 @@ The adapter uses DeepSeek's single-page model listing and non-streaming Chat Com
 
 ## Offline project model profiles
 
+After selecting a project, open **Project models** to choose the planner, reviewer, and ordered worker pool from the shared catalog. Add the same route more than once to give it multiple places in the pool. Reopen the dialog after refreshing a provider catalog to load its latest routes. Save to apply the project defaults to future launches.
+
 Use /models to see exact connection and model IDs. With a project selected, use /profile planner, /profile workers, and /profile reviewer followed by route IDs. The worker pool accepts an ordered list of up to 20 routes. Use /profile to inspect the current project defaults. Active runs keep the profile captured at launch. Use /model for an explicit change to an active run target.
 
 The selectable project catalog currently contains offline fixture routes. The separate DeepSeek probe tests a credentialed connection when configured.

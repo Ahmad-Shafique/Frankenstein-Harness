@@ -71,6 +71,19 @@ public sealed class FixtureJournal
             var run = state.Run;
             if (state.Receipts.TryGetValue(command.Id, out var saved))
                 return saved;
+            if (command.SaveProfile is { } update)
+            {
+                if (state.Project == null || update.Project != state.Project || update.Profile == null)
+                    return new("The selected project changed. Reopen project models.", run);
+                var routes = Routes().ToHashSet();
+                var profile = update.Profile;
+                if (profile.Workers is { Length: > 20 } ||
+                    profile.Workers?.Any(route => route == null || !routes.Contains(route)) == true ||
+                    profile.Planner != null && !routes.Contains(profile.Planner) ||
+                    profile.Reviewer != null && !routes.Contains(profile.Reviewer))
+                    return new("Choose available model routes and up to 20 workers.", run);
+                return SaveProjectProfile(command.Id, profile, run);
+            }
             if (command.SelectProject != null)
             {
                 if (resolvedProject == null) return new("Select a Git repository and a valid base revision.", run);
@@ -200,7 +213,11 @@ public sealed class FixtureJournal
             }
             if (text == "/models" || (text.StartsWith("/models ", StringComparison.Ordinal) &&
                 IsBindingTarget(text[8..])))
-                return new(string.Join("\n", Routes().Select(route => $"{route.ConnectionId}/{route.ModelId}")), run);
+            {
+                var models = Routes();
+                return new(string.Join("\n", models.Select(route => $"{route.ConnectionId}/{route.ModelId}")), run,
+                    Project: state.Project, Models: models, Profile: SelectedProfile());
+            }
             if (text.StartsWith("/model ", StringComparison.Ordinal))
                 return SwitchModel(command.Id, text, run);
             if (text == "/status")
@@ -330,11 +347,17 @@ public sealed class FixtureJournal
             "workers" => profile with { Workers = selected.ToArray() },
             _ => profile with { Reviewer = selected[0] }
         };
+        return SaveProjectProfile(id, profile, run);
+    }
+
+    private Reply SaveProjectProfile(Guid id, ProjectModelProfile profile, FixtureRun? run)
+    {
+        var project = state.Project!;
         var profiles = new Dictionary<string, ProjectModelProfile>(state.Profiles ?? [])
         {
-            [state.Project.Root.ToUpperInvariant()] = profile
+            [project.Root.ToUpperInvariant()] = profile
         };
-        var reply = new Reply("Project model profile saved.", run);
+        var reply = new Reply("Project model profile saved.", run, Project: project, Profile: profile);
         Save(state with { Profiles = profiles, Receipts = new(state.Receipts) { [id] = reply } });
         return reply;
     }

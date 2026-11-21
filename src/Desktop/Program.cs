@@ -38,6 +38,7 @@ internal static class Program
         var revision = new TextBox { Text = "HEAD", Width = 110, ToolTip = "Git base revision" };
         var chooseProject = new Button { Content = "Select project", Margin = new Thickness(8, 0, 0, 0) };
         var launchCsv = new Button { Content = "Run offline CSV", Margin = new Thickness(8, 0, 0, 0) };
+        var projectModels = new Button { Content = "Project models", Margin = new Thickness(8, 0, 0, 0) };
         var workerLimit = new TextBox { Width = 42, Text = "2", ToolTip = "Worker limit from 1 through 20" };
         var applyWorkers = new Button { Content = "Set workers", Margin = new Thickness(8, 0, 0, 0) };
         var workers = new TextBlock { Margin = new Thickness(8, 3, 0, 0), Text = "Workers" };
@@ -46,6 +47,7 @@ internal static class Program
         projectRow.Children.Add(new TextBlock { Text = "Base revision", Margin = new Thickness(0, 3, 8, 0) });
         projectRow.Children.Add(revision);
         projectRow.Children.Add(chooseProject);
+        projectRow.Children.Add(projectModels);
         projectRow.Children.Add(launchCsv);
         var workerRow = new WrapPanel();
         workerRow.Children.Add(workerLimit);
@@ -178,6 +180,23 @@ internal static class Program
             await ExchangeAsync(projectRequest, true);
         };
         launchCsv.Click += async (_, _) => await ExchangeAsync(new Command(Guid.NewGuid(), "/run-csv"), true);
+        projectModels.Click += async (_, _) =>
+        {
+            projectModels.IsEnabled = false;
+            try
+            {
+                var reply = await FixtureClient.SendAsync(pipe, new Command(Guid.NewGuid(), "/models"), CancellationToken.None);
+                if (reply is { Project: { } project, Models: { } models })
+                    new ProjectModelsWindow(window, pipe, project, models, reply.Profile).ShowDialog();
+                else
+                    notice.Text = "Select a project before choosing project models.";
+            }
+            catch (Exception error) when (error is IOException or OperationCanceledException or UnauthorizedAccessException)
+            {
+                notice.Text = "Coordinator connection unavailable. Open project models again to retry.";
+            }
+            finally { projectModels.IsEnabled = true; }
+        };
         applyWorkers.Click += async (_, _) =>
         {
             if (!int.TryParse(workerLimit.Text, out var limit) || limit is < 1 or > 20)

@@ -11,6 +11,18 @@ function Send([string] $Command, [guid] $Id = [guid]::NewGuid()) {
     if ($LASTEXITCODE) { throw "Client exited with $LASTEXITCODE." }
     $raw | ConvertFrom-Json
 }
+function Save-ModelProfile($Project, $Profile, [guid] $Id = [guid]::NewGuid()) {
+    $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', $pipeName, [IO.Pipes.PipeDirection]::InOut)
+    try {
+        $pipe.Connect(5000)
+        $writer = [IO.StreamWriter]::new($pipe)
+        $writer.AutoFlush = $true
+        $reader = [IO.StreamReader]::new($pipe)
+        $writer.WriteLine((@{ Id = $Id; Text = ''; SaveProfile = @{ Project = $Project; Profile = $Profile } } |
+            ConvertTo-Json -Depth 8 -Compress))
+        $reader.ReadLine() | ConvertFrom-Json
+    } finally { $pipe.Dispose() }
+}
 $null = New-Item -ItemType Directory -Force -Path $Directory
 $project = Join-Path $Directory 'project fixture'
 & "$PSScriptRoot/new-csv-fixture.ps1" $project | Out-Host
@@ -34,6 +46,20 @@ try {
     if ($projectChoice.Project.BaseCommit -ne $baseRevision -or !$projectChoice.Project.HasLocalEdits -or
         $projectChoice.Project.Root -ne (Resolve-Path -LiteralPath $project).ProviderPath -or
         $projectReplay.Project.BaseCommit -ne $baseRevision) { throw 'Project selection failed.' }
+    $catalog = Send '/models'
+    if ($catalog.Models.Count -lt 2 -or $catalog.Project.BaseCommit -ne $baseRevision) {
+        throw 'Structured catalog did not include the selected project and its shared routes.'
+    }
+    $firstModel = $catalog.Models[0]
+    $secondModel = $catalog.Models[1]
+    $modelProfile = @{ Planner = $firstModel; Reviewer = $firstModel; Workers = @($firstModel, $secondModel, $firstModel) }
+    $saveId = [guid]::NewGuid()
+    $saved = Save-ModelProfile $catalog.Project $modelProfile $saveId
+    $profileReplay = Save-ModelProfile $catalog.Project @{ Workers = @() } $saveId
+    $invalidSave = Save-ModelProfile $catalog.Project @{ Workers = @(@{ ConnectionId = 'missing'; ModelId = 'missing' }) }
+    $staleSave = Save-ModelProfile @{ Root = $catalog.Project.Root; BaseCommit = 'stale'; HasLocalEdits = $true } @{}
+    if ($saved.Profile.Workers.Count -ne 3 -or $profileReplay.Profile.Workers.Count -ne 3 -or
+        $invalidSave.Profile -or $staleSave.Profile) { throw 'Typed project profile validation or replay failed.' }
     $first = Send '/goal Reconnect fixture' $id
     $direction = Send 'Keep the CSV header'
     $replay = Send '/goal Reconnect fixture' $id
@@ -57,6 +83,17 @@ try {
     $server.WaitForExit()
     $server = Start-Coordinator
     $recovered = Send '/status'
+    $reopenedModels = Send '/models'
+    $expected = @($firstModel, $secondModel, $firstModel)
+    if ($reopenedModels.Profile.Workers.Count -ne $expected.Count -or
+        ($reopenedModels.Profile | ConvertTo-Json -Depth 8 -Compress) -cne
+        ($saved.Profile | ConvertTo-Json -Depth 8 -Compress)) { throw 'Saved model profile changed after restart.' }
+    for ($index = 0; $index -lt $expected.Count; $index++) {
+        $route = $reopenedModels.Profile.Workers[$index]
+        if ($route.ConnectionId -cne $expected[$index].ConnectionId -or $route.ModelId -cne $expected[$index].ModelId) {
+            throw 'Worker pool lost its order or exact route identity.'
+        }
+    }
     if ($recovered.Run.Id -ne $first.Run.Id -or $recovered.Run.Steps -lt $after.Run.Steps -or
         $recovered.Run.Events[$direction.Run.Events.Count - 1].Text -ne 'Keep the CSV header') {
         throw 'Coordinator failed to recover the fixture journal.'
@@ -67,6 +104,7 @@ try {
         throw 'Project, run snapshot, or local edit was not preserved.'
     }
     Write-Output 'PASS selected Git base, dirty checkout preservation, and durable project and worker status'
+    Write-Output 'PASS shared model catalog, atomic profile save, replay, stale project rejection, and worker pool recovery'
     Write-Output "PASS reconnect, command replay, and coordinator restart for $($first.Run.Id)"
 } finally {
     if (!$server.HasExited) { Stop-Process -Id $server.Id }
