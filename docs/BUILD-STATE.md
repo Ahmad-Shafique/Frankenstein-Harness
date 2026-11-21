@@ -54,4 +54,4 @@ All 15 M3 commands passed on `0fe3c3388d2993dad298497ad6699f8d78f662b3` with pen
 
 ## Planner workspace · dashboard layout
 
-On `build/planner-workspace-layout`, use the supplied role art in the desktop, pin the planner above the conversation, and expose the accepted plan and activity as separate views. Keep existing controls and tray lifetime.
+All 15 M3 commands passed on `f538e2dc57d7bfbb012a8d3989bfc90cfd6323c3` with pending handover documents. Interactive Windows verified the pinned planner and switch from conversation to the accepted plan. Minimum-size and tray reopening evidence remain open. See `docs/checkpoints/M3.md`.

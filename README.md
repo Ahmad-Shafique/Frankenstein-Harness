@@ -39,6 +39,8 @@ Use `/planning` to inspect the active planning policy. `/planning instructions <
 
 Open **Planning** on the dashboard to edit the target, pin the worker limit or return to Auto, and edit instructions. **Preview a Markdown skill** opens a local file chooser and shows the selected text and digest before you activate it.
 
+The pinned planner shows the current model binding above **Conversation**, **Plan**, and **Activity**. Use **Project settings** to select a repository and revision, configure models, or launch the offline CSV fixture.
+
 The selectable project catalog currently contains offline fixture routes. The separate DeepSeek probe tests a credentialed connection when configured.
 
 ## Shared provider catalog
