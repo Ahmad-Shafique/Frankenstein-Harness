@@ -76,7 +76,9 @@ The replay contract now gathers matching details and asserts the single expected
 
 ## Sibling build thread check
 
-The `rc` branch is at `7d3f494`. Its Quick receipt passed 34 commands on dirty source SHA `9a83e918d297ad302f2f4295480ab0e70e66a0dd`; the branch now has eight modified files for smaller-context handoff rebuilding and configured route fallback. The designated candidate already has context-window preflight and compact task-context recovery. The newer `rc` changes remain unverified, so they are preserved separately and are not a release blocker.
+The separate `rc` worktree is clean at `42c1cca918b5561f3a0cf58a36675d6e334b4ea1` on `build/project-execution-candidate`. Sol's seven implementation and test files are checkpointed at `ddd5d07`; the builder guidance is committed separately at `42c1cca`. The source and test trees match diagnostic commit `eba4157`.
+
+The earlier Quick receipt passed 34 commands on working-tree source SHA `9a83e918d297ad302f2f4295480ab0e70e66a0dd` before the smaller-context changes were committed. It is not a qualification receipt for `ddd5d07` or `42c1cca`; no build or test was run after those commits. Keep this work separate from the nominated release candidate until it has been reviewed and requalified. Resume by comparing the seven files with the current release candidate, then run the focused Quick checks for the context-window handoff and configured route fallback before considering integration. The exact package and acceptance records for this candidate remain in the shared release closeout.
 
 ## Integrated Release diagnostic · token mutation expectation
 
