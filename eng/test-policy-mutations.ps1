@@ -31,7 +31,9 @@ $mutations = @(
        old = 'if (action.Approval is ApprovalDecision.Pending or ApprovalDecision.Denied)';
        new = 'if (action.Approval == ApprovalDecision.Pending)';
        expected = 'Expected Tool action was not approved.' },
-    @{ id = 'stale-lease'; path = 'src/Core/WorkQueue.cs'; old = '|| current != lease'; new = '';
+    @{ id = 'stale-lease'; path = 'src/Core/WorkQueue.cs';
+       regex = '(?s)(public bool Release\(WorkLease lease, bool integrated\)\s*\{\s*lock \(gate\)\s*\{\s*var key = [^;]+;\s*)if \(!active\.TryGetValue\(key, out var current\) \|\| current != lease\) return false;';
+       replacement = '$1if (!active.TryGetValue(key, out var current)) return false;';
        expected = 'old lease cannot record integration' },
     @{ id = 'token-reservation'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'SummarizeBudget()!.Remaining < reserve'; new = 'SummarizeBudget()!.Remaining < 0';
@@ -61,10 +63,17 @@ foreach ($case in @(@{ id = 'baseline' }) + $mutations) {
     if ($case.path) {
         $file = Join-Path $source $case.path
         $content = [IO.File]::ReadAllText($file)
-        if ([regex]::Matches($content, [regex]::Escape($case.old)).Count -ne 1) {
+        $anchorCount = if ($case.regex) {
+            [regex]::Matches($content, $case.regex).Count
+        } else {
+            [regex]::Matches($content, [regex]::Escape($case.old)).Count
+        }
+        if ($anchorCount -ne 1) {
             throw "Mutation anchor for $($case.id) must match exactly once."
         }
-        [IO.File]::WriteAllText($file, $content.Replace($case.old, $case.new))
+        if ($case.regex) { $content = [regex]::Replace($content, $case.regex, $case.replacement) }
+        else { $content = $content.Replace($case.old, $case.new) }
+        [IO.File]::WriteAllText($file, $content)
     }
     Push-Location $source
     try {
