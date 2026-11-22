@@ -68,15 +68,18 @@ internal static class ProjectTextWorkflow
 
         if (edit.Instruction != null && savedAction == null)
         {
-            var configuration = run.RunProviders?.Single() ?? throw new InvalidOperationException("Provider unavailable.");
+            var configurations = run.RunProviders is { Length: > 0 } configuredProviders
+                ? configuredProviders : throw new InvalidOperationException("Provider unavailable.");
             proposalRoute = run.Models!.Workers![0];
             var bounds = run.ProviderBounds!;
-            var connection = (connect ?? throw new InvalidOperationException("Provider factory unavailable."))(configuration);
+            var providerConnections = configurations.Select(configuration =>
+                (connect ?? throw new InvalidOperationException("Provider factory unavailable."))(configuration)).ToArray();
             var catalog = new ModelCatalog();
-            var listing = await catalog.LoadAsync(connection, configuration.ManualModelIds, cancellationToken);
-            var router = new ModelRouter(catalog, [connection]);
-            _ = router.Bind(proposalRoute, bounds.MaxOutputTokens);
-            journal.SetRunProviderRoutes(listing.Models.Select(model => model.Route));
+            var listings = await Task.WhenAll(providerConnections.Select(connection =>
+                catalog.LoadAsync(connection, configurations.Single(configuration => configuration.Id == connection.Id).ManualModelIds,
+                    cancellationToken)));
+            var router = new ModelRouter(catalog, providerConnections, configurations);
+            journal.SetRunProviderRoutes(listings.SelectMany(listing => listing.Models).Select(model => model.Route));
             proposalTurns = new TrackedModelTurns(router, journal, bounds,
                 "Propose a replacement for the supplied fragment. Return only the exact replacement text without Markdown.");
         }
@@ -105,7 +108,7 @@ internal static class ProjectTextWorkflow
         var runner = new CodingRun(project.Root, scratch, integrationRef, 1);
         byte[]? expected = null;
         var task = new CodingTask(new("edit", $"Edit {path}", [], "Verify the exact replacement in the candidate"),
-            async tree =>
+            async (tree, waitWithoutSlot) =>
             {
                 var target = ResolveFile(tree, segments);
                 var bytes = await File.ReadAllBytesAsync(target, cancellationToken);
@@ -118,7 +121,7 @@ internal static class ProjectTextWorkflow
                     var alreadyWritten = hash == savedAction.ExpectedSha256;
                     if (!alreadyWritten && hash != savedAction.OriginalSha256)
                         throw new InvalidDataException("The interrupted proposal file changed.");
-                    await journal.WaitForApprovalAsync(savedAction.Id, cancellationToken);
+                    await waitWithoutSlot(() => journal.WaitForApprovalAsync(savedAction.Id, cancellationToken));
                     expected = alreadyWritten ? bytes : Replace(bytes, savedAction.ProposedText!);
                     if (Hash(expected) != savedAction.ExpectedSha256)
                         throw new InvalidDataException("The recovered bytes do not match the proposal.");
@@ -136,7 +139,16 @@ internal static class ProjectTextWorkflow
                     {
                         path, fragment = edit.Before, instruction = edit.Instruction, requiredText = edit.RequiredText
                     });
-                    var (route, turn) = await proposalTurns.TurnAsync(proposalRoute!, input, "worker", "edit", cancellationToken);
+                    var compact = CompactJson.Serialize(new
+                    {
+                        path,
+                        fragment = edit.Before,
+                        instruction = edit.Instruction,
+                        requiredText = edit.RequiredText
+                    });
+                    var (route, turn) = await proposalTurns.TurnAsync(proposalRoute!, input, "worker", "edit",
+                        cancellationToken, _ => compact, waitWithoutSlot: waitWithoutSlot,
+                        configuredFallback: run.Models?.Fallbacks?.Worker);
                     journal.RecordCodingEvent($"model edit {route.ConnectionId} {route.ModelId} {turn.RequestId}");
                     replacement = turn.Text;
                     if (!replacement.Contains(edit.RequiredText!, StringComparison.Ordinal) ||
@@ -151,7 +163,7 @@ internal static class ProjectTextWorkflow
                     var expectedHash = Hash(expected);
                     action = journal.BeginAction("task:edit", requestId, "apply proposed replacement", expectedHash,
                         target, requireApproval: true, proposedText: replacement, originalSha256: Hash(bytes));
-                    await journal.WaitForApprovalAsync(action.Id, cancellationToken);
+                    await waitWithoutSlot(() => journal.WaitForApprovalAsync(action.Id, cancellationToken));
                 }
                 await VerifyScopeAsync(tree);
                 if (Hash(await File.ReadAllBytesAsync(target, cancellationToken)) != Hash(bytes))
@@ -213,7 +225,8 @@ internal static class ProjectTextWorkflow
             checkpoint: () => journal.WaitUntilRunningAsync(cancellationToken), journal: journal,
             retainInterruptedWorktree: () => cancellationToken.IsCancellationRequested &&
                 journal.Snapshot()?.Lifecycle != RunLifecycle.Cancelled &&
-                journal.ActionsFor("task:edit").Length > 0);
+                journal.ActionsFor("task:edit").Length > 0,
+            cancellationToken: cancellationToken);
 
         async Task VerifyScopeAsync(string tree)
         {

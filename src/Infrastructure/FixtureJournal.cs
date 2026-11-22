@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text;
 using Harness.Core;
 
 namespace Harness.Infrastructure;
@@ -9,9 +10,13 @@ public sealed class FixtureJournal
         Dictionary<string, ModelBinding>? Bindings = null, ToolAction[]? Actions = null, PlannedTask[]? Plan = null, VerifiedIntegration? FinalIntegration = null, bool FinalPublished = false, TokenBudget? TokenBudget = null, int WorkerLimit = 2, ProjectContext? Project = null,
         Dictionary<string, ProjectModelProfile>? Profiles = null, ProviderConnection[]? Providers = null,
         ProviderCatalogStatus[]? ProviderCatalogs = null, VerifiedIntegration? FormatIntegration = null, bool FormatPublished = false, TaskPublication[]? TaskPublications = null, WorkerCandidate[]? WorkerCandidates = null,
-        ProjectModelProfile? ApplicationProfile = null);
+        ProjectModelProfile? ApplicationProfile = null, ModelProfileRevision[]? ProfileHistory = null,
+        bool WorkerLimitManual = false, ModelPriceRevision[]? PriceRevisions = null,
+        int PlanRevision = 0, long? PlanPolicyRevision = null, PlanRevisionSnapshot[]? PlanHistory = null);
 
     public sealed record WorkerCandidate(string Task, string Base, string Commit, string Worktree);
+    public sealed record PlanRevisionSnapshot(int Revision, long PolicyRevision, string RequestId,
+        PlannedTask[] Plan, string[] CompletedTasks, string[] PreservedActions, DateTimeOffset AcceptedAt);
 
     public WorkerCandidate[] WorkerCandidates()
     {
@@ -24,11 +29,14 @@ public sealed class FixtureJournal
         {
             var run = state.Run ?? throw new InvalidOperationException("No coding run.");
             var candidates = state.WorkerCandidates ?? [];
-            if (candidates.Any(entry => entry.Task == candidate.Task))
-                throw new InvalidOperationException("Worker candidate already recorded.");
-            Save(state with
+            var existing = Array.FindLastIndex(candidates, entry => entry.Task == candidate.Task);
+            if (existing >= 0 && candidates[existing] == candidate) return;
+            var updated = candidates.ToArray();
+            if (existing >= 0) updated[existing] = candidate;
+            else updated = [.. updated, candidate];
+            SaveWithStaffing(state with
             {
-                WorkerCandidates = [.. candidates, candidate],
+                WorkerCandidates = updated,
                 Run = Append(run, "Worker candidate ready", candidate.Commit, candidate.Task)
             });
         }
@@ -44,6 +52,7 @@ public sealed class FixtureJournal
     private WorkQueue? workQueue;
     private CancellationTokenSource? activeProjectCancellation;
     private TaskCompletionSource limitChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private TaskCompletionSource bindingChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private ModelRoute[] fixtureRoutes = [];
     private ModelRoute[] runProviderRoutes = [];
     private ModelRoute[] Routes() => [.. fixtureRoutes,
@@ -95,10 +104,15 @@ public sealed class FixtureJournal
                 if (update.Profile == null) return new("Provide a model profile.", run);
                 var routes = Routes().ToHashSet();
                 var profile = update.Profile;
+                var fallbackRoutes = new[]
+                {
+                    profile.Fallbacks?.Planner, profile.Fallbacks?.Worker, profile.Fallbacks?.Reviewer
+                }.OfType<ModelRoute>();
                 if (profile.Workers is { Length: > 20 } ||
                     profile.Workers?.Any(route => route == null || !routes.Contains(route)) == true ||
                     profile.Planner != null && !routes.Contains(profile.Planner) ||
-                    profile.Reviewer != null && !routes.Contains(profile.Reviewer))
+                    profile.Reviewer != null && !routes.Contains(profile.Reviewer) ||
+                    fallbackRoutes.Any(route => !routes.Contains(route)))
                     return new("Choose available model routes and up to 20 workers.", run);
                 return SaveModelProfile(command.Id, update.Project, profile, run);
             }
@@ -124,20 +138,25 @@ public sealed class FixtureJournal
                     if (string.IsNullOrWhiteSpace(edit.Instruction) || string.IsNullOrEmpty(edit.RequiredText))
                         return new("Provide an edit instruction and required replacement text.", run);
                     var route = profile?.Workers?.FirstOrDefault();
-                    if (route == null || !Routes().Contains(route) ||
-                        (state.Providers ?? []).FirstOrDefault(connection => connection.Id == route.ConnectionId) is not { } provider)
+                    if (route == null)
                         return new("Select a discovered provider as the first project worker.", run);
-                    providers = [provider];
+                    var editRoutes = new[] { route, profile?.Fallbacks?.Worker }.OfType<ModelRoute>().Distinct().ToArray();
+                    if (editRoutes.Any(candidate => fixtureRoutes.Contains(candidate)))
+                        return new("Select provider models for the project edit and its fallback.", run);
+                    var providerIds = editRoutes.Select(candidate => candidate.ConnectionId).ToHashSet(StringComparer.Ordinal);
+                    providers = (state.Providers ?? []).Where(provider => providerIds.Contains(provider.Id)).ToArray();
+                    if (providers.Length == 0)
+                        return new("Configure the project edit model or fallback provider connection first.", run);
                     bounds = new(8192, 1024);
                 }
                 run = new FixtureRun(Guid.NewGuid(), $"Edit {edit.Path}", 0, [],
                     Project: state.Project, Models: profile, RunProviders: providers, ProviderBounds: bounds, TextEdit: edit,
-                    Staffing: new(DateTimeOffset.UtcNow));
+                    Staffing: NewRunStaffing(), ProfileRevisions: CurrentProfileRevisions());
                 run = Append(run, "Goal", run.Goal);
                 var launch = new Reply("Project edit queued.", run, Project: state.Project);
                 Save(state with
                 {
-                    Run = run, WorkerLimit = 2, Plan = null, FinalIntegration = null, FinalPublished = false, FormatIntegration = null, FormatPublished = false, TaskPublications = null, WorkerCandidates = null,
+                    Run = run, WorkerLimit = state.WorkerLimitManual ? state.WorkerLimit : 2, Plan = null, FinalIntegration = null, FinalPublished = false, FormatIntegration = null, FormatPublished = false, TaskPublications = null, WorkerCandidates = null,
                     Bindings = null, TokenBudget = bounds == null ? null : new(bounds.TokenLimit, 0), Receipts = new(state.Receipts) { [command.Id] = launch }
                 });
                 return launch;
@@ -147,8 +166,7 @@ public sealed class FixtureJournal
                 if (coding || activeProjectCancellation != null || run is { Steps: < 20 }) return new("Finish the active run before launching CSV.", run);
                 if (state.Project == null) return new("Select a Git project and base revision first.", run);
                 var profile = EffectiveProfile();
-                var configured = new[] { profile?.Planner, profile?.Reviewer }.OfType<ModelRoute>()
-                    .Concat(profile?.Workers ?? []);
+                ModelRoute[] configured = profile == null ? [] : ProfileRoutes(profile);
                 ProviderConnection[]? providers = null;
                 ProviderRunBounds? bounds = null;
                 if (text != "/run-csv")
@@ -163,36 +181,104 @@ public sealed class FixtureJournal
                     else return new("Use /run-csv-live <token-limit> <max-output-tokens>.", run);
 
                     if (profile is not { Planner: not null, Reviewer: not null, Workers.Length: > 0 } ||
-                        configured.Any(route => fixtureRoutes.Contains(route) || !Routes().Contains(route)))
+                        configured.Any(route => fixtureRoutes.Contains(route)))
                         return new("Select discovered provider routes for planner, workers, and reviewer first.", run);
-                    var connectionIds = configured.Select(route => route.ConnectionId).ToHashSet();
+                    var connectionIds = configured.Select(route => route.ConnectionId).ToHashSet(StringComparer.Ordinal);
                     providers = (state.Providers ?? []).Where(provider => connectionIds.Contains(provider.Id)).ToArray();
-                    if (providers.Length != connectionIds.Count)
-                        return new("Provider configuration is incomplete.", run);
+                    if (providers.Length == 0)
+                        return new("Configure the selected model providers before launch.", run);
                 }
                 else if (configured.Any(route => !fixtureRoutes.Contains(route)))
                     return new("Offline CSV requires fixture model routes in the project profile.", run);
                 run = new FixtureRun(Guid.NewGuid(), "Verify a CSV round trip", 0, [],
                     Project: state.Project, ProjectCsv: true, Models: profile, RunProviders: providers, ProviderBounds: bounds,
-                    Staffing: new(DateTimeOffset.UtcNow));
+                    Staffing: NewRunStaffing(), ProfileRevisions: CurrentProfileRevisions());
                 run = Append(run, "Goal", run.Goal);
                 runProviderRoutes = [];
                 var launch = new Reply(providers == null ? "Offline CSV run queued." : "Provider-backed CSV run queued.", run, Project: state.Project);
                 Save(state with
                 {
-                    Run = run, WorkerLimit = 2, Plan = null, FinalIntegration = null, FinalPublished = false, FormatIntegration = null, FormatPublished = false, TaskPublications = null, WorkerCandidates = null,
+                    Run = run, WorkerLimit = state.WorkerLimitManual ? state.WorkerLimit : 2, Plan = null, FinalIntegration = null, FinalPublished = false, FormatIntegration = null, FormatPublished = false, TaskPublications = null, WorkerCandidates = null,
                     Bindings = null, TokenBudget = bounds == null ? null : new(bounds.TokenLimit, 0), Receipts = new(state.Receipts) { [command.Id] = launch }
                 });
+                return launch;
+            }
+            if (text.StartsWith("/plan-project ", StringComparison.Ordinal))
+            {
+                if (coding || activeProjectCancellation != null || run is { Steps: < 20 })
+                    return new("Finish the active run before planning another project.", run);
+                if (state.Project == null) return new("Select a Git project and base revision first.", run);
+                var goal = text[14..].Trim();
+                if (goal.Length == 0) return new("Use /plan-project <goal>.", run);
+                var profile = EffectiveProfile();
+                var route = profile?.Planner;
+                ModelRoute[] profileRoutes = profile == null ? [] : ProfileRoutes(profile);
+                if (route == null || profileRoutes.Any(candidate => fixtureRoutes.Contains(candidate)))
+                    return new("Select an available provider planner in Project models first.", run);
+                var providerIds = profileRoutes.Select(candidate => candidate.ConnectionId).ToHashSet(StringComparer.Ordinal);
+                var providers = (state.Providers ?? []).Where(connection => providerIds.Contains(connection.Id)).ToArray();
+                if (providers.Length == 0)
+                    return new("Configure the selected planner or its fallback provider connection first.", run);
+                var bounds = new ProviderRunBounds(32768, 4096);
+                run = new FixtureRun(Guid.NewGuid(), goal, 0, [], Project: state.Project, Models: profile,
+                    RunProviders: providers, ProviderBounds: bounds, Staffing: NewRunStaffing(), ProjectPlanning: true,
+                    ProfileRevisions: CurrentProfileRevisions());
+                run = Append(run, "Goal", goal);
+                var launch = new Reply("Project planning queued.", run, Project: state.Project,
+                    PlannerBinding: new(route, null, 0));
+                runProviderRoutes = [];
+                Save(state with
+                {
+                    Run = run, WorkerLimit = state.WorkerLimitManual ? state.WorkerLimit : 2, Plan = null, FinalIntegration = null, FinalPublished = false,
+                    FormatIntegration = null, FormatPublished = false, TaskPublications = null, WorkerCandidates = null,
+                    Bindings = null, TokenBudget = new(bounds.TokenLimit, 0),
+                    Receipts = new(state.Receipts) { [command.Id] = launch }
+                });
+                return launch;
+            }
+            if (text == "/execute-plan" || text.StartsWith("/execute-plan ", StringComparison.Ordinal))
+            {
+                if (run is not { ProjectPlanning: true, Steps: < 20 } || state.Plan is not { Length: > 0 })
+                    return new("Accept a project plan before dispatching it.", run);
+                if (run.ProjectExecution) return new("Project plan execution is already queued.", run);
+                if (run.Models?.Workers is not { Length: > 0 } workers ||
+                    ProfileRoutes(run.Models).Any(route => fixtureRoutes.Contains(route)) ||
+                    !ProfileRoutes(run.Models).Any(route => (run.RunProviders ?? []).Any(provider => provider.Id == route.ConnectionId)))
+                    return new("Configure available provider worker routes in Project models before dispatch.", run);
+                if (run.Models.Reviewer is not null && ProfileRoutes(run.Models).All(route =>
+                        !(run.RunProviders ?? []).Any(provider => provider.Id == route.ConnectionId)))
+                    return new("Configure the selected provider reviewer before dispatch.", run);
+                if (state.Plan.Any(task => task.Files is not { Count: > 0 }))
+                    return new("Every task must declare its tracked file ownership before dispatch.", run);
+                if (!TryParseProjectCheck(text, out var check))
+                    return new("Use /execute-plan \"<absolute .exe path>\" [arguments...]. The executable runs with the coordinator user's permissions.", run);
+                run = Append(run with { ProjectExecution = true, ExecutionCheck = check }, "Execution queued",
+                    $"{state.Plan.Length} tasks · check {check!.Executable}");
+                var launch = new Reply("Project plan execution queued. Each worker proposal will wait for approval.", run,
+                    Project: run.Project, Plan: state.Plan);
+                Save(state with { Run = run, Receipts = new(state.Receipts) { [command.Id] = launch } });
                 return launch;
             }
             if (text == "/profile" || text.StartsWith("/profile ", StringComparison.Ordinal))
                 return ModelProfile(command.Id, text, run, application: false);
             if (text == "/app-profile" || text.StartsWith("/app-profile ", StringComparison.Ordinal))
                 return ModelProfile(command.Id, text, run, application: true);
+            if (text == "/price" || text.StartsWith("/price ", StringComparison.Ordinal))
+                return Price(command.Id, text, run);
+            if (text == "/charge" || text.StartsWith("/charge ", StringComparison.Ordinal))
+                return ReconcileCharge(command.Id, text, run);
             if (text == "/help")
-                return new("/goal <text>, /run-csv, /run-csv-live, /status, /workers, /deadline, /planning, /usage, /report, /budget, /models, /model, /profile, /app-profile, /providers, /provider, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /help, /steer planner|task:<id> <message>. Plain text adds direction.", run);
+                return new("/goal <text>, /run-csv, /run-csv-live, /plan-project <goal>, /execute-plan \"<absolute .exe>\" [args], /status, /tasks, /task <id>, /workers, /estimate task:<id> <remaining-minutes>, /estimate-review task:<id> <remaining-minutes>, /deadline, /planning, /usage, /price [list|history|set], /charge <attempt> <amount> <currency>, /report, /budget, /models, /model, /profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /app-profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /providers, /provider capacity <id> <1..20|none>, /provider, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /help, /steer planner|task:<id> <message>. Use none to clear a fallback; project fallbacks otherwise inherit application settings. Plain text adds direction.", run);
+            if (text == "/tasks")
+                return InspectTasks(run);
+            if (text == "/task" || text.StartsWith("/task ", StringComparison.Ordinal))
+                return InspectTask(text, run);
             if (text == "/workers" || text.StartsWith("/workers ", StringComparison.Ordinal))
                 return Workers(command.Id, text, run);
+            if (text == "/estimate" || text.StartsWith("/estimate ", StringComparison.Ordinal))
+                return RemainingEffort(command.Id, text, run);
+            if (text == "/estimate-review" || text.StartsWith("/estimate-review ", StringComparison.Ordinal))
+                return RemainingReviewEffort(command.Id, text, run);
             if (text == "/deadline" || text.StartsWith("/deadline ", StringComparison.Ordinal))
                 return Deadline(command.Id, text, run);
             if (text == "/planning" || text.StartsWith("/planning ", StringComparison.Ordinal))
@@ -210,7 +296,8 @@ public sealed class FixtureJournal
             {
                 if (run == null || run.Steps < 20) return new("The run has no final report yet.", run);
                 var usage = UsageSummary.From(UsageFor(run));
-                var revision = state.FinalPublished ? state.FinalIntegration?.Candidate : null;
+                var revision = state.FinalPublished ? state.FinalIntegration?.Candidate :
+                    state.TaskPublications?.LastOrDefault(item => item.Published)?.Intent.Candidate;
                 var report = new RunReport(run.Id, run.Lifecycle, revision, usage);
                 return new($"{run.Lifecycle}. Accepted commit {revision ?? "unavailable"}. {UsageText.Detailed(usage)}",
                     run, usage, Report: report);
@@ -231,12 +318,14 @@ public sealed class FixtureJournal
             {
                 var summaries = (state.Providers ?? []).Select(provider =>
                 {
+                    var capacity = provider.MaxConcurrentTurns is { } maximum
+                        ? $" · max {maximum} concurrent turns" : " · concurrency unspecified";
                     if (provider.ManualModelIds is { } manual)
-                        return $"{provider.Id} · DeepSeek · manual · {manual.Length} models";
+                        return $"{provider.Id} · DeepSeek · manual · {manual.Length} models{capacity}";
                     var catalog = (state.ProviderCatalogs ?? []).FirstOrDefault(item => item.Id == provider.Id);
                     var freshness = catalog?.Failure ?? (catalog?.Snapshot == null ? "not refreshed" : "available");
                     var lastSuccess = catalog?.Snapshot is { } snapshot ? $" · last refreshed {snapshot.RefreshedAt.UtcDateTime:u}" : "";
-                    return $"{provider.Id} · DeepSeek · {freshness} · {catalog?.Snapshot?.Models.Count ?? 0} models{lastSuccess}";
+                    return $"{provider.Id} · DeepSeek · {freshness} · {catalog?.Snapshot?.Models.Count ?? 0} models{lastSuccess}{capacity}";
                 }).ToArray();
                 return new(summaries.Length == 0 ? "No provider connections configured." : string.Join("\n", summaries), run);
             }
@@ -245,30 +334,35 @@ public sealed class FixtureJournal
             {
                 var models = Routes();
                 return new(string.Join("\n", models.Select(route => $"{route.ConnectionId}/{route.ModelId}")), run,
-                    Project: state.Project, Models: models, Profile: SelectedProfile());
+                    Project: state.Project, Models: models, Profile: SelectedProfile(),
+                    ProfileHistory: ProfileRevisions("project", state.Project));
             }
             if (text.StartsWith("/model ", StringComparison.Ordinal))
                 return SwitchModel(command.Id, text, run);
             if (text == "/status")
+            {
+                RefreshProgressForecast();
+                run = state.Run;
                 return new(run == null ? "No fixture run." : run.Lifecycle != RunLifecycle.Running ?
-                    run.Lifecycle.ToString() : (coding || run.ProjectCsv || run.TextEdit != null) ? run.Events[^1].Text : $"Checkpoint {run.Steps}/20", run,
+                    run.Lifecycle.ToString() : (coding || run.ProjectCsv || run.TextEdit != null || run.ProjectPlanning) ? run.Events[^1].Text : $"Checkpoint {run.Steps}/20", run,
                     Usage: UsageSummary.From(UsageFor(run)), Workers: CurrentWorkers(run), Project: state.Project,
-                    PlannerBinding: state.Bindings?.GetValueOrDefault("planner"), Plan: state.Plan);
+                    PlannerBinding: state.Bindings?.GetValueOrDefault("planner"),
+                    Plan: PlanWithRemainingEffort(state, DateTimeOffset.UtcNow));
+            }
             if (text.StartsWith("/steer ", StringComparison.Ordinal))
             {
                 var parts = text.Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
-                if (parts.Length != 3 || (parts[1] != "planner" && parts[1] is not
-                    ("task:format" or "task:export" or "task:import")))
+                if (parts.Length != 3 || (parts[1] != "planner" && !IsBindingTarget(parts[1])))
                     return new("Use /steer planner|task:<id> <message>.", run);
                 return RecordDirection(command.Id, run, parts[1], parts[2]);
             }
             if (text == "/goal")
                 return new(run?.Goal ?? "No active goal.", run);
-            if ((coding || run is { ProjectCsv: true, Steps: < 20 }) &&
+            if ((coding || run is { ProjectCsv: true, Steps: < 20 } or { ProjectPlanning: true, Steps: < 20 }) &&
                 text.StartsWith("/goal ", StringComparison.Ordinal))
             {
                 if (run == null || run.Steps == 20 || state.Plan != null)
-                    return new("Goal can be revised before the CSV plan is accepted.", run);
+                    return new("Goal can be revised before the plan is accepted.", run);
                 var revised = Append(run with { Goal = text[6..].Trim() }, "Goal", text[6..].Trim());
                 var revision = new Reply("Goal revised.", revised);
                 Save(state with { Run = revised, Receipts = new(state.Receipts) { [command.Id] = revision } });
@@ -277,10 +371,10 @@ public sealed class FixtureJournal
             if (text.Length == 0 || (text.StartsWith('/') && !text.StartsWith("/goal ", StringComparison.Ordinal)))
                 return new("Use /help for available commands.", run);
 
-            if ((coding || activeProjectCancellation != null || run is { ProjectCsv: true, Steps: < 20 } or { TextEdit: not null, Steps: < 20 }) &&
+            if ((coding || activeProjectCancellation != null || run is { ProjectCsv: true, Steps: < 20 } or { TextEdit: not null, Steps: < 20 } or { ProjectPlanning: true, Steps: < 20 }) &&
                 text.StartsWith("/goal ", StringComparison.Ordinal))
                 return new("Wait for the current CSV run to settle.", run);
-            if ((coding || run is { ProjectCsv: true, Steps: < 20 }) && !text.StartsWith('/'))
+            if ((coding || run is { ProjectCsv: true, Steps: < 20 } or { ProjectPlanning: true, Steps: < 20 }) && !text.StartsWith('/'))
                 return RecordDirection(command.Id, run, "planner", text);
 
             string kind;
@@ -289,7 +383,7 @@ public sealed class FixtureJournal
             {
                 detail = text[6..].Trim();
                 if (run is null || run.Steps == 20)
-                    run = new(Guid.NewGuid(), detail, 0, [], Project: state.Project, Staffing: new(DateTimeOffset.UtcNow));
+                    run = new(Guid.NewGuid(), detail, 0, [], Project: state.Project, Staffing: NewRunStaffing());
                 else
                     run = run with { Goal = detail };
                 kind = "Goal";
@@ -306,7 +400,7 @@ public sealed class FixtureJournal
             var reply = new Reply(kind, run);
             var receipts = new Dictionary<Guid, Reply>(state.Receipts) { [command.Id] = reply };
             Save(state.Run?.Id != run.Id
-                ? state with { Run = run, WorkerLimit = 2, Plan = null, Receipts = receipts }
+                ? state with { Run = run, WorkerLimit = state.WorkerLimitManual ? state.WorkerLimit : 2, Plan = null, Receipts = receipts }
                 : state with { Run = run, Receipts = receipts });
             return reply;
         }
@@ -318,45 +412,292 @@ public sealed class FixtureJournal
 
     private Reply QueryUsage(string text, FixtureRun? run)
     {
-        var fields = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        const string help = "Use /usage [--all] [--run id] [--project path] [--since time] [--until time] [--timezone id] [--by model|role|connection|task|run|project] [--role planner|worker|reviewer] [--model connection/model] [--task id] [--attempt id] [--purpose \"operation purpose\"]. Quote paths and purpose text that contain spaces. Times may be ISO 8601 with an offset, or local wall time interpreted in --timezone.";
+        if (!TrySplitUsageQuery(text, out var fields))
+            return new(help, run);
         var filters = new Dictionary<string, string>(StringComparer.Ordinal);
-        const string help = "Use /usage [--by model|role|connection|task] [--role planner|worker|reviewer] [--model connection/model] [--task id].";
-        for (var offset = 1; offset < fields.Length; offset += 2)
+        for (var offset = 1; offset < fields.Length;)
         {
-            if (offset + 1 >= fields.Length || fields[offset] is not ("--by" or "--role" or "--model" or "--task") ||
+            if (fields[offset] == "--all")
+            {
+                if (!filters.TryAdd("--all", "true")) return new(help, run);
+                offset++;
+                continue;
+            }
+            if (offset + 1 >= fields.Length || fields[offset] is not ("--run" or "--project" or "--since" or "--until" or "--timezone" or
+                    "--by" or "--role" or "--model" or "--task" or "--attempt" or "--purpose") ||
                 fields[offset + 1].StartsWith("--", StringComparison.Ordinal) ||
                 !filters.TryAdd(fields[offset], fields[offset + 1]))
                 return new(help, run);
+            offset += 2;
         }
         var by = filters.GetValueOrDefault("--by");
         var role = filters.GetValueOrDefault("--role");
         var model = filters.GetValueOrDefault("--model");
         var task = filters.GetValueOrDefault("--task");
-        if (by is not (null or "model" or "role" or "connection" or "task") || role is not (null or "planner" or "worker" or "reviewer"))
+        var purpose = filters.GetValueOrDefault("--purpose");
+        if (purpose is { Length: 0 }) return new(help, run);
+        var allRuns = filters.ContainsKey("--all");
+        Guid? runId = null;
+        if (filters.TryGetValue("--run", out var runText))
+        {
+            if (!Guid.TryParse(runText, out var parsedRun)) return new(help, run);
+            runId = parsedRun;
+        }
+        string? projectPath = null;
+        if (filters.TryGetValue("--project", out var projectText))
+        {
+            if (string.IsNullOrWhiteSpace(projectText)) return new(help, run);
+            try { projectPath = CanonicalProjectPath(projectText); }
+            catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
+            { return new(help, run); }
+        }
+        var timeZoneId = filters.GetValueOrDefault("--timezone") ?? "UTC";
+        TimeZoneInfo timeZone;
+        try { timeZone = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId); }
+        catch (Exception error) when (error is TimeZoneNotFoundException or InvalidTimeZoneException or ArgumentException)
+        { return new(help, run); }
+        DateTimeOffset? since = null;
+        if (filters.TryGetValue("--since", out var sinceText))
+        {
+            if (!TryParseUsageInstant(sinceText, timeZone, out var parsedSince)) return new(help, run);
+            since = parsedSince;
+        }
+        DateTimeOffset? until = null;
+        if (filters.TryGetValue("--until", out var untilText))
+        {
+            if (!TryParseUsageInstant(untilText, timeZone, out var parsedUntil)) return new(help, run);
+            until = parsedUntil;
+        }
+        if (since is { } start && until is { } end && start > end) return new(help, run);
+        Guid? attemptId = null;
+        if (filters.TryGetValue("--attempt", out var attemptText))
+        {
+            if (!Guid.TryParse(attemptText, out var parsedAttempt)) return new(help, run);
+            attemptId = parsedAttempt;
+        }
+        if (by is not (null or "model" or "role" or "connection" or "task" or "run" or "project") ||
+            role is not (null or "planner" or "worker" or "reviewer"))
             return new(help, run);
 
-        var all = UsageFor(run);
+        var allAttempts = (state.Attempts ?? []).Where(attempt =>
+            attempt.Outcome is not (AttemptOutcome.Pending or AttemptOutcome.NotSent)).ToArray();
+        var historicalScope = allRuns || runId != null || projectPath != null || since != null || until != null || attemptId != null;
+        var all = historicalScope ? allAttempts : UsageFor(run);
         var firstByOperation = new HashSet<Guid>();
-        var retryIds = all.Where(attempt => !firstByOperation.Add(attempt.OperationId)).Select(attempt => attempt.Id).ToHashSet();
+        var retryIds = allAttempts.Where(attempt => !firstByOperation.Add(attempt.OperationId)).Select(attempt => attempt.Id).ToHashSet();
         var selected = all.Where(attempt => (role == null || attempt.Role == role) &&
-            (model == null || ModelKey(attempt) == model) && (task == null || attempt.TaskId == task)).ToArray();
+            (model == null || ModelKey(attempt) == model) && (task == null || attempt.TaskId == task) &&
+            (attemptId == null || attempt.Id == attemptId) &&
+            (purpose == null || string.Equals(attempt.Purpose, purpose, StringComparison.OrdinalIgnoreCase)) &&
+            (runId == null || attempt.RunId == runId) &&
+            (projectPath == null || attempt.ProjectRoot != null &&
+                string.Equals(CanonicalProjectPath(attempt.ProjectRoot), projectPath, StringComparison.OrdinalIgnoreCase)) &&
+            (since == null || attempt.CreatedAt >= since) && (until == null || attempt.CreatedAt <= until)).ToArray();
         var usage = UsageSummary.From(selected, retryIds);
         var groups = by == null ? [] : selected.GroupBy(attempt => by switch
             {
                 "role" => attempt.Role,
                 "connection" => attempt.Route.ConnectionId,
                 "task" => attempt.TaskId ?? "(no task)",
+                "run" => attempt.RunId.ToString("D"),
+                "project" => attempt.ProjectRoot ?? "(no project)",
                 _ => ModelKey(attempt)
             })
             .OrderBy(group => group.Key, StringComparer.Ordinal)
             .Select(group => new UsageGroup(group.Key, UsageSummary.From(group, retryIds))).ToArray();
-        var message = string.Join(Environment.NewLine, new[] { UsageText.Detailed(usage) }.Concat(
-            groups.Select(group => $"{group.Key} · {UsageText.Detailed(group.Usage)}")));
-        return new(message, run, usage, Breakdown: new(by, groups, role, model, task));
+        var details = selected.OrderBy(attempt => attempt.CreatedAt).ThenBy(attempt => attempt.Id)
+            .Select(UsageAttemptDetail.From).ToArray();
+        var filterSummary = new List<string>();
+        if (allRuns) filterSummary.Add("all runs and projects");
+        if (runId is { } selectedRun) filterSummary.Add($"run {selectedRun:D}");
+        if (projectPath != null) filterSummary.Add($"project {projectPath}");
+        if (since != null || until != null)
+            filterSummary.Add($"window {since?.ToString("O") ?? "beginning"} through {until?.ToString("O") ?? "now"} ({timeZoneId})");
+        var message = string.Join(Environment.NewLine,
+            (filterSummary.Count == 0 ? Array.Empty<string>() : [$"Filters · {string.Join("; ", filterSummary)}"])
+            .Append(UsageText.Detailed(usage))
+            .Concat(groups.Select(group => $"{group.Key} · {UsageText.Detailed(group.Usage)}"))
+            .Append(details.Length == 0 ? "Attempts: none" : "Attempts")
+            .Concat(details.Select(UsageText.Attempt)));
+        return new(message, run, usage, Breakdown: new(by, groups, role, model, task, details, purpose, attemptId,
+            runId, projectPath, since, until, timeZoneId, allRuns));
 
         static string ModelKey(ModelAttempt attempt) =>
             $"{attempt.Route.ConnectionId}/{attempt.ResolvedModel ?? attempt.Route.ModelId}";
     }
+
+    private static string CanonicalProjectPath(string path) =>
+        Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+
+    private static bool TryParseUsageInstant(string text, TimeZoneInfo timeZone, out DateTimeOffset instant)
+    {
+        if (HasExplicitOffset(text) && DateTimeOffset.TryParse(text, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AllowWhiteSpaces, out var withOffset))
+        {
+            instant = withOffset.ToUniversalTime();
+            return true;
+        }
+        if (!DateTime.TryParse(text, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AllowWhiteSpaces, out var localTime))
+        {
+            instant = default;
+            return false;
+        }
+        localTime = DateTime.SpecifyKind(localTime, DateTimeKind.Unspecified);
+        if (timeZone.IsInvalidTime(localTime) || timeZone.IsAmbiguousTime(localTime))
+        {
+            instant = default;
+            return false;
+        }
+        instant = new DateTimeOffset(localTime, timeZone.GetUtcOffset(localTime)).ToUniversalTime();
+        return true;
+    }
+
+    private static bool HasExplicitOffset(string text)
+    {
+        if (text.EndsWith('Z') || text.EndsWith('z')) return true;
+        var timeStart = Math.Max(text.IndexOf('T'), text.IndexOf(' '));
+        return timeStart >= 0 && Math.Max(text.LastIndexOf('+'), text.LastIndexOf('-')) > timeStart;
+    }
+
+    private static bool TrySplitUsageQuery(string text, out string[] fields)
+    {
+        var values = new List<string>();
+        var value = new StringBuilder();
+        var quoted = false;
+        var started = false;
+        foreach (var character in text)
+        {
+            if (character == '"')
+            {
+                quoted = !quoted;
+                started = true;
+            }
+            else if (char.IsWhiteSpace(character) && !quoted)
+            {
+                if (!started) continue;
+                values.Add(value.ToString());
+                value.Clear();
+                started = false;
+            }
+            else
+            {
+                value.Append(character);
+                started = true;
+            }
+        }
+        if (quoted)
+        {
+            fields = [];
+            return false;
+        }
+        if (started) values.Add(value.ToString());
+        fields = values.ToArray();
+        return fields.Length > 0;
+    }
+
+    private Reply Price(Guid commandId, string text, FixtureRun? run)
+    {
+        var fields = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        const string help = "Use /price list, /price history <connection> <model>, or /price set <connection> <model> <currency> <input-per-million> <output-per-million> [cached-input-per-million].";
+        if (fields.Length == 1 || fields is ["/price", "list"])
+        {
+            var latest = (state.PriceRevisions ?? []).GroupBy(price => price.Route)
+                .Select(group => group.OrderByDescending(price => price.Revision).First())
+                .OrderBy(price => price.Route.ConnectionId, StringComparer.Ordinal)
+                .ThenBy(price => price.Route.ModelId, StringComparer.Ordinal).ToArray();
+            return new(latest.Length == 0 ? "No model prices configured." : string.Join(Environment.NewLine,
+                latest.Select(FormatPrice)), run);
+        }
+        if (fields is ["/price", "history", var connection, var model])
+        {
+            var history = (state.PriceRevisions ?? []).Where(price => price.Route == new ModelRoute(connection, model))
+                .OrderBy(price => price.Revision).ToArray();
+            return new(history.Length == 0 ? "No price history for that exact model route." :
+                string.Join(Environment.NewLine, history.Select(FormatPrice)), run);
+        }
+        if (fields.Length is < 7 or > 8 || fields[1] != "set") return new(help, run);
+        var route = new ModelRoute(fields[2], fields[3]);
+        var currency = fields[4].ToUpperInvariant();
+        if (!Routes().Contains(route)) return new("Choose a model route from /models before setting its price.", run);
+        if (!ValidCurrency(currency) || !TryPriceRate(fields[5], out var input) ||
+            !TryPriceRate(fields[6], out var output) ||
+            (fields.Length == 8 && !TryPriceRate(fields[7], out _)))
+            return new(help + " Rates must be nonnegative decimal amounts in the selected currency per million tokens.", run);
+        decimal? cached = fields.Length == 8 && TryPriceRate(fields[7], out var cacheRate) ? cacheRate : null;
+        var revision = checked((state.PriceRevisions ?? []).Where(price => price.Route == route)
+            .Select(price => price.Revision).DefaultIfEmpty().Max() + 1);
+        var price = new ModelPriceRevision(route, revision, currency, input, output, cached, DateTimeOffset.UtcNow, commandId);
+        var reply = new Reply($"Saved price revision {revision}: {FormatPrice(price)}", run);
+        Save(state with
+        {
+            PriceRevisions = [.. state.PriceRevisions ?? [], price],
+            Receipts = new(state.Receipts) { [commandId] = reply }
+        });
+        return reply;
+
+        static string FormatPrice(ModelPriceRevision price) =>
+            $"{price.Route.ConnectionId}/{price.Route.ModelId} rev {price.Revision} · {price.Currency} " +
+            $"input {FormatRate(price.InputPerMillion)}/M · output {FormatRate(price.OutputPerMillion)}/M" +
+            (price.CachedInputPerMillion is { } cache ? $" · cached input {FormatRate(cache)}/M" : "") +
+            $" · saved {price.SavedAt:O}";
+
+        static string FormatRate(decimal rate) => rate.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private Reply ReconcileCharge(Guid commandId, string text, FixtureRun? run)
+    {
+        var fields = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        const string help = "Use /charge <attempt-id> <amount> <currency> to record a late provider-reported charge.";
+        if (fields.Length != 4 || !Guid.TryParse(fields[1], out var attemptId) ||
+            !decimal.TryParse(fields[2], System.Globalization.NumberStyles.AllowDecimalPoint,
+                System.Globalization.CultureInfo.InvariantCulture, out var amount) || amount < 0 ||
+            !ValidCurrency(fields[3].ToUpperInvariant()))
+            return new(help, run);
+        var attempts = (state.Attempts ?? []).ToArray();
+        var index = Array.FindIndex(attempts, attempt => attempt.Id == attemptId && attempt.RunId == run?.Id);
+        if (index < 0) return new("No attempt with that ID exists in the selected run.", run);
+        var existing = attempts[index].ProviderCharges ?? [];
+        var charge = new ProviderCharge(new(amount, fields[3].ToUpperInvariant()),
+            "manual provider reconciliation", DateTimeOffset.UtcNow, commandId);
+        var reply = new Reply($"Recorded provider charge {FormatMoney(charge.Amount.Amount)} {charge.Amount.Currency} for attempt {attemptId:D}. " +
+            "It replaces the estimate for spend while the original estimate and price revision remain in the ledger.", run);
+        Save(state with
+        {
+            Attempts = [.. attempts.Take(index), attempts[index] with { ProviderCharges = [.. existing, charge] }, .. attempts.Skip(index + 1)],
+            Receipts = new(state.Receipts) { [commandId] = reply }
+        });
+        return reply;
+    }
+
+    private ModelPriceRevision? CurrentPrice(ModelRoute route) => (state.PriceRevisions ?? [])
+        .Where(price => price.Route == route).OrderByDescending(price => price.Revision).FirstOrDefault();
+
+    private static CostEstimate? EstimateCost(ModelPriceRevision? price, TokenUsage? tokens)
+    {
+        if (price == null || tokens is not { Input: { } input, Output: { } output }) return null;
+        decimal inputCost;
+        if (price.CachedInputPerMillion is { } cachedRate)
+        {
+            if (tokens.CacheHitsIncludedInInput is not { } cacheHits || cacheHits < 0 || cacheHits > input) return null;
+            inputCost = checked((decimal)(input - cacheHits) * price.InputPerMillion + (decimal)cacheHits * cachedRate);
+        }
+        else inputCost = checked((decimal)input * price.InputPerMillion);
+        var amount = decimal.Round(checked((inputCost + (decimal)output * price.OutputPerMillion) / 1_000_000m),
+            6, MidpointRounding.AwayFromZero);
+        return new(new(amount, price.Currency), price.Revision, DateTimeOffset.UtcNow);
+    }
+
+    private static bool TryPriceRate(string text, out decimal rate) =>
+        decimal.TryParse(text, System.Globalization.NumberStyles.AllowDecimalPoint,
+            System.Globalization.CultureInfo.InvariantCulture, out rate) && rate >= 0;
+
+    private static bool ValidCurrency(string currency) => currency.Length == 3 &&
+        currency.All(character => character is >= 'A' and <= 'Z');
+
+    private static string FormatMoney(decimal amount) =>
+        amount.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture);
 
     private ProjectModelProfile? SelectedProfile() =>
         state.Project == null ? null : state.Profiles?.GetValueOrDefault(state.Project.Root.ToUpperInvariant());
@@ -367,10 +708,28 @@ public sealed class FixtureJournal
         var application = state.ApplicationProfile;
         if (project == null) return application;
         if (application == null) return project;
+        var projectFallbacks = project.Fallbacks ?? new ModelFallbackProfile();
+        var applicationFallbacks = application.Fallbacks ?? new ModelFallbackProfile();
         return new(project.Planner ?? application.Planner,
             project.Workers is { Length: > 0 } ? project.Workers : application.Workers,
-            project.Reviewer ?? application.Reviewer);
+            project.Reviewer ?? application.Reviewer, project.Revision,
+            new(projectFallbacks.Planner ?? applicationFallbacks.Planner,
+                projectFallbacks.Worker ?? applicationFallbacks.Worker,
+                projectFallbacks.Reviewer ?? applicationFallbacks.Reviewer));
     }
+
+    private static ModelRoute[] ProfileRoutes(ProjectModelProfile profile) =>
+        new[] { profile.Planner, profile.Reviewer, profile.Fallbacks?.Planner, profile.Fallbacks?.Worker, profile.Fallbacks?.Reviewer }
+            .OfType<ModelRoute>().Concat(profile.Workers ?? []).Distinct().ToArray();
+
+    private ModelProfileRevisionSnapshot CurrentProfileRevisions() =>
+        new(state.ApplicationProfile?.Revision ?? 0, SelectedProfile()?.Revision ?? 0);
+
+    private ModelProfileRevision[] ProfileRevisions(string scope, ProjectContext? project) =>
+        (state.ProfileHistory ?? []).Where(revision => revision.Scope == scope &&
+            (scope == "application" || project != null &&
+                string.Equals(revision.ProjectRoot, project.Root, StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(revision => revision.Revision).ToArray();
 
     private Reply ModelProfile(Guid id, string text, FixtureRun? run, bool application)
     {
@@ -378,12 +737,47 @@ public sealed class FixtureJournal
         if (!application && project == null) return new("Select a project first.", run);
         var profile = (application ? state.ApplicationProfile : SelectedProfile()) ?? new ProjectModelProfile();
         var command = application ? "/app-profile" : "/profile";
+        if (text == $"{command} history")
+        {
+            var history = ProfileRevisions(application ? "application" : "project", project);
+            var scope = application ? "application" : "project";
+            var message = history.Length == 0 ? $"No saved {scope} model profile revisions." :
+                string.Join(Environment.NewLine, history.Select(revision =>
+                    $"r{revision.Revision} · {revision.SavedAt.UtcDateTime:u} · command {revision.CommandId:D}"));
+            return new(message, run, Project: project, Profile: profile, ProfileHistory: history);
+        }
         if (text == command)
-            return new(JsonSerializer.Serialize(profile), run, Project: project, Models: Routes(), Profile: profile);
+            return new(JsonSerializer.Serialize(profile), run, Project: project, Models: Routes(), Profile: profile,
+                ProfileHistory: ProfileRevisions(application ? "application" : "project", project));
         var parts = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length < 3 || parts[1] is not ("planner" or "workers" or "reviewer") ||
+        var profileRole = parts.Length > 1 ? parts[1] : "";
+        var fallbackRole = profileRole switch
+        {
+            "planner-fallback" => "planner",
+            "worker-fallback" => "worker",
+            "reviewer-fallback" => "reviewer",
+            _ => null
+        };
+        var fallbackCommand = fallbackRole != null;
+        if (parts.Length < 3 || parts[1] is not ("planner" or "workers" or "reviewer" or
+                "planner-fallback" or "worker-fallback" or "reviewer-fallback") ||
             (parts[1] != "workers" && parts.Length != 3) || parts.Length > 22)
-            return new($"Use {command} planner|workers|reviewer <connection>/<model> [...].", run);
+            return new($"Use {command} planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback <connection>/<model> [...]. Use none to clear this profile's fallback; project profiles otherwise inherit the application fallback.", run);
+
+        if (fallbackCommand && parts[2] == "none")
+        {
+            var fallbacks = profile.Fallbacks ?? new ModelFallbackProfile();
+            profile = profile with
+            {
+                Fallbacks = fallbackRole switch
+                {
+                    "planner" => fallbacks with { Planner = null },
+                    "worker" => fallbacks with { Worker = null },
+                    _ => fallbacks with { Reviewer = null }
+                }
+            };
+            return SaveModelProfile(id, project, profile, run);
+        }
 
         var selected = new List<ModelRoute>();
         foreach (var key in parts.Skip(2))
@@ -396,7 +790,10 @@ public sealed class FixtureJournal
         {
             "planner" => profile with { Planner = selected[0] },
             "workers" => profile with { Workers = selected.ToArray() },
-            _ => profile with { Reviewer = selected[0] }
+            "reviewer" => profile with { Reviewer = selected[0] },
+            "planner-fallback" => profile with { Fallbacks = (profile.Fallbacks ?? new()) with { Planner = selected[0] } },
+            "worker-fallback" => profile with { Fallbacks = (profile.Fallbacks ?? new()) with { Worker = selected[0] } },
+            _ => profile with { Fallbacks = (profile.Fallbacks ?? new()) with { Reviewer = selected[0] } }
         };
         return SaveModelProfile(id, project, profile, run);
     }
@@ -405,24 +802,50 @@ public sealed class FixtureJournal
     {
         if (project == null)
         {
-            var applicationReply = new Reply("Application model profile saved.", run, Profile: profile);
-            Save(state with { ApplicationProfile = profile, Receipts = new(state.Receipts) { [id] = applicationReply } });
+            var revisionNumber = checked(Math.Max(state.ApplicationProfile?.Revision ?? 0,
+                (state.ProfileHistory ?? []).Where(item => item.Scope == "application")
+                    .Select(item => item.Revision).DefaultIfEmpty(0).Max()) + 1);
+            var savedProfile = profile with { Revision = revisionNumber, Workers = profile.Workers?.ToArray() };
+            var revision = new ModelProfileRevision("application", revisionNumber, DateTimeOffset.UtcNow, id, savedProfile);
+            ModelProfileRevision[] history = [.. state.ProfileHistory ?? [], revision];
+            var applicationReply = new Reply("Application model profile saved.", run,
+                Profile: savedProfile, ProfileHistory: history.Where(item => item.Scope == "application").ToArray());
+            Save(state with { ApplicationProfile = savedProfile, ProfileHistory = history,
+                Receipts = new(state.Receipts) { [id] = applicationReply } });
             return applicationReply;
         }
+        var projectKey = project.Root.ToUpperInvariant();
+        var currentProjectProfile = state.Profiles?.GetValueOrDefault(projectKey);
+        var projectRevisionNumber = checked(Math.Max(currentProjectProfile?.Revision ?? 0,
+            (state.ProfileHistory ?? []).Where(item => item.Scope == "project" &&
+                    string.Equals(item.ProjectRoot, project.Root, StringComparison.OrdinalIgnoreCase))
+                .Select(item => item.Revision).DefaultIfEmpty(0).Max()) + 1);
+        var projectProfile = profile with { Revision = projectRevisionNumber, Workers = profile.Workers?.ToArray() };
+        var projectRevision = new ModelProfileRevision("project", projectRevisionNumber, DateTimeOffset.UtcNow,
+            id, projectProfile, project.Root);
+        ModelProfileRevision[] nextHistory = [.. state.ProfileHistory ?? [], projectRevision];
         var profiles = new Dictionary<string, ProjectModelProfile>(state.Profiles ?? [])
         {
-            [project.Root.ToUpperInvariant()] = profile
+            [projectKey] = projectProfile
         };
-        var reply = new Reply("Project model profile saved.", run, Project: project, Profile: profile);
-        Save(state with { Profiles = profiles, Receipts = new(state.Receipts) { [id] = reply } });
+        var reply = new Reply("Project model profile saved.", run,
+            Project: project, Profile: projectProfile,
+            ProfileHistory: nextHistory.Where(item => item.Scope == "project" &&
+                string.Equals(item.ProjectRoot, project.Root, StringComparison.OrdinalIgnoreCase)).ToArray());
+        Save(state with { Profiles = profiles, ProfileHistory = nextHistory,
+            Receipts = new(state.Receipts) { [id] = reply } });
         return reply;
     }
 
     private Reply Workers(Guid id, string text, FixtureRun? run)
     {
         if (text == "/workers")
+        {
+            RefreshProgressForecast();
+            run = state.Run;
             return WorkerReply(run, CurrentWorkers(run));
-        if (run == null || run.Steps == 20) return new("No active run.", run);
+        }
+        if (run == null || run.Steps == 20) return SaveNextRunWorkerLimit(id, text, run);
         var staffing = ExistingStaffing(run);
         if (text == "/workers auto")
             return ChangeStaffing(id, run, staffing with { Manual = false }, "Worker ownership", "Auto");
@@ -432,6 +855,147 @@ public sealed class FixtureJournal
 
         return ChangeStaffing(id, run, staffing with { Manual = true }, "Worker limit",
             limit.ToString(System.Globalization.CultureInfo.InvariantCulture), limit);
+    }
+
+    private Reply RemainingEffort(Guid id, string text, FixtureRun? run)
+    {
+        const string usage = "Use /estimate task:<id> <remaining-minutes> with an integer between 1 and 1000000 minutes.";
+        var parts = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length != 3 || !parts[1].StartsWith("task:", StringComparison.Ordinal) || parts[1].Length == 5 ||
+            !int.TryParse(parts[2], System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out var minutes) ||
+            minutes is < 1 or > StaffingForecast.MaximumTaskEstimateMinutes)
+            return new(usage, run);
+        if (run == null || run.Steps == 20) return new("No active run.", run);
+        if (state.Plan is not { Length: > 0 } plan)
+            return new("There is no saved task plan to update.", run);
+
+        var taskId = parts[1][5..];
+        var taskIndex = Array.FindIndex(plan, task => task.Id == taskId);
+        if (taskIndex < 0) return new($"Task {taskId} is not in the active plan.", run, Plan: plan);
+        if (CompletedPlanTasks(state).Contains(taskId))
+            return new($"Task {taskId} is already integrated.", run, Plan: plan);
+        if (plan[taskIndex].ReviewEstimatedMinutes is { } reviewMinutes && minutes < reviewMinutes)
+            return new($"Total remaining effort for {taskId} cannot be lower than its {reviewMinutes}-minute review estimate.",
+                run, Plan: plan);
+
+        var priorMinutes = plan[taskIndex].EstimatedMinutes;
+        if (priorMinutes == minutes)
+        {
+            var current = CurrentWorkers(run);
+            var unchangedReply = new Reply($"Task {taskId} already has {minutes} remaining minutes.", run,
+                Workers: current, Plan: plan);
+            Save(state with { Receipts = new(state.Receipts) { [id] = unchangedReply } });
+            return unchangedReply;
+        }
+
+        var updatedPlan = plan.ToArray();
+        updatedPlan[taskIndex] = updatedPlan[taskIndex] with { EstimatedMinutes = minutes };
+        var oldValue = priorMinutes?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "unknown";
+        return UpdatePlanEffort(id, run, updatedPlan, taskId, "Task effort estimate",
+            $"{oldValue} to {minutes} remaining minutes", $"Updated {taskId} remaining effort to {minutes} minutes.");
+    }
+
+    private Reply RemainingReviewEffort(Guid id, string text, FixtureRun? run)
+    {
+        const string usage = "Use /estimate-review task:<id> <remaining-minutes> with an integer between 1 and 1000000 minutes.";
+        var parts = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length != 3 || !parts[1].StartsWith("task:", StringComparison.Ordinal) || parts[1].Length == 5 ||
+            !int.TryParse(parts[2], System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out var minutes) ||
+            minutes is < 1 or > StaffingForecast.MaximumTaskEstimateMinutes)
+            return new(usage, run);
+        if (run == null || run.Steps == 20) return new("No active run.", run);
+        if (run.Models?.Reviewer == null) return new("A reviewer is not configured for this run.", run);
+        if (state.Plan is not { Length: > 0 } plan)
+            return new("There is no saved task plan to update.", run);
+
+        var taskId = parts[1][5..];
+        var taskIndex = Array.FindIndex(plan, task => task.Id == taskId);
+        if (taskIndex < 0) return new($"Task {taskId} is not in the active plan.", run, Plan: plan);
+        if (CompletedPlanTasks(state).Contains(taskId))
+            return new($"Task {taskId} is already integrated.", run, Plan: plan);
+        if (plan[taskIndex].EstimatedMinutes is not { } totalMinutes)
+            return new($"Task {taskId} needs a total remaining estimate before its review estimate can be set.", run, Plan: plan);
+        if (minutes > totalMinutes)
+            return new($"Review effort for {taskId} cannot exceed its {totalMinutes}-minute total estimate.", run, Plan: plan);
+
+        var priorMinutes = plan[taskIndex].ReviewEstimatedMinutes;
+        if (priorMinutes == minutes)
+        {
+            var current = CurrentWorkers(run);
+            var unchanged = new Reply($"Task {taskId} already has {minutes} remaining review minutes.", run,
+                Workers: current, Plan: PlanWithRemainingEffort(state, DateTimeOffset.UtcNow));
+            Save(state with { Receipts = new(state.Receipts) { [id] = unchanged } });
+            return unchanged;
+        }
+
+        var updatedPlan = plan.ToArray();
+        updatedPlan[taskIndex] = updatedPlan[taskIndex] with { ReviewEstimatedMinutes = minutes };
+        var oldValue = priorMinutes?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "unknown";
+        return UpdatePlanEffort(id, run, updatedPlan, taskId, "Task review effort estimate",
+            $"{oldValue} to {minutes} remaining review minutes", $"Updated {taskId} remaining review effort to {minutes} minutes.");
+    }
+
+    private Reply UpdatePlanEffort(Guid id, FixtureRun run, PlannedTask[] updatedPlan, string taskId,
+        string eventKind, string eventText, string confirmation)
+    {
+        var previousStaffing = ExistingStaffing(run);
+        var estimateRun = Append(run, eventKind, eventText, taskId);
+        var forecastState = state with { Run = estimateRun, Plan = updatedPlan };
+        var staffing = ForecastStaffing(previousStaffing, forecastState) with
+        {
+            Version = checked(previousStaffing.Version + 1)
+        };
+        var limit = EffectiveWorkerLimit(staffing);
+        run = estimateRun with { Staffing = staffing };
+        run = RecordAutomaticLimit(run, limit);
+        var workerStatus = new WorkerStatus(workQueue?.Occupancy.Active ?? 0, limit, staffing);
+        var replyWithWorkers = WorkerReply(run, workerStatus);
+        var reply = new Reply($"{confirmation} {replyWithWorkers.Message}", run,
+            Workers: workerStatus, Plan: PlanWithRemainingEffort(forecastState with { Run = run }, DateTimeOffset.UtcNow));
+        var changedLimit = limit != state.WorkerLimit;
+        Save(state with
+        {
+            Run = run,
+            Plan = updatedPlan,
+            WorkerLimit = limit,
+            WorkerLimitManual = staffing.Manual,
+            Receipts = new(state.Receipts) { [id] = reply }
+        });
+        if (changedLimit) ApplyWorkerLimit(limit);
+        return reply;
+    }
+
+    private Reply SaveNextRunWorkerLimit(Guid id, string text, FixtureRun? run)
+    {
+        if (text == "/workers auto")
+        {
+            var staffing = new RunStaffing(DateTimeOffset.UtcNow);
+            var reply = new Reply("Worker limit set to Auto for the next run.", run,
+                Workers: new(0, 2, staffing));
+            Save(state with
+            {
+                WorkerLimit = 2,
+                WorkerLimitManual = false,
+                Receipts = new(state.Receipts) { [id] = reply }
+            });
+            return reply;
+        }
+        if (!int.TryParse(text.AsSpan(9), System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out var limit) || limit is < 1 or > 20)
+            return new("Use /workers with an integer from 1 through 20 or auto.", run,
+                Workers: CurrentWorkers(run));
+
+        var manual = new RunStaffing(DateTimeOffset.UtcNow, Manual: true);
+        var saved = new Reply("Worker limit saved for the next run.", run, Workers: new(0, limit, manual));
+        Save(state with
+        {
+            WorkerLimit = limit,
+            WorkerLimitManual = true,
+            Receipts = new(state.Receipts) { [id] = saved }
+        });
+        return saved;
     }
 
     private Reply Deadline(Guid id, string text, FixtureRun? run)
@@ -468,6 +1032,7 @@ public sealed class FixtureJournal
         run = Append(run with { Policy = policy }, "Planning policy", DescribePolicy(policy));
         var reply = new Reply(DescribePolicy(policy), run);
         Save(state with { Run = run, Receipts = new(state.Receipts) { [id] = reply } });
+        workQueue?.NotifyChanged();
         return reply;
     }
 
@@ -476,11 +1041,15 @@ public sealed class FixtureJournal
         (policy.Skill is { } skill ? $"{skill.Name} · SHA-256 {skill.Sha256}" : "Built-in decomposition") +
         (policy.Instructions == null ? "" : $"\nUser instructions: {policy.Instructions}");
 
+    private RunStaffing NewRunStaffing() => new(DateTimeOffset.UtcNow, Manual: state.WorkerLimitManual);
+
     private RunStaffing ExistingStaffing(FixtureRun run) => run.Staffing ??
-        new(DateTimeOffset.UtcNow, Manual: state.WorkerLimit != 2 || run.Events.Any(item => item.Kind == "Worker limit"));
+        new(DateTimeOffset.UtcNow, Manual: state.WorkerLimitManual || state.WorkerLimit != 2 ||
+            run.Events.Any(item => item.Kind == "Worker limit"));
 
     private WorkerStatus CurrentWorkers(FixtureRun? run) =>
-        new(workQueue?.Occupancy.Active ?? 0, state.WorkerLimit, run == null ? null : ExistingStaffing(run));
+        new(workQueue?.Occupancy.Active ?? 0, state.WorkerLimit,
+            run == null || run.Steps == 20 ? new(DateTimeOffset.UtcNow, Manual: state.WorkerLimitManual) : ExistingStaffing(run));
 
     private static Reply WorkerReply(FixtureRun? run, WorkerStatus status)
     {
@@ -499,7 +1068,8 @@ public sealed class FixtureJournal
         run = Append(run with { Staffing = staffing }, kind, detail);
         run = RecordAutomaticLimit(run, limit);
         var reply = WorkerReply(run, new(workQueue?.Occupancy.Active ?? 0, limit, staffing));
-        Save(state with { Run = run, WorkerLimit = limit, Receipts = new(state.Receipts) { [id] = reply } });
+        Save(state with { Run = run, WorkerLimit = limit, WorkerLimitManual = staffing.Manual,
+            Receipts = new(state.Receipts) { [id] = reply } });
         ApplyWorkerLimit(limit);
         return reply;
     }
@@ -507,14 +1077,330 @@ public sealed class FixtureJournal
     private static RunStaffing ForecastStaffing(RunStaffing staffing, State next)
     {
         if (next.Plan == null) return staffing with { Recommendation = null };
-        var completed = (next.TaskPublications ?? []).Where(item => item.Published).Select(item => item.Task)
-            .ToHashSet(StringComparer.Ordinal);
-        if (next.FormatPublished) completed.Add("format");
-        var remaining = next.FinalPublished ? [] : next.Plan.Where(task => !completed.Contains(task.Id))
+        var completed = CompletedPlanTasks(next);
+        var remaining = next.FinalPublished ? [] : PlanWithRemainingEffort(next, DateTimeOffset.UtcNow)
+            .Where(task => !completed.Contains(task.Id))
             .Select(task => task with { Prerequisites = task.Prerequisites.Where(id => !completed.Contains(id)).ToArray() })
             .ToArray();
-        return staffing with { Recommendation = StaffingForecast.Recommend(remaining, staffing.Deadline - DateTimeOffset.UtcNow) };
+        var capacity = ForecastProviderCapacity(next.Run);
+        return staffing with { Recommendation = StaffingForecast.Recommend(remaining,
+            staffing.Deadline - DateTimeOffset.UtcNow, capacity.MaximumTotalTurns, capacity.Reason,
+            reviewsEnabled: next.Run?.Models?.Reviewer != null,
+            maximumWorkerTurns: capacity.MaximumWorkerTurns,
+            maximumReviewerTurns: capacity.MaximumReviewerTurns,
+            maximumProviderTurns: capacity.MaximumTotalTurns) };
     }
+
+    private static PlannedTask[] PlanWithRemainingEffort(State snapshot, DateTimeOffset now)
+    {
+        var run = snapshot.Run;
+        if (snapshot.Plan == null || run == null) return snapshot.Plan ?? [];
+        var events = run.Events;
+        var completed = CompletedPlanTasks(snapshot);
+        return snapshot.Plan.Select(task =>
+        {
+            if (completed.Contains(task.Id) || task.EstimatedMinutes is not { } estimate) return task;
+            var target = $"task:{task.Id}";
+            var started = events.FirstOrDefault(item => item.Kind == "Coding" &&
+                item.Text.StartsWith($"started {task.Id} ", StringComparison.Ordinal));
+            if (started == null) return task;
+            var latestEstimate = events.LastOrDefault(item =>
+                (item.Kind is "Task effort estimate" or "Task review effort estimate") && item.Target == task.Id &&
+                item.Number > started.Number);
+            if (latestEstimate is { RecordedAt: null }) return task;
+            var baseline = latestEstimate?.RecordedAt ?? started.RecordedAt;
+            if (baseline == null) return task;
+
+            var elapsed = TimeSpan.Zero;
+            var workerElapsed = TimeSpan.Zero;
+            var reviewElapsed = TimeSpan.Zero;
+            var reviewBudget = run.Models?.Reviewer != null ? task.ReviewEstimatedMinutes : null;
+            var workerComplete = false;
+            var reviewComplete = false;
+            DateTimeOffset? activeSince = null;
+            var paused = false;
+            var phase = EffortPhase.Work;
+            var approvalActions = (snapshot.Actions ?? []).Where(action => action.RunId == run.Id &&
+                action.Target == target && action.Approval != ApprovalDecision.NotRequired)
+                .ToDictionary(action => action.Id);
+            var pendingApprovalActions = new HashSet<Guid>();
+            foreach (var item in events.Where(item => item.Number >= started.Number))
+            {
+                if (item.Kind == "Lifecycle" && item.Text == RunLifecycle.Paused.ToString())
+                {
+                    AddInterval(activeSince, item.RecordedAt);
+                    activeSince = null;
+                    paused = true;
+                    continue;
+                }
+                if (item.Kind == "Lifecycle" && item.Text == RunLifecycle.Cancelled.ToString())
+                {
+                    AddInterval(activeSince, item.RecordedAt);
+                    activeSince = null;
+                    paused = true;
+                    break;
+                }
+                if (item.Kind == "Lifecycle" && item.Text == RunLifecycle.Running.ToString())
+                {
+                    var pendingApproval = pendingApprovalActions.Count > 0;
+                    if (paused && !pendingApproval && phase != EffortPhase.Waiting) activeSince = item.RecordedAt;
+                    paused = false;
+                    continue;
+                }
+
+                if (item.Kind == "Coding" && item.Text.StartsWith($"started {task.Id} ", StringComparison.Ordinal))
+                {
+                    AddInterval(activeSince, item.RecordedAt);
+                    phase = EffortPhase.Work;
+                    workerComplete = false;
+                    reviewComplete = false;
+                    activeSince = item.RecordedAt;
+                    continue;
+                }
+
+                if (item.Kind == "Coding" && item.Target == task.Id &&
+                    item.Text.StartsWith($"review started {task.Id} ", StringComparison.Ordinal))
+                {
+                    AddInterval(activeSince, item.RecordedAt);
+                    phase = EffortPhase.Review;
+                    reviewComplete = false;
+                    activeSince = item.RecordedAt;
+                    continue;
+                }
+
+                if (item.Kind == "Coding" && item.Target == task.Id &&
+                    item.Text.StartsWith($"review ended {task.Id} ", StringComparison.Ordinal))
+                {
+                    AddInterval(activeSince, item.RecordedAt);
+                    activeSince = null;
+                    phase = EffortPhase.Waiting;
+                    reviewComplete = item.Text.EndsWith(" approved", StringComparison.Ordinal);
+                    if (item.Text.EndsWith(" rejected", StringComparison.Ordinal)) workerComplete = false;
+                    continue;
+                }
+
+                var approvalTarget = item.Target == target;
+                if (item.Kind == "Tool intent" && approvalTarget && item.ActionId is { } actionId &&
+                    approvalActions.ContainsKey(actionId))
+                {
+                    pendingApprovalActions.Add(actionId);
+                    AddInterval(activeSince, item.RecordedAt);
+                    activeSince = null;
+                    continue;
+                }
+                var candidateReady = item.Kind == "Worker candidate ready" && item.Target == task.Id;
+                var integrated = item.Kind == "Task integration published" && item.Target == task.Id ||
+                    item.Kind == "Coding" && item.Text.StartsWith($"integrated {task.Id} ", StringComparison.Ordinal);
+                if (candidateReady || integrated)
+                {
+                    AddInterval(activeSince, item.RecordedAt);
+                    activeSince = null;
+                    phase = EffortPhase.Waiting;
+                    if (candidateReady) workerComplete = true;
+                    continue;
+                }
+
+                if ((item.Kind is "Approval Allowed" or "Approval Denied") && approvalTarget &&
+                    item.ActionId is { } resolvedActionId && pendingApprovalActions.Remove(resolvedActionId) &&
+                    !paused && phase != EffortPhase.Waiting)
+                    activeSince = item.RecordedAt;
+            }
+            var effectiveNow = run.Steps >= 20 && events.LastOrDefault()?.RecordedAt is { } terminalAt
+                ? terminalAt : now;
+            if (!paused) AddInterval(activeSince, effectiveNow);
+            if (reviewBudget is { } reviewMinutes)
+            {
+                var workerMinutes = Math.Max(0, estimate - reviewMinutes - (int)Math.Floor(workerElapsed.TotalMinutes));
+                var reviewRemaining = reviewComplete ? 0 :
+                    Math.Max(0, reviewMinutes - (int)Math.Floor(reviewElapsed.TotalMinutes));
+                var remainingMinutes = Math.Max(1, workerComplete ? reviewRemaining : workerMinutes + reviewRemaining);
+                var remainingReviewMinutes = Math.Min(reviewRemaining, remainingMinutes);
+                return remainingMinutes == estimate && remainingReviewMinutes == reviewMinutes ? task : task with
+                {
+                    EstimatedMinutes = remainingMinutes,
+                    ReviewEstimatedMinutes = remainingReviewMinutes
+                };
+            }
+            var consumed = (int)Math.Min(estimate - 1L, Math.Floor(elapsed.TotalMinutes));
+            return consumed <= 0 ? task : task with { EstimatedMinutes = estimate - consumed };
+
+            void AddInterval(DateTimeOffset? from, DateTimeOffset? to)
+            {
+                if (from == null || to == null || to <= from || to <= baseline) return;
+                var effectiveStart = from < baseline ? baseline.Value : from.Value;
+                if (to <= effectiveStart) return;
+                var interval = to.Value - effectiveStart;
+                elapsed += interval;
+                if (phase == EffortPhase.Work) workerElapsed += interval;
+                else if (phase == EffortPhase.Review) reviewElapsed += interval;
+            }
+        }).ToArray();
+    }
+
+    private enum EffortPhase { Work, Review, Waiting }
+
+    private sealed record ForecastCapacity(int MaximumTotalTurns, int MaximumWorkerTurns,
+        int MaximumReviewerTurns, string? Reason);
+
+    private static ForecastCapacity ForecastProviderCapacity(FixtureRun? run)
+    {
+        if (run?.Models?.Workers is not { Length: > 0 } workers || run.RunProviders is not { Length: > 0 } providers)
+            return new(20, 20, 20, null);
+        var workerProviders = workers.Select(route => route.ConnectionId).Distinct(StringComparer.Ordinal).ToArray();
+        var configured = workerProviders.Select(id => providers.FirstOrDefault(provider => provider.Id == id)).ToArray();
+        // Missing or unspecified metadata cannot safely reduce the forecast's available capacity.
+        var workerCapacityKnown = configured.All(provider => provider?.MaxConcurrentTurns != null);
+        var maximumWorkerTurns = workerCapacityKnown
+            ? (int)Math.Min(20, configured.Sum(provider => provider!.MaxConcurrentTurns!.Value)) : 20;
+
+        var reviewerId = run.Models.Reviewer?.ConnectionId;
+        var reviewerProvider = reviewerId == null ? null : providers.FirstOrDefault(provider => provider.Id == reviewerId);
+        var reviewerCapacityKnown = reviewerId == null || reviewerProvider?.MaxConcurrentTurns != null;
+        var maximumReviewerTurns = reviewerId == null || !reviewerCapacityKnown
+            ? 20 : Math.Min(20, reviewerProvider!.MaxConcurrentTurns!.Value);
+
+        var allProviderIds = reviewerId == null
+            ? workerProviders
+            : workerProviders.Append(reviewerId).Distinct(StringComparer.Ordinal).ToArray();
+        var allProviders = allProviderIds.Select(id => providers.FirstOrDefault(provider => provider.Id == id)).ToArray();
+        var totalCapacityKnown = allProviders.All(provider => provider?.MaxConcurrentTurns != null);
+        var maximumTotalTurns = totalCapacityKnown
+            ? (int)Math.Min(20, allProviders.Sum(provider => provider!.MaxConcurrentTurns!.Value)) : 20;
+
+        var constraints = new List<string>();
+        if (maximumWorkerTurns < 20)
+            constraints.Add($"worker provider capacity allows at most {maximumWorkerTurns} worker turns");
+        if (reviewerId != null && maximumReviewerTurns < 20)
+            constraints.Add($"reviewer provider capacity allows at most {maximumReviewerTurns} review turns");
+        if (maximumTotalTurns < 20)
+            constraints.Add($"Provider capacity limits this forecast to at most {maximumTotalTurns} concurrent turns");
+        return new(maximumTotalTurns, maximumWorkerTurns, maximumReviewerTurns,
+            constraints.Count == 0 ? null : string.Join("; ", constraints) + ".");
+    }
+
+    private static HashSet<string> CompletedPlanTasks(State snapshot)
+    {
+        var completed = (snapshot.TaskPublications ?? []).Where(item => item.Published).Select(item => item.Task)
+            .ToHashSet(StringComparer.Ordinal);
+        if (snapshot.FormatPublished) completed.Add("format");
+        if (snapshot.Run != null)
+        {
+            foreach (var item in snapshot.Run.Events.Where(item => item.Text.StartsWith("integrated ", StringComparison.Ordinal)))
+            {
+                var parts = item.Text.Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length == 3) completed.Add(parts[1]);
+            }
+        }
+        if (snapshot.FinalPublished && snapshot.Plan != null)
+            completed.UnionWith(snapshot.Plan.Select(task => task.Id));
+        return completed;
+    }
+
+    private Reply InspectTasks(FixtureRun? run)
+    {
+        if (state.Plan is not { Length: > 0 }) return new("No saved task plan.", run);
+        var plan = PlanWithRemainingEffort(state, DateTimeOffset.UtcNow);
+        var lines = plan.Select(task =>
+        {
+            var status = TaskStatus(state, task);
+            var dependencies = task.Prerequisites.Count == 0
+                ? "none" : string.Join(", ", task.Prerequisites);
+            var effort = FormatTaskEffort(task);
+            return $"{task.Id} · {status} · depends on {dependencies} · remaining {effort}";
+        });
+        return new(string.Join(Environment.NewLine, lines), run, Plan: plan);
+    }
+
+    private Reply InspectTask(string text, FixtureRun? run)
+    {
+        var parts = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length != 2 || parts[0] != "/task")
+            return new("Use /task <id>.", run);
+        if (state.Plan is not { Length: > 0 }) return new("No saved task plan.", run);
+        var taskId = parts[1];
+        var task = PlanWithRemainingEffort(state, DateTimeOffset.UtcNow)
+            .SingleOrDefault(candidate => candidate.Id == taskId);
+        if (task == null) return new($"Task {taskId} is not in the active plan.", run, Plan: state.Plan);
+
+        var status = TaskStatus(state, task);
+        var dependencies = task.Prerequisites.Count == 0
+            ? "none" : string.Join(", ", task.Prerequisites);
+        var effort = task.EstimatedMinutes is { } minutes ? $"{minutes} minutes" : "unknown";
+        var reviewEffort = task.ReviewEstimatedMinutes is { } reviewMinutes
+            ? $"{reviewMinutes} minutes" : run?.Models?.Reviewer == null ? "not required" : "unknown";
+        var workerEffort = task.EstimatedMinutes is { } totalEffort && task.ReviewEstimatedMinutes is { } reviewShare
+            ? $"{Math.Max(0, totalEffort - reviewShare)} minutes" : run?.Models?.Reviewer == null ? effort : "unknown";
+        var binding = state.Bindings?.GetValueOrDefault($"task:{taskId}");
+        var route = binding?.Pending is { } pending
+            ? $"{FormatRoute(binding.Effective)} (pending {FormatRoute(pending)})"
+            : FormatRoute(binding?.Effective);
+        var candidate = (state.WorkerCandidates ?? []).LastOrDefault(item => item.Task == taskId);
+        var publication = (state.TaskPublications ?? []).LastOrDefault(item => item.Task == taskId);
+        var workspaceAction = (state.Actions ?? []).LastOrDefault(action => action.RunId == run?.Id &&
+            action.Target == $"task:{taskId}" && action.WorkspacePath != null);
+        var started = (run?.Events ?? []).LastOrDefault(item => item.Kind == "Coding" &&
+            item.Text.StartsWith($"started {taskId} ", StringComparison.Ordinal));
+        var evidence = new List<string>();
+        if (candidate != null)
+            evidence.Add($"Candidate commit {candidate.Commit} · worktree {candidate.Worktree}");
+        else if (started != null) evidence.Add($"Start event: {started.Text}");
+        if (publication != null)
+            evidence.Add($"Publication {(publication.Published ? "published" : "pending")}: {publication.Intent.Candidate}");
+        var blockers = new List<string>();
+        var pendingApprovals = (state.Actions ?? []).Where(action => action.RunId == run?.Id &&
+            action.Target == $"task:{taskId}" && action.Approval == ApprovalDecision.Pending).ToArray();
+        blockers.AddRange(pendingApprovals.Select(action => $"approval pending for {action.Operation}"));
+        var incompleteDependencies = task.Prerequisites.Where(id => !CompletedPlanTasks(state).Contains(id)).ToArray();
+        if (incompleteDependencies.Length > 0)
+            blockers.Add($"waiting for prerequisites: {string.Join(", ", incompleteDependencies)}");
+        if (run?.Lifecycle == RunLifecycle.Paused) blockers.Add("run is paused");
+        else if (run?.Lifecycle == RunLifecycle.Cancelled) blockers.Add("run was cancelled");
+        else if (run?.Steps == 20 && run.Lifecycle != RunLifecycle.Completed) blockers.Add("run ended before completion");
+        if (candidate != null && publication is not { Published: true } && !CompletedPlanTasks(state).Contains(taskId))
+            blockers.Add("candidate awaits integration publication");
+        if (blockers.Count == 0) blockers.Add("none recorded");
+
+        var details = new[]
+        {
+            $"Task {task.Id} · {status}",
+            $"Outcome: {task.Outcome}",
+            $"Acceptance: {task.Acceptance}",
+            $"Dependencies: {dependencies}",
+            $"Remaining estimate: {effort}",
+            $"Worker effort: {workerEffort}",
+            $"Reviewer effort: {reviewEffort}",
+            $"Worker route: {route}",
+            $"Worktree: {candidate?.Worktree ?? workspaceAction?.WorkspacePath ?? "not recorded"}",
+            $"Evidence: {(evidence.Count == 0 ? "none recorded" : string.Join("; ", evidence))}",
+            $"Blockers: {string.Join("; ", blockers)}"
+        };
+        return new(string.Join(Environment.NewLine, details), run, Plan: [task]);
+    }
+
+    private static string FormatTaskEffort(PlannedTask task)
+    {
+        if (task.EstimatedMinutes is not { } total) return "remaining unknown";
+        if (task.ReviewEstimatedMinutes is not { } review) return $"remaining {total} min";
+        return $"remaining {total} min ({Math.Max(0, total - review)} work + {review} review)";
+    }
+
+    private static string TaskStatus(State snapshot, PlannedTask task)
+    {
+        if (CompletedPlanTasks(snapshot).Contains(task.Id)) return "Integrated";
+        if ((snapshot.Actions ?? []).Any(action => action.RunId == snapshot.Run?.Id &&
+                action.Target == $"task:{task.Id}" && action.Approval == ApprovalDecision.Pending))
+            return "Approval pending";
+        var incomplete = task.Prerequisites.Where(id => !CompletedPlanTasks(snapshot).Contains(id)).ToArray();
+        if (incomplete.Length > 0) return $"Blocked by {string.Join(", ", incomplete)}";
+        if ((snapshot.WorkerCandidates ?? []).Any(candidate => candidate.Task == task.Id)) return "Candidate ready";
+        if ((snapshot.Run?.Events ?? []).Any(item => item.Kind == "Coding" &&
+                item.Text.StartsWith($"started {task.Id} ", StringComparison.Ordinal)))
+            return snapshot.Run?.Lifecycle == RunLifecycle.Paused ? "Paused" : "In progress";
+        return "Waiting";
+    }
+
+    private static string FormatRoute(ModelRoute? route) => route == null
+        ? "not assigned" : $"{route.ConnectionId}/{route.ModelId}";
 
     private void SaveWithStaffing(State next)
     {
@@ -530,8 +1416,16 @@ public sealed class FixtureJournal
         var limit = EffectiveWorkerLimit(staffing);
         run = RecordAutomaticLimit(run with { Staffing = staffing }, limit);
         var changedLimit = limit != state.WorkerLimit;
-        Save(next with { Run = run, WorkerLimit = limit });
+        Save(next with { Run = run, WorkerLimit = limit, WorkerLimitManual = staffing.Manual });
         if (changedLimit) ApplyWorkerLimit(limit);
+    }
+
+    private void RefreshProgressForecast()
+    {
+        if (state.Plan == null || state.Run is not { Steps: < 20 } run) return;
+        var previous = ExistingStaffing(run);
+        if (ForecastStaffing(previous, state) == previous) return;
+        SaveWithStaffing(state);
     }
 
     private int EffectiveWorkerLimit(RunStaffing staffing) => staffing.Manual ? state.WorkerLimit : staffing.Recommendation?.Workers ?? 2;
@@ -581,7 +1475,8 @@ public sealed class FixtureJournal
         actions[index] = action with { Approval = decision };
         run = Append(run, "Approval " + decision, action.Operation, action.Target, actionId: id);
         var reply = new Reply($"Approval {decision.ToString().ToLowerInvariant()} for {id:D}.", run);
-        Save(state with { Run = run, Actions = actions, Receipts = new(state.Receipts) { [commandId] = reply } });
+        SaveWithStaffing(state with { Run = run, Actions = actions, Receipts = new(state.Receipts) { [commandId] = reply } });
+        workQueue?.NotifyChanged();
         return reply;
     }
 
@@ -627,7 +1522,8 @@ public sealed class FixtureJournal
     {
         lock (gate)
         {
-            if (state.Run is not { Steps: < 20 } run || run.Id != runId || (!run.ProjectCsv && run.TextEdit == null))
+            if (state.Run is not { Steps: < 20 } run || run.Id != runId ||
+                (!run.ProjectCsv && run.TextEdit == null && !run.ProjectPlanning))
                 return null;
             if (activeProjectCancellation != null) throw new InvalidOperationException("A project run is already executing.");
             activeProjectCancellation = CancellationTokenSource.CreateLinkedTokenSource(serverToken);
@@ -670,6 +1566,7 @@ public sealed class FixtureJournal
         run = Append(run, "Direction recorded", text, target, id);
         var reply = new Reply($"Direction recorded for {target}.", run);
         Save(state with { Run = run, Receipts = new(state.Receipts) { [id] = reply } });
+        workQueue?.NotifyChanged();
         return reply;
     }
 
@@ -787,6 +1684,86 @@ public sealed class FixtureJournal
         lock (gate) return state.Plan;
     }
 
+    public int CurrentPlanRevision()
+    {
+        lock (gate) return AcceptedPlanRevision(state);
+    }
+
+    public long CurrentPlanPolicyRevision()
+    {
+        lock (gate) return AcceptedPolicyRevision(state);
+    }
+
+    public PlanRevisionSnapshot[] PlanHistory()
+    {
+        lock (gate) return (state.PlanHistory ?? []).ToArray();
+    }
+
+    public bool PlanRevisionNeeded()
+    {
+        lock (gate) return PlanRevisionNeeded(state);
+    }
+
+    public bool PlanRevisionRequestedAtBoundary()
+    {
+        lock (gate) return PlanRevisionNeeded(state);
+    }
+
+    public bool CanAcceptPlanRevisionAtBoundary()
+    {
+        lock (gate)
+        {
+            if (!PlanRevisionNeeded(state) || state.Plan == null) return false;
+            var completed = CompletedPlanTasks(state);
+            var unfinished = state.Plan.Where(task => !completed.Contains(task.Id)).Select(task => task.Id).ToHashSet(StringComparer.Ordinal);
+            return !(state.TaskPublications ?? []).Any(entry => !entry.Published) &&
+                !(state.WorkerCandidates ?? []).Any(candidate => unfinished.Contains(candidate.Task)) &&
+                !(state.Actions ?? []).Any(action => action.RunId == state.Run?.Id &&
+                    action.Target.StartsWith("task:", StringComparison.Ordinal) &&
+                    unfinished.Contains(action.Target[5..]) && action.VerifiedSha256 == null);
+        }
+    }
+
+    public string[] TasksToResumeBeforePlanRevision()
+    {
+        lock (gate)
+        {
+            if (!PlanRevisionNeeded(state) || state.Plan == null) return [];
+            var completed = CompletedPlanTasks(state);
+            var recoverable = (state.WorkerCandidates ?? []).Where(candidate => !completed.Contains(candidate.Task))
+                .Select(candidate => candidate.Task)
+                .Concat((state.Actions ?? []).Where(action => action.RunId == state.Run?.Id &&
+                        action.Target.StartsWith("task:", StringComparison.Ordinal) && action.VerifiedSha256 == null)
+                    .Select(action => action.Target[5..]));
+            return recoverable.Distinct(StringComparer.Ordinal).ToArray();
+        }
+    }
+
+    private static bool PlanRevisionNeeded(State snapshot)
+    {
+        if (snapshot.Plan is not { Length: > 0 } || snapshot.Run is not { Steps: < 20 } run) return false;
+        var completed = CompletedPlanTasks(snapshot);
+        if (snapshot.Plan.All(task => completed.Contains(task.Id))) return false;
+        return AcceptedPolicyRevision(snapshot) != (run.Policy?.Revision ?? 0) ||
+            PendingFor(run.Events, "planner").Length > 0;
+    }
+
+    private static int AcceptedPlanRevision(State snapshot) => snapshot.Plan == null ? 0 :
+        snapshot.PlanRevision > 0 ? snapshot.PlanRevision : Math.Max(1, snapshot.PlanHistory?.Length ?? 0);
+
+    private static long AcceptedPolicyRevision(State snapshot)
+    {
+        if (snapshot.PlanPolicyRevision is { } revision) return revision;
+        var accepted = snapshot.Run?.Events.LastOrDefault(item => item.Kind == "Plan accepted");
+        const string marker = "policy revision ";
+        if (accepted != null)
+        {
+            var index = accepted.Text.LastIndexOf(marker, StringComparison.Ordinal);
+            if (index >= 0 && long.TryParse(accepted.Text[(index + marker.Length)..], out revision)) return revision;
+        }
+        return 0;
+    }
+
     public void SavePlan(PlannedTask[] plan)
     {
         lock (gate)
@@ -810,8 +1787,68 @@ public sealed class FixtureJournal
             SaveWithStaffing(state with
             {
                 Plan = plan,
+                PlanRevision = 1,
+                PlanPolicyRevision = run.Policy?.Revision ?? 0,
+                PlanHistory = [new(1, run.Policy?.Revision ?? 0, requestId, plan, [], [], DateTimeOffset.UtcNow)],
                 Run = Append(run, "Plan accepted", $"{plan.Length} tasks · policy revision {run.Policy?.Revision ?? 0}",
                     requestId: requestId)
+            });
+            return true;
+        }
+    }
+
+    public bool TryAcceptPlanRevision(FixtureRun basis, PlannedTask[] previousPlan, int previousRevision,
+        PlannedTask[] revisedTasks, RunEvent[] messages, string requestId)
+    {
+        lock (gate)
+        {
+            var run = state.Run;
+            if (run == null || run.Id != basis.Id || run.Steps == 20 || state.Plan == null ||
+                AcceptedPlanRevision(state) != previousRevision ||
+                !JsonSerializer.Serialize(state.Plan).Equals(JsonSerializer.Serialize(previousPlan), StringComparison.Ordinal) ||
+                run.Goal != basis.Goal || run.Policy?.Revision != basis.Policy?.Revision ||
+                run.Staffing?.Version != basis.Staffing?.Version || !PlanRevisionNeeded(state) ||
+                !CanAcceptPlanRevisionAtBoundary() || !PendingFor(run.Events, "planner").SequenceEqual(messages))
+                return false;
+
+            var completed = CompletedPlanTasks(state);
+            if (completed.Any(id => !previousPlan.Any(task => task.Id == id)) || revisedTasks.Length == 0 ||
+                revisedTasks.Any(task => previousPlan.Any(old => old.Id == task.Id) ||
+                    task.Prerequisites.Any(id => previousPlan.Any(old => old.Id == id) && !completed.Contains(id))))
+                return false;
+
+            var merged = previousPlan.Where(task => completed.Contains(task.Id)).Concat(revisedTasks).ToArray();
+            try { _ = new WorkQueue(merged); }
+            catch (ArgumentException) { return false; }
+
+            var revision = checked(previousRevision + 1);
+            var policyRevision = run.Policy?.Revision ?? 0;
+            var history = (state.PlanHistory ?? []).ToList();
+            if (history.Count == 0)
+                history.Add(new(previousRevision, AcceptedPolicyRevision(state), "legacy", previousPlan,
+                    completed.Where(id => previousPlan.Any(task => task.Id == id)).ToArray(), [], DateTimeOffset.UtcNow));
+            var preservedActions = (state.Actions ?? []).Where(action => action.RunId == run.Id &&
+                    action.Target.StartsWith("task:", StringComparison.Ordinal))
+                .Select(action => action.Id.ToString("D")).Distinct(StringComparer.Ordinal).ToArray();
+            var snapshot = new PlanRevisionSnapshot(revision, policyRevision, requestId, merged,
+                completed.Where(id => previousPlan.Any(task => task.Id == id)).Order(StringComparer.Ordinal).ToArray(),
+                preservedActions, DateTimeOffset.UtcNow);
+            history.Add(snapshot);
+
+            var oldRemaining = previousPlan.Where(task => !completed.Contains(task.Id)).Select(task => task.Id).ToHashSet(StringComparer.Ordinal);
+            var newIds = revisedTasks.Select(task => task.Id).ToHashSet(StringComparer.Ordinal);
+            var added = newIds.Except(oldRemaining, StringComparer.Ordinal).Order(StringComparer.Ordinal);
+            var removed = oldRemaining.Except(newIds, StringComparer.Ordinal).Order(StringComparer.Ordinal);
+            var detail = $"revision {revision} · policy revision {policyRevision} · kept {snapshot.CompletedTasks.Length} completed · " +
+                $"added [{string.Join(",", added)}] · replaced [{string.Join(",", removed)}]";
+            run = AppendDeliveries(run, messages, requestId);
+            SaveWithStaffing(state with
+            {
+                Plan = merged,
+                PlanRevision = revision,
+                PlanPolicyRevision = policyRevision,
+                PlanHistory = history.ToArray(),
+                Run = Append(run, "Plan revised", detail, requestId: requestId)
             });
             return true;
         }
@@ -822,19 +1859,22 @@ public sealed class FixtureJournal
         lock (gate)
         {
             if (state.Run != null) throw new InvalidOperationException("CSV fixture requires a new journal.");
-            var run = new FixtureRun(Guid.NewGuid(), "Verify a CSV round trip", 0, [], Staffing: new(DateTimeOffset.UtcNow));
+            var run = new FixtureRun(Guid.NewGuid(), "Verify a CSV round trip", 0, [], Staffing: NewRunStaffing());
             Save(state with { Run = Append(run, "Goal", run.Goal) });
         }
     }
 
-    public void RecordCodingEvent(string text, bool terminal = false)
+    public void RecordCodingEvent(string text, bool terminal = false, string? target = null,
+        DateTimeOffset? recordedAt = null)
     {
         lock (gate)
         {
             var run = state.Run ?? throw new InvalidOperationException("No coding run.");
             if (terminal && run.Lifecycle == RunLifecycle.Cancelled) return;
             if (terminal) run = run with { Steps = 20, Lifecycle = text == "completed" ? RunLifecycle.Completed : RunLifecycle.Rejected };
-            Save(state with { Run = Append(run, "Coding", text) });
+            var next = state with { Run = Append(run, "Coding", text, target, recordedAt: recordedAt) };
+            if (terminal || state.Plan == null) Save(next);
+            else SaveWithStaffing(next);
         }
     }
 
@@ -890,6 +1930,8 @@ public sealed class FixtureJournal
             if (previous != null && (previous.CredentialTarget != connection.CredentialTarget ||
                 (previous.ManualModelIds == null) != (connection.ManualModelIds == null)))
                 catalog = catalog.Where(item => item.Id != connection.Id).ToArray();
+            if (previous != null && connection.MaxConcurrentTurns == null)
+                connection = connection with { MaxConcurrentTurns = previous.MaxConcurrentTurns };
             if (previous?.ManualModelIds != null && connection.ManualModelIds != null)
                 connection = connection with { ManualModelIds = previous.ManualModelIds };
             var nextCommand = connection.ManualModelIds == null ? "refresh" : "set-models";
@@ -922,6 +1964,29 @@ public sealed class FixtureJournal
         }
     }
 
+    public Reply SaveProviderCapacity(Guid commandId, string id, int? maximumConcurrentTurns)
+    {
+        lock (gate)
+        {
+            if (state.Receipts.TryGetValue(commandId, out var saved)) return saved;
+            if (maximumConcurrentTurns is < 1 or > 20)
+                return new("Provider concurrency must be an integer from 1 through 20, or none.", state.Run);
+            var providers = state.Providers ?? [];
+            var existing = providers.FirstOrDefault(provider => provider.Id == id);
+            if (existing == null) return new("Provider connection not configured.", state.Run);
+            var updated = existing with { MaxConcurrentTurns = maximumConcurrentTurns };
+            var reply = new Reply(maximumConcurrentTurns is { } limit
+                ? $"Provider {id} capacity saved at {limit} concurrent turn{(limit == 1 ? "" : "s")}. New runs will use this capacity."
+                : $"Provider {id} capacity cleared. New runs will treat its capacity as unspecified.", state.Run);
+            Save(state with
+            {
+                Providers = providers.Select(provider => provider.Id == id ? updated : provider).ToArray(),
+                Receipts = new(state.Receipts) { [commandId] = reply }
+            });
+            return reply;
+        }
+    }
+
     public Reply SaveProviderRefresh(Guid? commandId, ProviderConnection connection, CatalogSnapshot? snapshot, string? failure)
     {
         lock (gate)
@@ -947,19 +2012,37 @@ public sealed class FixtureJournal
         lock (gate) runProviderRoutes = routes.Distinct().ToArray();
     }
 
-    private ModelRoute[] RunRoutes() => state.Run?.RunProviders == null ? fixtureRoutes : runProviderRoutes;
+    private ModelRoute[] RunRoutes() => state.Run?.RunProviders == null ? fixtureRoutes :
+        runProviderRoutes.Length == 0 ? Routes() : runProviderRoutes;
 
     public void SetCatalog(IEnumerable<ModelRoute> entries)
     {
         lock (gate) fixtureRoutes = entries.Distinct().ToArray();
     }
 
-    private static bool IsBindingTarget(string target) =>
-        target is "planner" or "reviewer" or "task:format" or "task:export" or "task:import";
+    public async Task WaitForModelBindingChangeAsync(string target, ModelRoute rejectedRoute, CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            Task wait;
+            lock (gate)
+            {
+                if (state.Bindings?.GetValueOrDefault(target)?.Pending is { } pending && pending != rejectedRoute)
+                    return;
+                wait = bindingChanged.Task;
+            }
+            await wait.WaitAsync(cancellationToken);
+        }
+    }
+
+    private bool IsBindingTarget(string target) => target is "planner" or "reviewer" or "task:format" or "task:export" or "task:import" ||
+        target.StartsWith("task:", StringComparison.Ordinal) &&
+        ((state.Plan ?? []).Any(task => task.Id == target[5..]) ||
+            target == "task:edit" && state.Run?.TextEdit != null);
 
     private Reply SwitchModel(Guid id, string text, FixtureRun? run)
     {
-        if (run is null || (!coding && !run.ProjectCsv) || run.Steps == 20) return new("No active coding run.", run);
+        if (run is null || (!coding && !run.ProjectCsv && !run.ProjectPlanning) || run.Steps == 20) return new("No active coding run.", run);
         var parts = text.Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length != 3 || !IsBindingTarget(parts[1]))
             return new("Use /model planner|reviewer|task:<id> <connection>/<model>.", run);
@@ -973,6 +2056,9 @@ public sealed class FixtureJournal
         run = Append(run, "Model switch queued", parts[2], parts[1]);
         var reply = new Reply("Model switch queued for the next turn.", run);
         Save(state with { Run = run, Bindings = bindings, Receipts = new(state.Receipts) { [id] = reply } });
+        var previous = bindingChanged;
+        bindingChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        previous.TrySetResult();
         return reply;
     }
 
@@ -1015,7 +2101,8 @@ public sealed class FixtureJournal
         return reserve;
     }
 
-    public ModelAttempt BeginBoundAttempt(ModelRoute defaultRoute, string role, string? taskId, long? required = null)
+    public ModelAttempt BeginBoundAttempt(ModelRoute defaultRoute, string role, string? taskId, long? required = null,
+        Func<ModelRoute, long?>? prepare = null, ModelRoute? fallbackRoute = null, string? purpose = null)
     {
         lock (gate)
         {
@@ -1031,21 +2118,61 @@ public sealed class FixtureJournal
                 action.VerifiedSha256 == null))
                 throw new InvalidOperationException("The previous tool action is unresolved.");
 
-            var selected = binding.Pending ?? binding.Effective ?? defaultRoute;
-            if (!RunRoutes().Contains(selected)) throw new InvalidOperationException("Selected model route is unavailable.");
+            var requested = binding.Pending ?? binding.Effective ?? defaultRoute;
+            var selected = requested;
+            var fallbackApplied = false;
+            string? fallbackReason = null;
+            long reservation;
+            try
+            {
+                reservation = ReserveFor(selected);
+            }
+            catch (ModelCapabilityException error) when (fallbackRoute is { } configured && configured != requested)
+            {
+                if (!RunRoutes().Contains(configured))
+                    throw new ModelCapabilityException(
+                        $"Model {requested.ConnectionId}/{requested.ModelId} cannot perform the requested operation, and its configured fallback " +
+                        $"{configured.ConnectionId}/{configured.ModelId} is unavailable. Choose another route with a /model command.",
+                        requested, "fallback_unavailable");
+                selected = configured;
+                try { reservation = ReserveFor(selected); }
+                catch (ModelCapabilityException fallbackError)
+                {
+                    throw new ModelCapabilityException(
+                        $"The configured fallback {selected.ConnectionId}/{selected.ModelId} for {requested.ConnectionId}/{requested.ModelId} " +
+                        $"cannot perform the requested operation: {fallbackError.Message}", selected, fallbackError.Capability);
+                }
+                fallbackApplied = true;
+                fallbackReason = error.Capability;
+            }
             var generation = checked(binding.Generation + 1);
             bindings[target] = new(selected, null, generation);
-            if (binding.Pending != null)
+            if (fallbackApplied)
+                run = Append(run, "Model fallback applied",
+                    $"{requested.ConnectionId}/{requested.ModelId} -> {selected.ConnectionId}/{selected.ModelId} ({fallbackReason})", target);
+            else if (binding.Pending != null)
                 run = Append(run, "Model switch applied", $"{selected.ConnectionId}/{selected.ModelId}", target);
             var attempt = new ModelAttempt(Guid.NewGuid(), Guid.NewGuid(), run.Id, role, taskId, selected,
-                DateTimeOffset.UtcNow, BindingTarget: target, BindingGeneration: generation, ReservedTokens: ReserveTokens(required));
+                DateTimeOffset.UtcNow, BindingTarget: target, BindingGeneration: generation, ReservedTokens: reservation,
+                RequestedRoute: requested, PriceRevision: CurrentPrice(selected), Purpose: purpose ??
+                    (taskId == null ? role : $"{role} task {taskId}"), ProjectRoot: run.Project?.Root);
             Save(state with { Run = run, Bindings = bindings, Attempts = [.. state.Attempts ?? [], attempt] });
             return attempt;
+
+            long ReserveFor(ModelRoute candidate)
+            {
+                if (!RunRoutes().Contains(candidate))
+                    throw new ModelCapabilityException(
+                        $"Model {candidate.ConnectionId}/{candidate.ModelId} cannot perform the requested operation: the route is unavailable.",
+                        candidate, "route_unavailable");
+                return ReserveTokens(prepare == null ? required : prepare(candidate));
+            }
         }
     }
 
     public ToolAction BeginAction(string target, string requestId, string operation, string expectedSha256,
-        string? workspacePath = null, bool requireApproval = false, string? proposedText = null, string? originalSha256 = null)
+        string? workspacePath = null, bool requireApproval = false, string? proposedText = null,
+        string? originalSha256 = null, string? originalText = null)
     {
         lock (gate)
         {
@@ -1060,8 +2187,8 @@ public sealed class FixtureJournal
                 throw new InvalidOperationException("Tool action was already recorded.");
             var entry = new ToolAction(Guid.NewGuid(), run.Id, target, attempt.BindingGeneration,
                 attempt.Id, operation, expectedSha256, Approval: requireApproval ? ApprovalDecision.Pending : ApprovalDecision.NotRequired,
-                WorkspacePath: workspacePath, ProposedText: proposedText, OriginalSha256: originalSha256);
-            Save(state with
+                WorkspacePath: workspacePath, ProposedText: proposedText, OriginalSha256: originalSha256, OriginalText: originalText);
+            SaveWithStaffing(state with
             {
                 Run = Append(run, "Tool intent", operation, target, requestId: requestId, actionId: entry.Id),
                 Actions = [.. actions, entry]
@@ -1101,13 +2228,15 @@ public sealed class FixtureJournal
             return (state.Actions ?? []).Where(action => action.RunId == state.Run?.Id && action.Target == target).ToArray();
     }
 
-    public Guid BeginAttempt(Guid operationId, ModelRoute route, string role, string? taskId)
+    public Guid BeginAttempt(Guid operationId, ModelRoute route, string role, string? taskId, string? purpose = null)
     {
         lock (gate)
         {
             var run = state.Run ?? throw new InvalidOperationException("No active coding run.");
             var attempt = new ModelAttempt(Guid.NewGuid(), operationId, run.Id, role, taskId, route,
-                DateTimeOffset.UtcNow, ReservedTokens: ReserveTokens());
+                DateTimeOffset.UtcNow, ReservedTokens: ReserveTokens(), RequestedRoute: route,
+                PriceRevision: CurrentPrice(route), Purpose: purpose ??
+                    (taskId == null ? role : $"{role} task {taskId}"), ProjectRoot: run.Project?.Root);
             Save(state with { Attempts = [.. state.Attempts ?? [], attempt] });
             return attempt.Id;
         }
@@ -1138,30 +2267,90 @@ public sealed class FixtureJournal
         }
     }
 
-    public void MarkInvoked(Guid id) => UpdateAttempt(id, attempt =>
-        attempt.Outcome == AttemptOutcome.Pending ? attempt with { Outcome = AttemptOutcome.Invoked } : attempt);
+    public void MarkInvoked(Guid id, DateTimeOffset? invokedAt = null) => UpdateAttempt(id, attempt =>
+        attempt.Outcome == AttemptOutcome.Pending
+            ? attempt with { Outcome = AttemptOutcome.Invoked, InvokedAt = invokedAt ?? DateTimeOffset.UtcNow }
+            : attempt);
 
-    public void FinishAttempt(Guid id, AttemptOutcome outcome, ModelTurn? result = null)
+    public void RecordStreamUsage(Guid id, ModelUsageEvent usageEvent)
+    {
+        if (string.IsNullOrWhiteSpace(usageEvent.EventId) || usageEvent.EventId.Length > 256 ||
+            !IsValidTokenUsage(usageEvent.Usage))
+            throw new ArgumentException("Invalid streaming usage event.", nameof(usageEvent));
+
+        UpdateAttempt(id, attempt =>
+        {
+            var events = attempt.StreamUsageEvents ?? [];
+            var existing = events.FirstOrDefault(item => item.EventId == usageEvent.EventId);
+            if (existing != null)
+            {
+                if (existing.Usage != usageEvent.Usage || existing.IsFinal != usageEvent.IsFinal)
+                    throw new InvalidDataException("A replayed streaming usage event changed its payload.");
+                return attempt;
+            }
+            if (attempt.Outcome != AttemptOutcome.Invoked)
+                throw new InvalidOperationException("Streaming usage can only be added to an invoked attempt.");
+            if (events.Length >= 1000)
+                throw new InvalidDataException("Streaming usage event limit exceeded.");
+            return attempt with { StreamUsageEvents = [.. events, usageEvent], Tokens = usageEvent.Usage };
+        });
+    }
+
+    public void FinishAttempt(Guid id, AttemptOutcome outcome, ModelTurn? result = null, DateTimeOffset? observedAt = null)
     {
         if (outcome is AttemptOutcome.Pending or AttemptOutcome.Invoked or AttemptOutcome.NotSent ||
             (outcome == AttemptOutcome.Succeeded) != (result != null))
             throw new ArgumentException("Expected a terminal observation.", nameof(outcome));
-        if (result?.Usage is { } usage &&
-            (usage.Input < 0 || usage.Output < 0 || usage.ProviderTotal < 0 || string.IsNullOrWhiteSpace(usage.Source)))
+        if (!IsValidTokenUsage(result?.Usage))
             throw new ArgumentException("Invalid token observation.", nameof(result));
+        if (result?.TimeToFirstToken is { Ticks: < 0 })
+            throw new ArgumentException("Invalid first-token latency.", nameof(result));
+        if (result?.ProviderReportedCost is { } charge &&
+            (charge.Amount.Amount < 0 || !ValidCurrency(charge.Amount.Currency) || string.IsNullOrWhiteSpace(charge.Source)))
+            throw new ArgumentException("Invalid provider-reported charge.", nameof(result));
 
         UpdateAttempt(id, attempt =>
         {
-            if (attempt.Outcome == outcome && attempt.RequestId == result?.RequestId && attempt.Tokens == result?.Usage &&
-                attempt.ResolvedModel == result?.ResolvedModel)
+            var incomingTokens = result?.Usage ?? attempt.Tokens;
+            var finalStreamUsage = attempt.StreamUsageEvents?.LastOrDefault(item => item.IsFinal);
+            if (result?.Usage is { } returnedUsage && finalStreamUsage != null && finalStreamUsage.Usage != returnedUsage)
+                throw new InvalidDataException("Provider final usage did not match its streamed usage event.");
+            var incomingCharge = result?.ProviderReportedCost;
+            var previousCharge = attempt.ProviderCharges?.LastOrDefault();
+            var sameCharge = incomingCharge == null || previousCharge is { } observed &&
+                observed.Amount == incomingCharge.Amount && observed.Source == incomingCharge.Source;
+            if (attempt.Outcome == outcome && attempt.RequestId == (result?.RequestId ?? attempt.RequestId) && attempt.Tokens == incomingTokens &&
+                attempt.ResolvedModel == (result?.ResolvedModel ?? attempt.ResolvedModel) &&
+                attempt.TimeToFirstToken == (result?.TimeToFirstToken ?? attempt.TimeToFirstToken) && sameCharge)
                 return attempt;
             if (attempt.Outcome is not (AttemptOutcome.Invoked or AttemptOutcome.Unknown))
                 throw new InvalidOperationException("Cannot replace a finalized or unsent attempt.");
+            var charges = incomingCharge == null || sameCharge ? attempt.ProviderCharges ?? [] :
+                [.. attempt.ProviderCharges ?? [], incomingCharge];
             return attempt with
             {
-                Outcome = outcome, RequestId = result?.RequestId, Tokens = result?.Usage, ResolvedModel = result?.ResolvedModel, FinishedAt = DateTimeOffset.UtcNow
+                Outcome = outcome, RequestId = result?.RequestId ?? attempt.RequestId, Tokens = incomingTokens,
+                ResolvedModel = result?.ResolvedModel ?? attempt.ResolvedModel,
+                TimeToFirstToken = result?.TimeToFirstToken ?? attempt.TimeToFirstToken,
+                FinishedAt = observedAt ?? DateTimeOffset.UtcNow,
+                EstimatedCost = EstimateCost(attempt.PriceRevision, incomingTokens), ProviderCharges = charges
             };
         });
+    }
+
+    private static bool IsValidTokenUsage(TokenUsage? usage)
+    {
+        if (usage == null) return true;
+        if (usage.Input is < 0 || usage.Output is < 0 || usage.ProviderTotal is < 0 ||
+            usage.CacheHitsIncludedInInput is < 0 || usage.CacheMissesIncludedInInput is < 0 ||
+            usage.ReasoningIncludedInOutput is < 0 || string.IsNullOrWhiteSpace(usage.Source))
+            return false;
+        if (usage.Input is { } input &&
+            ((usage.CacheHitsIncludedInInput is { } hits && hits > input) ||
+                (usage.CacheMissesIncludedInInput is { } misses && misses > input) ||
+                (usage.CacheHitsIncludedInInput ?? 0) + (usage.CacheMissesIncludedInInput ?? 0) > input))
+            return false;
+        return usage.Output is not { } output || usage.ReasoningIncludedInOutput is not { } reasoning || reasoning <= output;
     }
 
     private void UpdateAttempt(Guid id, Func<ModelAttempt, ModelAttempt> update)
@@ -1183,19 +2372,61 @@ public sealed class FixtureJournal
         }
     }
 
+    private static bool TryParseProjectCheck(string command, out ProjectCheck? check)
+    {
+        check = null;
+        var source = command["/execute-plan".Length..].Trim();
+        if (source.Length == 0) return false;
+        var values = new List<string>();
+        var token = new System.Text.StringBuilder();
+        var quoted = false;
+        var started = false;
+        foreach (var character in source)
+        {
+            if (character == '"')
+            {
+                quoted = !quoted;
+                started = true;
+            }
+            else if (char.IsWhiteSpace(character) && !quoted)
+            {
+                if (started)
+                {
+                    values.Add(token.ToString());
+                    token.Clear();
+                    started = false;
+                }
+            }
+            else
+            {
+                token.Append(character);
+                started = true;
+            }
+        }
+        if (quoted) return false;
+        if (started) values.Add(token.ToString());
+        if (values.Count == 0 || values[0].Contains('"') || !Path.IsPathFullyQualified(values[0]) ||
+            !string.Equals(Path.GetExtension(values[0]), ".exe", StringComparison.OrdinalIgnoreCase) ||
+            !File.Exists(values[0])) return false;
+        check = new(values[0], values.Skip(1).ToArray());
+        return true;
+    }
+
     public void Advance()
     {
         lock (gate)
         {
-            if (state.Run is not { Steps: < 20, Lifecycle: RunLifecycle.Running, ProjectCsv: false, TextEdit: null } run) return;
+            if (state.Run is not { Steps: < 20, Lifecycle: RunLifecycle.Running, ProjectCsv: false, TextEdit: null, ProjectPlanning: false } run) return;
             run = run with { Steps = run.Steps + 1, Lifecycle = run.Steps == 19 ? RunLifecycle.Completed : RunLifecycle.Running };
             Save(state with { Run = Append(run, "Checkpoint", $"{run.Steps}/20") });
         }
     }
 
     private static FixtureRun Append(FixtureRun run, string kind, string text,
-        string? target = null, Guid? messageId = null, string? requestId = null, Guid? actionId = null) =>
-        run with { Events = [.. run.Events, new(run.Events.Length + 1, kind, text, target, messageId, requestId, actionId)] };
+        string? target = null, Guid? messageId = null, string? requestId = null, Guid? actionId = null,
+        DateTimeOffset? recordedAt = null) =>
+        run with { Events = [.. run.Events, new(run.Events.Length + 1, kind, text, target, messageId, requestId, actionId,
+            recordedAt ?? DateTimeOffset.UtcNow)] };
 
     private void Save(State next)
     {

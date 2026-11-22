@@ -92,9 +92,12 @@ try {
         return
     }
     if ($Recovery -eq 'workers') {
-        $limited = Wait-Snapshot { param($events) $events.Text -contains 'write draft schema' }
-        if (@($limited.Run.Events.Text -match '^started export ').Count -ne 0 -or (Send '/workers').Workers.Active -ne 1) {
-            throw 'Single-worker limit admitted the exporter early.'
+        $limited = Wait-Snapshot {
+            param($events)
+            $events.Text -contains 'write draft schema' -and @($events.Text -match '^started export ').Count -eq 1
+        }
+        if ((Send '/workers').Workers.Active -ne 0) {
+            throw 'Workers waiting for user input held active slots.'
         }
         $raiseId = [guid]::NewGuid()
         $raised = Send '/workers 20' $raiseId
@@ -104,8 +107,8 @@ try {
         }
         $null = Wait-Snapshot { param($events) @($events.Text -match '^started export ').Count -eq 1 }
         $draining = Send '/workers 1'
-        if ($draining.Workers.Active -ne 2 -or !$draining.Workers.Draining) {
-            throw 'Lowering the limit did not drain the two occupied slots.'
+        if ($draining.Workers.Active -ne 0 -or $draining.Workers.Draining) {
+            throw 'Waiting workers retained slots after the limit changed.'
         }
         $null = Send '/steer task:export Continue.'
     }
@@ -249,12 +252,12 @@ try {
             if (!$drained.Draining) { break }
             Start-Sleep -Milliseconds 100
         } while ([DateTime]::UtcNow -lt $deadline)
-        if ($drained.Active -ne 1 -or $drained.Draining) { throw 'Export did not drain to one active worker.' }
+        if ($drained.Active -ne 0 -or $drained.Draining) { throw 'Waiting worker retained a slot after export integrated.' }
         Stop-Process -Id $server.Id
         $server.WaitForExit()
         $server = Start-Coordinator
         if ((Send '/workers').Workers.Limit -ne 1) { throw 'Worker limit did not survive restart.' }
-        Write-Output 'PASS worker limit raised to 20, drained to 1, and survived restart'
+        Write-Output 'PASS waiting workers released slots, and the changed limit survived restart'
     }
     $id = [guid]::NewGuid()
     $message = '/steer task:import Keep the column order.'

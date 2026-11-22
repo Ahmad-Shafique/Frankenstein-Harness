@@ -10,12 +10,19 @@ public sealed record GitResult(int ExitCode, string Output, string Error)
 }
 
 public sealed record VerifiedIntegration(string Ref, string Previous, string Candidate, string Worktree);
+public enum CandidateRejectionReason { MergeFailed, CheckRejected }
+public sealed record CandidateVerification(string? Integrated, CandidateRejectionReason? Rejection);
 
 public sealed class GitIntegration(string repository, string scratch)
 {
     private static readonly SemaphoreSlim WorktreeCommands = new(1, 1);
 
     public async Task<string?> VerifyAsync(
+        string integrationRef, string candidateCommit, Func<string, Task<bool>> check,
+        Func<VerifiedIntegration, Task>? beforePublish = null, Func<VerifiedIntegration, Task>? afterPublish = null)
+        => (await VerifyDetailedAsync(integrationRef, candidateCommit, check, beforePublish, afterPublish)).Integrated;
+
+    public async Task<CandidateVerification> VerifyDetailedAsync(
         string integrationRef, string candidateCommit, Func<string, Task<bool>> check,
         Func<VerifiedIntegration, Task>? beforePublish = null, Func<VerifiedIntegration, Task>? afterPublish = null)
     {
@@ -34,10 +41,10 @@ public sealed class GitIntegration(string repository, string scratch)
         {
             var merge = await RunAsync(tree, "-c", "user.name=Harness", "-c",
                 "user.email=harness@example.invalid", "merge", "--no-edit", "--", candidate);
-            if (merge.ExitCode != 0) return null;
+            if (merge.ExitCode != 0) return new(null, CandidateRejectionReason.MergeFailed);
 
             var result = (await RunAsync(tree, "rev-parse", "HEAD")).RequireSuccess();
-            if (!await check(tree)) return null;
+            if (!await check(tree)) return new(null, CandidateRejectionReason.CheckRejected);
             if ((await RunAsync(tree, "rev-parse", "HEAD")).RequireSuccess() != result)
                 throw new IOException("Verification changed the candidate commit.");
             var dirty = (await RunAsync(tree, "status", "--porcelain")).RequireSuccess();
@@ -46,7 +53,7 @@ public sealed class GitIntegration(string repository, string scratch)
             if (beforePublish != null) await beforePublish(verified);
             await PublishAsync(verified);
             if (afterPublish != null) await afterPublish(verified);
-            return result;
+            return new(result, null);
         }
         finally
         {

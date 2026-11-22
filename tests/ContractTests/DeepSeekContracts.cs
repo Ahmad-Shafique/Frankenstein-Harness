@@ -15,13 +15,33 @@ internal static class DeepSeekContracts
         var list = await catalog.RefreshAsync(connection);
         var model = list.Models.Single();
         check(model.Route == new ModelRoute(connection.Id, "example-model") &&
-            model.DisplayName == "Example" && model.ContextWindow == 2048,
+            model.DisplayName == "Example" && model.ContextWindow == 2048 && model.Capabilities == null,
             "DeepSeek HTTP discovery preserves exact route and metadata");
+        transport.ListedCapabilities = [ModelCapabilities.StructuredOutput, ModelCapabilities.ToolCalls];
+        var capabilitySnapshot = await catalog.RefreshAsync(connection);
+        check(capabilitySnapshot.Models.Single().Capabilities?.SequenceEqual(
+                [ModelCapabilities.StructuredOutput, ModelCapabilities.ToolCalls]) == true,
+            "DeepSeek HTTP discovery retains advertised role capabilities");
+        transport.ListedCapabilities = null;
+        list = await catalog.RefreshAsync(connection);
         var turn = await new ModelRouter(catalog, [connection]).Bind(model.Route)("hello", default);
         check(turn is { Text: "ready", RequestId: "example-turn", ResolvedModel: "example-resolved", FinishReason: "stop" } &&
             turn.Usage is { Input: 100, Output: 40, ProviderTotal: 140, CacheHitsIncludedInInput: 30,
                 CacheMissesIncludedInInput: 70, ReasoningIncludedInOutput: 10 },
             "DeepSeek HTTP turn maps model identity and token breakdown");
+        transport.ReturnStreaming = true;
+        var streamUsage = new List<ModelUsageEvent>();
+        var streamed = await new ModelRouter(catalog, [connection]).BindTracked(model.Route)("hello", default, usage =>
+        {
+            streamUsage.Add(usage);
+            return ValueTask.CompletedTask;
+        });
+        check(streamed is { Text: "ready", RequestId: "stream-turn", ResolvedModel: "example-resolved", FinishReason: "stop",
+                TimeToFirstToken: { Ticks: >= 0 } } &&
+            streamed.Usage is { Input: 100, Output: 40, ProviderTotal: 140 } &&
+            streamUsage is [{ EventId: "stream-turn:1", IsFinal: true, Usage: { Input: 100, Output: 40 } }],
+            "DeepSeek streaming concatenates deltas and emits the final usage event");
+        transport.ReturnStreaming = false;
         foreach (var (status, expected) in new[]
         {
             (HttpStatusCode.Unauthorized, ProviderFailureKind.Authentication),
@@ -163,10 +183,10 @@ internal static class DeepSeekContracts
                         throw new InvalidOperationException("Planner did not receive the persisted deadline, skill, and user policy.");
                     return JsonSerializer.Serialize(new PlannedTask[]
                     {
-                        new("format", "Shared schema", [], "Validate header", EstimatedMinutes: 5),
-                        new("export", "Exporter schema", ["format"], "Verify exporter", EstimatedMinutes: 10),
-                        new("import", "Importer schema", ["format"], "Verify importer", EstimatedMinutes: 10),
-                        new("roundtrip", "Round trip", ["export", "import"], "Round trip", EstimatedMinutes: 5)
+                        new("format", "Shared schema", [], "Validate header", EstimatedMinutes: 5, ReviewEstimatedMinutes: 1),
+                        new("export", "Exporter schema", ["format"], "Verify exporter", EstimatedMinutes: 10, ReviewEstimatedMinutes: 2),
+                        new("import", "Importer schema", ["format"], "Verify importer", EstimatedMinutes: 10, ReviewEstimatedMinutes: 2),
+                        new("roundtrip", "Round trip", ["export", "import"], "Round trip", EstimatedMinutes: 5, ReviewEstimatedMinutes: 1)
                     });
                 }
                 if (request.RootElement.TryGetProperty("revision", out _))
@@ -187,6 +207,16 @@ internal static class DeepSeekContracts
         var commands = new ProviderCommands(journal, Connect);
         var configure = manual ? "add-deepseek-manual" : "add-deepseek";
         await commands.ExecuteAsync(new(Guid.NewGuid(), $"/provider {configure} coding Test Credential"), default);
+        var capacityCommand = new Command(Guid.NewGuid(), "/provider capacity coding 2");
+        var capacitySaved = await commands.ExecuteAsync(capacityCommand, default);
+        var capacityReplay = await commands.ExecuteAsync(capacityCommand with { Text = "/provider capacity coding 1" }, default);
+        var invalidCapacity = await commands.ExecuteAsync(new(Guid.NewGuid(), "/provider capacity coding 21"), default);
+        var missingProvider = await commands.ExecuteAsync(new(Guid.NewGuid(), "/provider capacity missing 1"), default);
+        check(capacitySaved.Message.Contains("2 concurrent turns", StringComparison.Ordinal) &&
+            capacityReplay == capacitySaved && invalidCapacity.Message.Contains("1 through 20", StringComparison.Ordinal) &&
+            missingProvider.Message == "Provider connection not configured." &&
+            journal.Execute(new(Guid.NewGuid(), "/providers")).Message.Contains("max 2 concurrent turns", StringComparison.Ordinal),
+            "provider concurrency can be configured, validated, listed, and replayed idempotently");
         if (manual)
         {
             var import = new Command(Guid.NewGuid(), "/provider set-models coding example-model Vendor/Other");
@@ -204,6 +234,11 @@ internal static class DeepSeekContracts
         else
         {
             await commands.ExecuteAsync(new(Guid.NewGuid(), "/provider refresh coding"), default);
+            var discoveriesBeforeReconfigure = transport.DiscoveryRequests;
+            await commands.ExecuteAsync(new(Guid.NewGuid(), "/provider add-deepseek coding Test Credential"), default);
+            check(transport.DiscoveryRequests == discoveriesBeforeReconfigure + 1 &&
+                journal.Provider("coding")?.MaxConcurrentTurns == 2,
+                "reconfiguring a provider retains its capacity setting and still refreshes its catalog");
         }
         foreach (var role in new[] { "planner", "workers", "reviewer" })
             journal.Execute(new(Guid.NewGuid(), $"/profile {role} coding/example-model"));
@@ -221,6 +256,12 @@ internal static class DeepSeekContracts
         journal.RecordCodingEvent("budget exhausted", terminal: true);
         var launch = journal.Execute(new(Guid.NewGuid(), "/run-csv-live 4096 128"));
         var run = launch.Run ?? throw new InvalidOperationException(launch.Message);
+        await commands.ExecuteAsync(new(Guid.NewGuid(), "/provider capacity coding none"), default);
+        var afterCapacityEdit = new FixtureJournal(directory);
+        check(run.RunProviders?.Single().MaxConcurrentTurns == 2 &&
+            afterCapacityEdit.Snapshot()?.RunProviders?.Single().MaxConcurrentTurns == 2 &&
+            afterCapacityEdit.Provider("coding")?.MaxConcurrentTurns == null,
+            "a run keeps its provider capacity snapshot after settings change and journal reopen");
         journal.Execute(new(Guid.NewGuid(), "/deadline 7d"));
         journal.Execute(new(Guid.NewGuid(), "", LoadPlanningSkill: new(run.Id, "Parallel.md", "# Method\nPrefer parallel work.")));
         journal.Execute(new(Guid.NewGuid(), "/planning instructions Keep shared interfaces stable."));
@@ -237,7 +278,9 @@ internal static class DeepSeekContracts
         expectedDeadline = policySnapshot.Staffing!.Deadline;
         var result = await CsvCodingFixture.RunAsync(repository, Path.Combine(directory, "trees"), false, journal,
             project: run.Project, runId: run.Id, connect: Connect);
-        var usage = journal.Execute(new(Guid.NewGuid(), "/usage")).Usage;
+        var usageReply = journal.Execute(new(Guid.NewGuid(), "/usage"));
+        var usage = usageReply.Usage;
+        var usageAttempts = usageReply.Breakdown!.Attempts!;
         var settled = journal.Execute(new(Guid.NewGuid(), "/budget")).Budget;
         var revision = await CodingRun.Git(repository, "rev-parse", $"refs/heads/harness/run-{run.Id:N}");
         check(journal.Snapshot()?.Events.Any(item => item.Kind == "Automatic worker limit" &&
@@ -248,10 +291,61 @@ internal static class DeepSeekContracts
             roles.Count(role => role == "planner") == 1 && roles.Count(role => role == "worker") == 3 &&
             roles.Count(role => role == "reviewer") == 1 &&
             settled is { Limit: 4096, Settled: 700, Reserved: 0, Remaining: 3396 } && usage is { Attempts: 5, Input: 500, Output: 200 } &&
+            usageAttempts.Length == 5 && usageAttempts.All(item => !string.IsNullOrWhiteSpace(item.Purpose)) &&
+            usageAttempts.Any(item => item.Role == "planner" && item.Purpose == "planner JSON plan") &&
+            usageAttempts.Count(item => item.Role == "worker" && item.Purpose!.StartsWith("worker task", StringComparison.Ordinal)) == 3 &&
+            usageAttempts.Any(item => item.Role == "reviewer") &&
             journal.Snapshot()!.Events.Any(entry => entry.Text.StartsWith($"review {revision} approved coding example-model",
                 StringComparison.Ordinal)) && await CodingRun.Git(repository, "rev-parse", "HEAD") == basis,
             manual ? "manual catalog routes all roles and publishes the verified commit without discovery" :
                 "provider-backed project routes each role through HTTP and publishes the verified commit");
+    }
+
+    public static async Task VerifyContextWindowRejectionAsync(string repository, Action<bool, string> check)
+    {
+        repository = Path.GetFullPath(repository);
+        var directory = Path.Combine(Path.GetDirectoryName(repository)!, "provider-context-rejection");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var transport = new ContractTransport { ListedContext = 300, ListedMaximum = 16 };
+        using var http = new HttpClient(transport);
+        var pipe = "HarnessContext." + Guid.NewGuid().ToString("N");
+        var server = FixtureServer.RunAsync(directory, pipe,
+            providerFactory: provider => new DeepSeekConnection(provider.Id, http, () => "synthetic-key"),
+            serverToken: timeout.Token);
+        Task<Reply> Send(string text) => FixtureClient.SendAsync(pipe, new(Guid.NewGuid(), text), timeout.Token);
+        try
+        {
+            var basis = await CodingRun.Git(repository, "rev-parse", "HEAD");
+            await FixtureClient.SendAsync(pipe, new(Guid.NewGuid(), "", new(repository, basis)), timeout.Token);
+            await Send("/provider add-deepseek limited TestCredential");
+            await Send("/provider refresh limited");
+            foreach (var role in new[] { "planner", "workers", "reviewer" })
+                await Send($"/profile {role} limited/example-model");
+            var launch = await Send("/run-csv-live 4096 16");
+            var run = launch.Run
+                ?? throw new InvalidOperationException($"Context-window test did not start a run: {launch.Message}");
+            Reply status;
+            do
+            {
+                await Task.Delay(50, timeout.Token);
+                status = await Send("/status");
+            }
+            while (status.Run?.Lifecycle == RunLifecycle.Running);
+
+            var finalText = status.Run?.Events.LastOrDefault()?.Text ?? "";
+            check(status.Run is { Lifecycle: RunLifecycle.Rejected } rejected && rejected.Id == run.Id &&
+                finalText.Contains("limited/example-model", StringComparison.Ordinal) &&
+                finalText.Contains("context window of 300", StringComparison.Ordinal) &&
+                finalText.Contains("estimated at", StringComparison.Ordinal) &&
+                status.Usage?.Attempts == 0 && transport.CompletionRequests == 0,
+                "coordinator reports compact handoff still exceeds context before reserving or dispatching");
+        }
+        finally
+        {
+            await timeout.CancelAsync();
+            try { await server; }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested) { }
+        }
     }
 
     public static async Task VerifyCancellationAsync(string repository, Action<bool, string> check)
@@ -483,8 +577,12 @@ internal static class DeepSeekContracts
     private sealed class ContractTransport : HttpMessageHandler
     {
         public int? ExpectedMaximum { get; init; }
+        public int ListedContext { get; init; } = 2048;
+        public int? ListedMaximum { get; init; }
+        public string[]? ListedCapabilities { get; set; }
         public bool RejectDiscovery { get; init; }
         public bool HoldCompletion { get; init; }
+        public bool ReturnStreaming { get; set; } = true;
         public Action? OnCompletionDispatch { get; init; }
         public TaskCompletionSource CompletionStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource CompletionCancelled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -507,7 +605,11 @@ internal static class DeepSeekContracts
             {
                 Interlocked.Increment(ref discoveryRequests);
                 if (RejectDiscovery) throw new InvalidOperationException("Manual catalog issued a discovery request.");
-                return new(Status) { Content = new StringContent("""{"data":[{"id":"example-model","name":"Example","context_window":2048}]}""") };
+                return new(Status) { Content = new StringContent(JsonSerializer.Serialize(new
+                {
+                    data = new[] { new { id = "example-model", name = "Example", context_window = ListedContext,
+                        max_output_tokens = ListedMaximum, capabilities = ListedCapabilities } }
+                })) };
             }
             if (request.Method != HttpMethod.Post || request.RequestUri.AbsolutePath != "/chat/completions" ||
                 request.Content == null)
@@ -522,6 +624,36 @@ internal static class DeepSeekContracts
                 CompletionStarted.TrySetResult();
                 try { await Task.Delay(Timeout.Infinite, cancellationToken); }
                 finally { CompletionCancelled.TrySetResult(); }
+            }
+            if (input.RootElement.GetProperty("stream").GetBoolean())
+            {
+                if (!ReturnStreaming || input.RootElement.GetProperty("stream_options").GetProperty("include_usage").GetBoolean() != true)
+                    throw new InvalidOperationException("Streaming usage was not requested.");
+                var streamPrompt = input.RootElement.GetProperty("messages")[0].GetProperty("content").GetString()!;
+                var model = input.RootElement.GetProperty("model").GetString();
+                string requestId;
+                string responseText;
+                if (Complete != null && model == "example-model")
+                {
+                    requestId = Guid.NewGuid().ToString("N");
+                    responseText = Complete(streamPrompt);
+                }
+                else if (model == "example-model" && streamPrompt == "hello")
+                {
+                    requestId = "stream-turn";
+                    responseText = "ready";
+                }
+                else throw new InvalidOperationException("Wrong selected model or input.");
+                var first = JsonSerializer.Serialize(new { id = requestId, model = "example-resolved",
+                    choices = new[] { new { delta = new { content = responseText }, finish_reason = (string?)null } } });
+                var last = JsonSerializer.Serialize(new { id = requestId, model = "example-resolved",
+                    choices = new[] { new { delta = new { }, finish_reason = "stop" } } });
+                var usage = JsonSerializer.Serialize(new { id = requestId, model = "example-resolved", choices = Array.Empty<object>(),
+                    usage = new { prompt_tokens = 100, completion_tokens = 40, total_tokens = 140,
+                        prompt_cache_hit_tokens = 30, prompt_cache_miss_tokens = 70,
+                        completion_tokens_details = new { reasoning_tokens = 10 } } });
+                var stream = $"data: {first}\n\ndata: {last}\n\ndata: {usage}\n\ndata: [DONE]\n\n";
+                return new(Status) { Content = new StringContent(stream, System.Text.Encoding.UTF8, "text/event-stream") };
             }
             var prompt = input.RootElement.GetProperty("messages")[0].GetProperty("content").GetString()!;
             if (Complete != null && input.RootElement.GetProperty("model").GetString() == "example-model")

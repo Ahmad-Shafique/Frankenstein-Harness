@@ -4,17 +4,21 @@ using Harness.Infrastructure;
 internal sealed class TrackedModelTurns(ModelRouter router, FixtureJournal? journal, ProviderRunBounds? bounds = null, string? providerInstruction = null)
 {
     public async Task<(ModelRoute Route, ModelTurn Turn)> TurnAsync(ModelRoute route, string input, string role, string? taskId = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, Func<string, string>? compactInput = null,
+        IReadOnlyCollection<string>? requiredCapabilities = null, string? operation = null,
+        Func<Func<Task>, Task>? waitWithoutSlot = null, ModelRoute? configuredFallback = null)
     {
+        var handoffInput = input;
+        string? instruction = null;
         if (bounds != null)
         {
-            var instruction = providerInstruction ?? role switch
+            instruction = providerInstruction ?? role switch
             {
                 "planner" => """
                     Return only a JSON array of four objects. Each object must have string Id, Outcome, Acceptance
                     and an array of string Prerequisites. IDs are format, export, import, roundtrip. Format has no
                     prerequisites, export and import each require format, and roundtrip requires export and import.
-                    Include positive integer EstimatedMinutes for each task and list any shared write resources
+                    Include EstimatedMinutes from 1 through 1000000 for each task and list any shared write resources
                     in ExclusiveResources. Apply the user's instructions first, then the selected Markdown
                     planning skill, then favor independently verifiable parallel work by default. Use the
                     delivery target when estimating. Preserve the required fixture graph and acceptance checks.
@@ -25,15 +29,68 @@ internal sealed class TrackedModelTurns(ModelRouter router, FixtureJournal? jour
             input = instruction + "\n\n" + input;
         }
         cancellationToken.ThrowIfCancellationRequested();
-        if (journal == null) return (route, await router.Bind(route)(input, cancellationToken));
+        var preparedInput = input;
+        operation ??= taskId == null ? role : $"{role} task {taskId}";
+        Func<string, CancellationToken, Func<ModelUsageEvent, ValueTask>?, Task<ModelTurn>>? dispatch = null;
+        long? Prepare(ModelRoute selected)
+        {
+            preparedInput = input;
+            var required = Estimate(preparedInput);
+            try
+            {
+                dispatch = router.BindTracked(selected, bounds?.MaxOutputTokens, required, requiredCapabilities,
+                    operation, waitWithoutSlot);
+            }
+            catch (ModelContextWindowException) when (compactInput != null)
+            {
+                var compactBody = compactInput(handoffInput);
+                preparedInput = instruction == null ? compactBody : instruction + "\n\n" + compactBody;
+                required = Estimate(preparedInput);
+                dispatch = router.BindTracked(selected, bounds?.MaxOutputTokens, required, requiredCapabilities,
+                    operation, waitWithoutSlot);
+            }
+            return bounds == null ? null : required;
+        }
+
+        if (journal == null)
+        {
+            var selected = route;
+            try { Prepare(selected); }
+            catch (ModelCapabilityException) when (configuredFallback is { } fallback && fallback != route)
+            {
+                selected = fallback;
+                Prepare(selected);
+            }
+            return (selected, await dispatch!(preparedInput, cancellationToken, null));
+        }
         await journal.WaitUntilRunningAsync(cancellationToken);
-        // UTF-8 byte length plus framing allowance is a conservative estimate, not a provider token count.
-        long? reservation = bounds == null ? null : (long)System.Text.Encoding.UTF8.GetByteCount(input) + 256 + bounds.MaxOutputTokens;
-        var attempt = journal.BeginBoundAttempt(route, role, taskId, reservation);
-        Func<string, CancellationToken, Task<ModelTurn>> dispatch;
+        ModelAttempt attempt;
+        while (true)
+        {
+            try
+            {
+                attempt = journal.BeginBoundAttempt(route, role, taskId, prepare: Prepare,
+                    fallbackRoute: configuredFallback, purpose: operation);
+                break;
+            }
+            catch (ModelCapabilityException error) when (error.Route != null && error.Capability != "context_window")
+            {
+                var target = taskId == null ? role : $"task:{taskId}";
+                journal.RecordCodingEvent(
+                    $"Capability blocked: {error.Message} Choose a different route with /model {target} <connection>/<model>.",
+                    target: target);
+                async Task WaitForChangeAndResumeAsync()
+                {
+                    await journal.WaitForModelBindingChangeAsync(target, error.Route!, cancellationToken);
+                    await journal.WaitUntilRunningAsync(cancellationToken);
+                }
+                var waitForChange = (Func<Task>)WaitForChangeAndResumeAsync;
+                if (waitWithoutSlot == null) await waitForChange();
+                else await waitWithoutSlot(waitForChange);
+            }
+        }
         try
         {
-            dispatch = router.Bind(attempt.Route, bounds?.MaxOutputTokens);
             cancellationToken.ThrowIfCancellationRequested();
         }
         catch
@@ -46,7 +103,12 @@ internal sealed class TrackedModelTurns(ModelRouter router, FixtureJournal? jour
         ModelTurn result;
         try
         {
-            result = await dispatch(input, cancellationToken);
+            ValueTask RecordUsage(ModelUsageEvent usageEvent)
+            {
+                journal.RecordStreamUsage(id, usageEvent);
+                return ValueTask.CompletedTask;
+            }
+            result = await dispatch!(preparedInput, cancellationToken, RecordUsage);
         }
         catch (OperationCanceledException)
         {
@@ -65,5 +127,8 @@ internal sealed class TrackedModelTurns(ModelRouter router, FixtureJournal? jour
         }
         journal.FinishAttempt(id, AttemptOutcome.Succeeded, result);
         return (attempt.Route, result);
+
+        long Estimate(string value) => checked((long)System.Text.Encoding.UTF8.GetByteCount(value) + 256 +
+            (bounds?.MaxOutputTokens ?? 0));
     }
 }

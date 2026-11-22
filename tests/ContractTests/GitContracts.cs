@@ -58,6 +58,16 @@ internal static class GitContracts
             var combined = await coordinator.VerifyAsync(branch, repaired, RoundTrip);
             check(combined != null && combined == await Git(fixture, "rev-parse", branch),
                 "combined Git candidate passes CSV round trip");
+
+            var withWhitespace = await CommitFile(importer, "extra.txt", "invalid trailing whitespace \n");
+            var whitespaceRejected = await coordinator.VerifyAsync(branch, withWhitespace, async tree =>
+            {
+                var revision = await Git(tree, "rev-parse", "HEAD");
+                var result = await ProjectExecutionWorkflow.CheckIntegratedDiffAsync(tree, revision);
+                return result.ExitCode == 0;
+            });
+            check(whitespaceRejected == null && await Git(fixture, "rev-parse", branch) == combined,
+                "committed whitespace errors stop project candidate publication");
             check(await Git(fixture, "rev-parse", "HEAD") == baseCommit &&
                 await Git(fixture, "status", "--porcelain") == "", "fixture checkout preserved");
         }

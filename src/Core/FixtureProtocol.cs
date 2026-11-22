@@ -3,8 +3,9 @@ namespace Harness.Core;
 public sealed record Command(Guid Id, string Text, ProjectSelection? SelectProject = null, ProjectTextEdit? EditProject = null,
     ProjectProfileUpdate? SaveProfile = null, PlanningSkillSelection? LoadPlanningSkill = null,
     Guid? ExpectedRunId = null);
-public sealed record RunEvent(int Number, string Kind, string Text, string? Target = null, Guid? MessageId = null, string? RequestId = null, Guid? ActionId = null);
-public sealed record FixtureRun(Guid Id, string Goal, int Steps, RunEvent[] Events, RunLifecycle Lifecycle = RunLifecycle.Running, ProjectContext? Project = null, bool ProjectCsv = false, ProjectModelProfile? Models = null, ProviderConnection[]? RunProviders = null, ProviderRunBounds? ProviderBounds = null, ProjectTextEdit? TextEdit = null, RunStaffing? Staffing = null, PlanningPolicy? Policy = null);
+public sealed record RunEvent(int Number, string Kind, string Text, string? Target = null, Guid? MessageId = null,
+    string? RequestId = null, Guid? ActionId = null, DateTimeOffset? RecordedAt = null);
+public sealed record FixtureRun(Guid Id, string Goal, int Steps, RunEvent[] Events, RunLifecycle Lifecycle = RunLifecycle.Running, ProjectContext? Project = null, bool ProjectCsv = false, ProjectModelProfile? Models = null, ProviderConnection[]? RunProviders = null, ProviderRunBounds? ProviderBounds = null, ProjectTextEdit? TextEdit = null, RunStaffing? Staffing = null, PlanningPolicy? Policy = null, bool ProjectPlanning = false, bool ProjectExecution = false, ProjectCheck? ExecutionCheck = null, ModelProfileRevisionSnapshot? ProfileRevisions = null);
 
 public sealed record PlanningSkillSelection(Guid RunId, string Name, string Markdown);
 public sealed record PlanningSkillSnapshot(string Name, string Markdown, string Sha256);
@@ -12,13 +13,19 @@ public sealed record PlanningPolicy(long Revision = 0, PlanningSkillSnapshot? Sk
 public enum RunLifecycle { Running, Paused, Cancelled, Completed, Rejected }
 public sealed record Reply(string Message, FixtureRun? Run, UsageSummary? Usage = null, ToolAction[]? Approvals = null, BudgetSummary? Budget = null, WorkerStatus? Workers = null, ProjectContext? Project = null,
     UsageBreakdown? Breakdown = null, RunReport? Report = null, ModelRoute[]? Models = null, ProjectModelProfile? Profile = null,
-    ModelBinding? PlannerBinding = null, PlannedTask[]? Plan = null);
+    ModelBinding? PlannerBinding = null, PlannedTask[]? Plan = null, ModelProfileRevision[]? ProfileHistory = null);
 
-public sealed record ProjectModelProfile(ModelRoute? Planner = null, ModelRoute[]? Workers = null, ModelRoute? Reviewer = null);
+public sealed record ModelFallbackProfile(ModelRoute? Planner = null, ModelRoute? Worker = null, ModelRoute? Reviewer = null);
+public sealed record ProjectModelProfile(ModelRoute? Planner = null, ModelRoute[]? Workers = null, ModelRoute? Reviewer = null,
+    long Revision = 0, ModelFallbackProfile? Fallbacks = null);
 public sealed record ProjectProfileUpdate(ProjectContext? Project, ProjectModelProfile Profile);
+public sealed record ModelProfileRevisionSnapshot(long Application, long Project);
+public sealed record ModelProfileRevision(string Scope, long Revision, DateTimeOffset SavedAt, Guid CommandId,
+    ProjectModelProfile Profile, string? ProjectRoot = null);
 
 public sealed record ProviderRunBounds(long TokenLimit, int MaxOutputTokens);
-public sealed record ProviderConnection(string Id, string CredentialTarget, string[]? ManualModelIds = null);
+public sealed record ProviderConnection(string Id, string CredentialTarget, string[]? ManualModelIds = null,
+    int? MaxConcurrentTurns = null);
 public sealed record ProviderCatalogStatus(string Id, CatalogSnapshot? Snapshot, string? Failure);
 
 public sealed record ProjectTextEdit(string Path, string Before, string After, string? Instruction = null, string? RequiredText = null, ProjectCheck? Check = null);
@@ -40,7 +47,7 @@ public enum ApprovalDecision { NotRequired, Pending, Allowed, Denied }
 
 public sealed record ToolAction(Guid Id, Guid RunId, string Target, long Generation, Guid AttemptId,
     string Operation, string ExpectedSha256, string? VerifiedSha256 = null, ApprovalDecision Approval = ApprovalDecision.NotRequired,
-    string? WorkspacePath = null, string? ProposedText = null, string? OriginalSha256 = null);
+    string? WorkspacePath = null, string? ProposedText = null, string? OriginalSha256 = null, string? OriginalText = null);
 
 public static class FixtureProtocol
 {

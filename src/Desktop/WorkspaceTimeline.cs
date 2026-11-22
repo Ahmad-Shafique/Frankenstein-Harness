@@ -52,7 +52,9 @@ internal sealed class WorkspaceTimeline : Grid
                 activity.Items.Add(Text($"{item.Number}. {item.Kind} · {item.Text}"));
                 if (item.Kind is "Goal" or "Direction recorded")
                     conversation.Items.Add(Text($"You\n{item.Text}"));
-                else if (item.Kind is "Planning policy" or "Delivery target" or "Automatic worker limit")
+                else if (item.Kind == "Plan accepted")
+                    conversation.Items.Add(Text($"Planner\nAccepted {item.Text}."));
+                else if (item.Kind is "Planning policy" or "Delivery target" or "Automatic worker limit" or "Task effort estimate")
                     conversation.Items.Add(Text($"{item.Kind}\n{item.Text}"));
             }
             eventCount = run.Events.Length;
@@ -70,7 +72,10 @@ internal sealed class WorkspaceTimeline : Grid
                 item.Text.StartsWith($"started {task.Id} ", StringComparison.Ordinal));
             var status = integrated ? "Integrated" : started ? "Started" : "Waiting";
             var dependency = task.Prerequisites.Count == 0 ? "" : $" · after {string.Join(", ", task.Prerequisites)}";
-            var estimate = task.EstimatedMinutes is { } minutes ? $" · {minutes} min estimated" : "";
+            var revisedRemaining = started || run.Events.Any(item => item.Kind == "Task effort estimate" && item.Target == task.Id);
+            var estimate = task.EstimatedMinutes is { } minutes
+                ? revisedRemaining ? $" · {minutes} min remaining" : $" · {minutes} min estimated"
+                : "";
             return $"{task.Id} · {status}{dependency}{estimate}\n{task.Outcome}\nCheck: {task.Acceptance}";
         }).ToArray();
         if (rows.Length == 0) rows = ["Waiting for an accepted plan."];

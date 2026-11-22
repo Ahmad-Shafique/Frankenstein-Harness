@@ -180,7 +180,8 @@ internal static class Program
                     latestEvent = run.Events.Length;
                     status.Text = $"{run.Goal}\nRun {run.Id} · checkpoint {run.Steps}/20" +
                         (run.Project is { } selected ? $"\nFixture project: {selected.Root} at {selected.BaseCommit}" : "");
-                    timeline.Update(run, reply.Plan, request.Text == "/status");
+                    timeline.Update(run, reply.Plan, request.Text is "/status" or "/estimate" ||
+                        request.Text.StartsWith("/estimate ", StringComparison.Ordinal));
                     if (request.Text == "/status")
                     {
                         var actual = reply.PlannerBinding?.Effective;
@@ -254,7 +255,7 @@ internal static class Program
                 var request = new Command(Guid.NewGuid(), application ? "/app-profile" : "/models");
                 var reply = await FixtureClient.SendAsync(pipe, request, CancellationToken.None);
                 if (reply.Models is { } models && (application || reply.Project != null))
-                    new ProjectModelsWindow(window, pipe, reply.Project, models, reply.Profile).ShowDialog();
+                    new ProjectModelsWindow(window, pipe, reply.Project, models, reply.Profile, reply.ProfileHistory).ShowDialog();
                 else
                     notice.Text = "Select a project before choosing project models.";
             }

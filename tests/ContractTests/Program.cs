@@ -7,12 +7,60 @@ if (args is ["--provider-crash-server", var state, var pipe])
     return;
 }
 
+if (args is ["--candidate-repair", var candidateRepairFixture])
+{
+    await CodingRunContracts.RunAsync(candidateRepairFixture, Check);
+    return;
+}
+
+if (args is ["--project-candidate-repair", var projectRepairFixture])
+{
+    await ProjectCandidateRepairContracts.RunAsync(projectRepairFixture, Check);
+    return;
+}
+
+if (args is ["--task-publication-crash", var recoveryState, var recoveryPipe, var recoveryBoundary])
+{
+    await ProjectRecoveryContracts.ServePublicationFixtureAsync(recoveryState, recoveryPipe, recoveryBoundary, default);
+    return;
+}
+
+if (args is ["--context-window-rejection", var contextRepository])
+{
+    await DeepSeekContracts.VerifyContextWindowRejectionAsync(contextRepository, Check);
+    return;
+}
+
 if (args is ["--critical-policy", var journalDirectory])
 {
     QueueContracts.Run(Check);
     StaffingContracts.Run(Check);
     StaffingContracts.VerifyOwnership(Path.Combine(journalDirectory, "staffing"), Check);
     UsageContracts.Run(journalDirectory, Check);
+    return;
+}
+
+if (args is ["--project-planning", var projectJournalDirectory, var projectRepository])
+{
+    await StaffingContracts.VerifyProjectPlanningAsync(projectJournalDirectory, projectRepository, Check);
+    return;
+}
+
+if (args is ["--task-effort", var effortJournalDirectory])
+{
+    StaffingContracts.VerifyRemainingEffortUpdates(effortJournalDirectory, Check);
+    return;
+}
+
+if (args is ["--policy-publication-recovery", var policyRecoveryDirectory])
+{
+    await ProjectRecoveryContracts.VerifyPolicyChangeDuringPublicationAsync(policyRecoveryDirectory, Check);
+    return;
+}
+
+if (args is ["--project-recovery", var recoveryRepository, var recoveryDirectory])
+{
+    await ProjectRecoveryContracts.VerifyFinalCheckPathAsync(recoveryRepository, recoveryDirectory, Check);
     return;
 }
 
@@ -39,14 +87,24 @@ catch (IOException)
 }
 
 await DeepSeekContracts.RunAsync(Check);
+await ModelContextContracts.RunAsync(Path.Combine(Path.GetTempPath(), "harness-context-contract"), Check);
+await ModelCapabilityContracts.RunAsync(Path.Combine(Path.GetTempPath(), $"harness-capability-contract-{Guid.NewGuid():N}"), Check);
+ModelProfileContracts.Run(Path.Combine(Path.GetTempPath(), $"harness-profile-contract-{Guid.NewGuid():N}"), Check);
 QueueContracts.Run(Check);
 StaffingContracts.Run(Check);
+await StaffingContracts.VerifyProviderConcurrencyAsync(Check);
+StaffingContracts.VerifyPreRunWorkerControls(
+    Path.Combine(Path.GetTempPath(), $"harness-pre-run-workers-{Guid.NewGuid():N}"), Check);
+StaffingContracts.VerifyRemainingEffortUpdates(
+    Path.Combine(Path.GetTempPath(), $"harness-task-effort-{Guid.NewGuid():N}"), Check);
 if (args is [var fixture])
 {
     await GitContracts.RunAsync(fixture, Check);
+    await CodingRunContracts.RunAsync(fixture, Check);
     await ProjectRecoveryContracts.RunAsync(fixture, Check);
     await DeepSeekContracts.VerifyRunAsync(fixture, Check);
     await DeepSeekContracts.VerifyRunAsync(fixture, Check, manual: true);
+    await DeepSeekContracts.VerifyContextWindowRejectionAsync(fixture, Check);
     await DeepSeekContracts.VerifyCancellationAsync(fixture, Check);
     await DeepSeekContracts.VerifyDispatchCrashAsync(fixture, Check);
     await DeepSeekContracts.VerifyProposalAsync(Path.GetDirectoryName(fixture)!, Check);
@@ -56,6 +114,8 @@ if (args is [var fixture])
     StaffingContracts.VerifyOwnership(Path.Combine(Path.GetDirectoryName(fixture)!, "staffing-contract"), Check);
     StaffingContracts.VerifyProgress(Path.Combine(Path.GetDirectoryName(fixture)!, "staffing-progress"), Check);
     await StaffingContracts.VerifyPlannerFenceAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "planner-fence"), Check);
+    await StaffingContracts.VerifyProjectPlanningAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "project-planning"), fixture, Check);
+    await ProjectCandidateRepairContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "project-candidate-repair"), Check);
 }
 
 static void Check(bool passed, string name)

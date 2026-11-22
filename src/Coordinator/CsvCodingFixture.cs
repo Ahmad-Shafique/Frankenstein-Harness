@@ -112,7 +112,16 @@ internal static class CsvCodingFixture
                 throw new InvalidDataException("Queued worker assignment lost the format task.");
             return header;
         }, new(5, 2, "synthetic fixture"));
-        var exportWorker = new ScriptedConnection(Export, "shared", _ => header, new(5, 2, "synthetic fixture"));
+        var exportWorker = new ScriptedConnection(Export, "shared", input =>
+        {
+            using var json = JsonDocument.Parse(input);
+            var repair = json.RootElement.GetProperty("repair");
+            if (repair.ValueKind == JsonValueKind.Object &&
+                (repair.GetProperty("reason").GetString() != "task acceptance check failed" ||
+                 repair.GetProperty("failedCandidate").GetString() is not { Length: 40 or 64 }))
+                throw new InvalidDataException("Exporter repair omitted its failure reason or candidate identity.");
+            return header;
+        }, new(5, 2, "synthetic fixture"));
         var importWorker = new ScriptedConnection(Import, "shared", input =>
         {
             using var json = JsonDocument.Parse(input);
@@ -120,6 +129,12 @@ internal static class CsvCodingFixture
             if (context.GetProperty("direction").GetString() != "Keep the column order." ||
                 context.GetProperty("format").GetString() != header)
                 throw new InvalidDataException("Importer did not receive the accepted format and its direction.");
+            var repair = context.TryGetProperty("repair", out var repairContext)
+                ? repairContext : default;
+            if (repair.ValueKind == JsonValueKind.Object &&
+                (repair.GetProperty("reason").GetString() != "task acceptance check failed" ||
+                 repair.GetProperty("failedCandidate").GetString() is not { Length: 40 or 64 }))
+                throw new InvalidDataException("Importer repair omitted its failure reason or candidate identity.");
             return regress ? "name,id" : header;
         });
         var successor = new ScriptedConnection(Successor, "shared", input =>
@@ -159,19 +174,13 @@ internal static class CsvCodingFixture
         var routes = snapshots.SelectMany(snapshot => snapshot.Models).Select(model => model.Route).ToArray();
         if (live)
         {
-            var configured = new[] { profile!.Planner!, profile.Reviewer! }.Concat(profile.Workers!);
-            if (configured.Any(route => !routes.Contains(route)))
-                throw new InvalidOperationException("A selected model is absent from the run's provider catalog.");
             journal!.SetRunProviderRoutes(routes);
         }
         else
         {
             journal?.SetCatalog(routes);
         }
-        var router = new ModelRouter(catalog, connections);
-        if (bounds != null)
-            foreach (var route in new[] { profile!.Planner!, profile.Reviewer! }.Concat(profile.Workers!).Distinct())
-                _ = router.Bind(route, bounds.MaxOutputTokens);
+        var router = new ModelRouter(catalog, connections, run?.RunProviders);
         var turns = new TrackedModelTurns(router, journal, bounds);
         var planned = resume
             ? journal!.SavedPlan() ?? throw new InvalidOperationException("No durable CSV plan.")
@@ -187,7 +196,8 @@ internal static class CsvCodingFixture
             {
                 await WaitForDirectionAsync("planner");
             }, cancellationToken, () => journal?.Snapshot(),
-            (basis, plan, messages, request) => journal!.TryAcceptPlan(basis, plan, messages, request));
+            (basis, plan, messages, request) => journal!.TryAcceptPlan(basis, plan, messages, request),
+            fallbackRoute: profile?.Fallbacks?.Planner);
 
         string? resumedTree = null;
         ToolAction? interrupted = null;
@@ -320,11 +330,14 @@ internal static class CsvCodingFixture
         }
 
         CodingTask Write(PlannedTask task, ScriptedConnection worker, Func<string, Task<bool>> check,
-            Func<Task>? synchronize = null, string? direction = null) =>
-            new(task, async tree =>
+            Func<Task>? synchronize = null, string? direction = null)
+        {
+            async Task RunWorkAsync(string tree, Func<Func<Task>, Task> waitWithoutSlot,
+                CandidateRepairContext? repairContext)
             {
                 if (journal == null && !resume && synchronize != null) await synchronize();
-                if (hold == "--worker-limit-fixture" && task.Id == "export") await WaitForDirectionAsync("task:export");
+                if (hold == "--worker-limit-fixture" && task.Id == "export")
+                    await waitWithoutSlot(() => WaitForDirectionAsync("task:export"));
                 var formatPath = Path.Combine(tree, "format.schema");
                 var format = File.Exists(formatPath) ? await File.ReadAllTextAsync(formatPath) : null;
                 var target = $"task:{task.Id}";
@@ -335,10 +348,10 @@ internal static class CsvCodingFixture
                     var expectedHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(turn.Text)));
                     var action = journal?.BeginAction(target, turn.RequestId, operation, expectedHash,
                         outputPath, requireApproval: holdDraft && hold == "--approve-draft");
-                    if (action != null) await journal!.WaitForApprovalAsync(action.Id, cancellationToken);
+                    if (action != null) await waitWithoutSlot(() => journal!.WaitForApprovalAsync(action.Id, cancellationToken));
                     if (journal != null && holdDraft)
                     {
-                        await WaitForDirectionAsync(target);
+                        await waitWithoutSlot(() => WaitForDirectionAsync(target));
                     }
                     await Checkpoint();
                     if (holdDraft && hold == "--hold-child-process")
@@ -363,11 +376,11 @@ internal static class CsvCodingFixture
                     if (interrupted.WorkspacePath != null &&
                         !string.Equals(interrupted.WorkspacePath, outputPath, StringComparison.OrdinalIgnoreCase))
                         throw new InvalidOperationException("Recovered action scope changed.");
-                    await journal!.WaitForApprovalAsync(interrupted.Id, cancellationToken);
+                    await waitWithoutSlot(() => journal!.WaitForApprovalAsync(interrupted.Id, cancellationToken));
                     var exists = File.Exists(outputPath);
                     if (!exists)
                     {
-                        await WaitForDirectionAsync(target);
+                        await waitWithoutSlot(() => WaitForDirectionAsync(target));
                         await Checkpoint();
                         await File.WriteAllTextAsync(outputPath, header, cancellationToken);
                     }
@@ -377,29 +390,58 @@ internal static class CsvCodingFixture
                 }
                 else if (!live && journal != null && task.Id == "import" && hold != "--budget-fixture")
                 {
-                    var first = JsonSerializer.Serialize(new { task, format, direction });
+                    var firstPayload = new { task, format, direction };
+                    var first = JsonSerializer.Serialize(firstPayload);
+                    var compactFirst = CompactJson.Serialize(new
+                    {
+                        task = new { task.Id, task.Outcome, task.Prerequisites, task.Acceptance },
+                        format,
+                        steering = direction
+                    });
                     var (initial, initialTurn) = await turns.TurnAsync(WorkerRoute(task.Id, worker), first, "worker",
-                        task.Id, cancellationToken);
+                        task.Id, cancellationToken, _ => compactFirst, waitWithoutSlot: waitWithoutSlot,
+                        configuredFallback: profile?.Fallbacks?.Worker);
                     await WriteActionAsync(initialTurn, "write draft schema", holdDraft: true);
                     Report($"draft {task.Id} {initial.ConnectionId} {initial.ModelId} {initialTurn.RequestId}");
                 }
                 var messages = journal?.Pending(target) ?? [];
                 while (!live && journal != null && task.Id == "import" && hold != "--budget-fixture" && messages.Length == 0)
                 {
-                    await WaitForDirectionAsync(target);
+                    await waitWithoutSlot(() => WaitForDirectionAsync(target));
                     messages = journal.Pending(target);
                 }
                 if (File.Exists(outputPath)) draft = await File.ReadAllTextAsync(outputPath, cancellationToken);
                 var actions = journal?.ActionsFor(target) ?? [];
                 var baseRevision = await CodingRun.Git(tree, "rev-parse", "HEAD");
-                var input = JsonSerializer.Serialize(new
+                var repair = repairContext == null ? null : new
+                {
+                    reason = repairContext.Reason,
+                    failedCandidate = repairContext.FailedCandidate
+                };
+                var payload = new
                 {
                     goal = CurrentGoal(), task, baseRevision, format, draft,
                     completedActionIds = actions.Where(action => action.VerifiedSha256 != null).Select(action => action.Id),
                     pendingActionIds = actions.Where(action => action.VerifiedSha256 == null).Select(action => action.Id),
-                    direction = messages.Length == 0 ? direction : string.Join("\n", messages.Select(message => message.Text))
+                    direction = messages.Length == 0 ? direction : string.Join("\n", messages.Select(message => message.Text)),
+                    repair
+                };
+                var input = JsonSerializer.Serialize(payload);
+                var compact = CompactJson.Serialize(new
+                {
+                    goal = payload.goal,
+                    task = new { task.Id, task.Outcome, task.Prerequisites, task.Acceptance },
+                    baseRevision,
+                    format,
+                    draft,
+                    completedActionIds = payload.completedActionIds,
+                    pendingActionIds = payload.pendingActionIds,
+                    steering = payload.direction,
+                    repair
                 });
-                var (actual, turn) = await turns.TurnAsync(WorkerRoute(task.Id, worker), input, "worker", task.Id, cancellationToken);
+                var (actual, turn) = await turns.TurnAsync(WorkerRoute(task.Id, worker), input, "worker", task.Id,
+                    cancellationToken, _ => compact, waitWithoutSlot: waitWithoutSlot,
+                    configuredFallback: profile?.Fallbacks?.Worker);
                 if (live)
                 {
                     if (!string.Equals(turn.Text.Trim(), header, StringComparison.Ordinal))
@@ -409,7 +451,13 @@ internal static class CsvCodingFixture
                 await WriteActionAsync(turn, "write final schema");
                 journal?.MarkDelivered(messages, turn.RequestId);
                 Report($"model {task.Id} {actual.ConnectionId} {actual.ModelId} {turn.RequestId}");
-            }, check);
+            }
+
+            return new(task,
+                (tree, waitWithoutSlot) => RunWorkAsync(tree, waitWithoutSlot, null),
+                check,
+                Repair: (tree, repair, waitWithoutSlot) => RunWorkAsync(tree, waitWithoutSlot, repair));
+        }
 
         Task<bool> HasFormat(string tree) =>
             Task.FromResult(File.ReadAllText(Path.Combine(tree, "format.schema")) == header);
@@ -417,13 +465,16 @@ internal static class CsvCodingFixture
             Task.FromResult(!File.Exists(Path.Combine(tree, "export.schema")) ||
                 !File.Exists(Path.Combine(tree, "import.schema")) || RoundTrip(tree));
 
-        async Task<bool> ReviewAsync(string tree, string revision)
+        async Task<bool> ReviewAsync(string tree, string revision, Func<Func<Task>, Task> waitWithoutSlot)
         {
             var combinedFormat = await Task.WhenAll(new[] { "format", "export", "import" }.Select(name =>
                 File.ReadAllTextAsync(Path.Combine(tree, name + ".schema"), cancellationToken)));
-            var input = JsonSerializer.Serialize(new { revision, combinedFormat, acceptance = "CSV round trip" });
+            var reviewPayload = new { revision, combinedFormat, acceptance = "CSV round trip" };
+            var input = JsonSerializer.Serialize(reviewPayload);
+            var compact = CompactJson.Serialize(reviewPayload);
             var (actual, turn) = await turns.TurnAsync(profile?.Reviewer ?? new(reviewer.Id, "shared"), input, "reviewer",
-                cancellationToken: cancellationToken);
+                cancellationToken: cancellationToken, compactInput: _ => compact, waitWithoutSlot: waitWithoutSlot,
+                configuredFallback: profile?.Fallbacks?.Reviewer);
             var approved = turn.Text.Trim() == "approve";
             Report($"review {revision} {(approved ? "approved" : "rejected")} {actual.ConnectionId} {actual.ModelId} {turn.RequestId}");
             return approved;
@@ -442,7 +493,7 @@ internal static class CsvCodingFixture
                 importer.TrySetResult();
                 return exporter.Task.WaitAsync(TimeSpan.FromSeconds(15));
             }, "Keep the column order."),
-            _ => new CodingTask(task, _ => Task.CompletedTask, tree => Task.FromResult(RoundTrip(tree)), ReviewAsync)
+            _ => new CodingTask(task, (_, _) => Task.CompletedTask, tree => Task.FromResult(RoundTrip(tree)), ReviewAsync)
         }).ToArray();
 
         if (hold == "--worker-limit-fixture")
@@ -502,7 +553,7 @@ internal static class CsvCodingFixture
                     await EnsureWorkerPinAsync(candidate);
                     if (candidate.Task == "export" && hold == "--hold-import-first")
                         await Task.Delay(Timeout.Infinite, cancellationToken);
-                });
+                }, cancellationToken: cancellationToken);
         }
         finally
         {
@@ -531,8 +582,12 @@ internal static class CsvCodingFixture
                 return;
             }
             if (observed.ExitCode != 0) throw new IOException(observed.Error);
-            if (await CodingRun.Git(repository, "rev-parse", "--verify", reference) != candidate.Commit)
+            var existing = await CodingRun.Git(repository, "rev-parse", "--verify", reference);
+            if (existing == candidate.Commit) return;
+            if (journal?.Snapshot()?.Events.Any(entry => entry.Kind == "Worker candidate ready" &&
+                    entry.Target == candidate.Task && entry.Text == existing) != true)
                 throw new IOException("Worker candidate pin diverged.");
+            await CodingRun.Git(repository, "update-ref", reference, candidate.Commit, existing);
         }
 
         async Task RemoveWorkerPinsAsync()

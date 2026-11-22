@@ -38,10 +38,62 @@ internal static class QueueContracts
         check(transferred.Review && single.ClaimTask() == null && !single.Release(builder, true) &&
             single.Release(transferred, true) && single.ClaimTask()?.AssignmentId == "dependent",
             "review transfers an occupied slot and fences the worker at limit one");
+        var ownedFiles = new WorkQueue([
+            new PlannedTask("first", "Write first", [], "Check first", Files: ["one.cs"]),
+            new PlannedTask("second", "Write second", [], "Check second", Files: ["two.cs"]),
+            new PlannedTask("same-file", "Revise first", [], "Check revision", Files: ["ONE.cs"])
+        ], 3);
+        var firstFile = ownedFiles.ClaimTask()!;
+        var independentFile = ownedFiles.ClaimTask()!;
+        check(firstFile.AssignmentId == "first" && independentFile.AssignmentId == "second" &&
+            ownedFiles.ClaimTask() == null && ownedFiles.Release(firstFile, true) &&
+            ownedFiles.ClaimTask()?.AssignmentId == "same-file",
+            "declared file ownership allows disjoint overlap and serializes shared files across case differences");
+        var parked = new WorkQueue([
+            new PlannedTask("parked", "Await approval", [], "Check approval", Files: ["owned.cs"]),
+            new PlannedTask("same", "Edit same file", [], "Check same file", Files: ["OWNED.cs"]),
+            new PlannedTask("other", "Edit another file", [], "Check other file", Files: ["other.cs"])
+        ], 1);
+        var parkedLease = parked.ClaimTask()!;
+        var independentLease = parked.Suspend(parkedLease) ? parked.ClaimTask() : null;
+        check(independentLease?.AssignmentId == "other" && parked.Occupancy.Active == 1 && parked.ClaimTask() == null,
+            "approval wait releases the worker slot while retaining its file lock");
+        using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2)))
+        {
+            var resume = parked.ResumeAsync(parkedLease, timeout.Token);
+            check(!resume.IsCompleted && !parked.Release(parkedLease, true) &&
+                parked.Release(independentLease!, false) && resume.Wait(TimeSpan.FromSeconds(2)) &&
+                parked.Occupancy.Active == 1 && parked.Release(parkedLease, true) &&
+                parked.ClaimTask()?.AssignmentId == "same",
+                "suspended task waits for a slot before continuing");
+        }
+        var denied = new WorkQueue([TaskAt("denied"), TaskAt("independent")], 1);
+        var deniedLease = denied.ClaimTask()!;
+        check(denied.Suspend(deniedLease) && denied.CancelSuspended(deniedLease) &&
+            denied.Occupancy.Active == 0 && denied.ClaimTask()?.AssignmentId == "independent",
+            "denied suspended task releases its slot without being dispatched again");
+        var suspendedReview = new WorkQueue([TaskAt("reviewed"), TaskAt("other")], 1);
+        var reviewWorker = suspendedReview.ClaimTask()!;
+        var reviewLease = suspendedReview.TransferToReview(reviewWorker, "candidate");
+        var suspended = suspendedReview.Suspend(reviewLease);
+        var otherLease = suspended ? suspendedReview.ClaimTask() : null;
+        check(otherLease?.AssignmentId == "other" &&
+            !suspendedReview.Release(reviewWorker, true),
+            "waiting review releases its slot while fencing the worker lease");
+        using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2)))
+        {
+            var resume = suspendedReview.ResumeAsync(reviewLease, timeout.Token);
+            check(!resume.IsCompleted && suspendedReview.Release(otherLease!, false) && resume.Wait(TimeSpan.FromSeconds(2)) &&
+                suspendedReview.Release(reviewLease, true),
+                "suspended review reacquires its slot before accepting integration");
+        }
         foreach (var invalid in new[] { 0, 21 })
             Throws<ArgumentOutOfRangeException>(() => flow.SetLimit(invalid));
         Throws<ArgumentException>(() => _ = new WorkQueue([TaskAt("one", "two"), TaskAt("two", "one")]));
         Throws<ArgumentException>(() => _ = new WorkQueue([TaskAt("one", "missing")]));
+        _ = new WorkQueue([new PlannedTask("capable", "Use JSON", [], "Check", RequiredCapabilities: [ModelCapabilities.StructuredOutput])]);
+        Throws<ArgumentException>(() => _ = new WorkQueue([new PlannedTask("invalid-cap", "Use JSON", [], "Check", RequiredCapabilities: ["Structured_Output"])]));
+        Throws<ArgumentException>(() => _ = new WorkQueue([new PlannedTask("duplicate-cap", "Use JSON", [], "Check", RequiredCapabilities: ["tool_calls", "tool_calls"])]));
         check(true, "invalid limits and graphs rejected");
     }
 
@@ -51,4 +103,5 @@ internal static class QueueContracts
         catch (T) { return; }
         throw new InvalidOperationException($"Expected {typeof(T).Name}.");
     }
+
 }

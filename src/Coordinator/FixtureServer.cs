@@ -117,12 +117,26 @@ internal static class FixtureServer
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
         while (await timer.WaitForNextTickAsync(cancellationToken))
         {
-            if (journal.Snapshot() is { Steps: < 20, Project: { } project } run && (run.ProjectCsv || run.TextEdit != null))
+            if (journal.Snapshot() is { Steps: < 20, Project: { } project } run &&
+                (run.ProjectCsv || run.TextEdit != null || run.ProjectPlanning &&
+                    (journal.SavedPlan() == null || run.ProjectExecution)))
             {
                 using var execution = journal.StartProjectExecution(run.Id, cancellationToken);
                 if (execution == null) continue;
                 try
                 {
+                    if (run.ProjectPlanning)
+                    {
+                        if (journal.SavedPlan() == null)
+                            _ = await ProjectPlanningWorkflow.RunAsync(run, journal, connect, execution.Token);
+                        else
+                        {
+                            var projectScratch = Path.Combine(directory, "runs", run.Id.ToString("N"));
+                            var completed = await ProjectExecutionWorkflow.RunAsync(run, journal, connect, projectScratch, execution.Token, hold);
+                            journal.RecordCodingEvent(completed ? "completed" : "Project task rejected", terminal: true);
+                        }
+                        continue;
+                    }
                     if (run.TextEdit is { } edit)
                     {
                         var editScratch = Path.Combine(directory, "runs", run.Id.ToString("N"));
@@ -141,6 +155,10 @@ internal static class FixtureServer
                 catch (OperationCanceledException) when (journal.Snapshot()?.Lifecycle == RunLifecycle.Cancelled)
                 {
                     journal.RecordCodingEvent("cancel settled");
+                }
+                catch (ModelCapabilityException error)
+                {
+                    journal.RecordCodingEvent(error.Message, terminal: true);
                 }
                 catch (Exception error) when (error is IOException or InvalidOperationException or InvalidDataException)
                 {

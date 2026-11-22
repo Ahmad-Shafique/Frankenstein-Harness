@@ -6,15 +6,19 @@ internal static class UsageContracts
     public static void Run(string directory, Action<bool, string> check)
     {
         VerifyApproval(Path.Combine(directory, "approvals"), check);
+        VerifyCosts(Path.Combine(directory, "costs"), check);
+        VerifyStreamingReplay(Path.Combine(directory, "streaming"), check);
+        VerifyHistoryFilters(Path.Combine(directory, "history"), check);
         var journal = new FixtureJournal(directory, coding: true);
         journal.StartCoding();
         var initial = new ModelRoute("one", "model");
         var fallback = new ModelRoute("two", "model");
-        var first = journal.BeginAttempt(Guid.NewGuid(), initial, "planner", null);
-        journal.MarkInvoked(first);
+        var first = journal.BeginAttempt(Guid.NewGuid(), initial, "planner", null, "planner JSON plan");
+        var firstInvokedAt = DateTimeOffset.UtcNow;
+        journal.MarkInvoked(first, firstInvokedAt);
         var success = new ModelTurn("fixture", "request-a", new(100, 40, "synthetic fixture",
             ProviderTotal: 140, CacheHitsIncludedInInput: 30, ReasoningIncludedInOutput: 10));
-        journal.FinishAttempt(first, AttemptOutcome.Succeeded, success);
+        journal.FinishAttempt(first, AttemptOutcome.Succeeded, success, firstInvokedAt.AddMilliseconds(137));
         journal.FinishAttempt(first, AttemptOutcome.Succeeded, success);
 
         var operation = Guid.NewGuid();
@@ -37,6 +41,22 @@ internal static class UsageContracts
         check(usage.TokenDetails is { ProviderTotal: 140, CacheHitsIncludedInInput: 30,
             CacheMissesIncludedInInput: null, ReasoningIncludedInOutput: 10 },
             "usage exposes reported token details without double-counting included tokens");
+        var attemptDetails = reopened.Execute(new(Guid.NewGuid(), "/usage")).Breakdown!.Attempts!;
+        var firstDetail = attemptDetails.Single(attempt => attempt.RequestId == "request-a");
+        check(firstDetail is { Role: "planner", TaskId: null, Outcome: AttemptOutcome.Succeeded,
+                Purpose: "planner JSON plan", Route.ConnectionId: "one", ResolvedModel: null,
+                Elapsed: { TotalMilliseconds: 137 } } &&
+            reopened.Execute(new(Guid.NewGuid(), "/usage")).Message.Contains("elapsed 137 ms", StringComparison.Ordinal),
+            "usage preserves provider invocation time and reports per-attempt outcome and elapsed time");
+        var singleAttempt = reopened.Execute(new(Guid.NewGuid(), $"/usage --attempt {first}"));
+        check(singleAttempt.Usage is { Attempts: 1, Input: 100, Output: 40 } &&
+            singleAttempt.Breakdown!.Attempts is [{ AttemptId: var selectedAttempt }] && selectedAttempt == first &&
+            singleAttempt.Message.Contains($"attempt {first}", StringComparison.Ordinal),
+            "usage filters and displays an exact attempt ID");
+        var purposeQuery = reopened.Execute(new(Guid.NewGuid(), "/usage --purpose \"planner JSON plan\""));
+        check(purposeQuery.Usage is { Attempts: 1, Input: 100, Output: 40 } &&
+            purposeQuery.Breakdown is { Purpose: "planner JSON plan", Attempts: [{ Purpose: "planner JSON plan" }] },
+            "usage filters by the recorded operation purpose");
 
         var connections = reopened.Execute(new(Guid.NewGuid(), "/usage --by connection")).Breakdown!.Groups;
         var tasks = reopened.Execute(new(Guid.NewGuid(), "/usage --by task")).Breakdown!.Groups;
@@ -117,6 +137,152 @@ internal static class UsageContracts
             .Execute(new(Guid.NewGuid(), "/budget")).Budget;
         check(afterCrash is { Settled: 2, Reserved: 10, Remaining: 0 },
             "settlement releases unused capacity while unknown usage survives restart");
+    }
+
+    private static void VerifyHistoryFilters(string directory, Action<bool, string> check)
+    {
+        Directory.CreateDirectory(directory);
+        var journal = new FixtureJournal(directory);
+        var route = new ModelRoute("history", "model");
+        var firstProject = new ProjectContext(Path.Combine(directory, "first project"), new string('a', 40), false);
+        var secondProject = new ProjectContext(Path.Combine(directory, "second project"), new string('b', 40), false);
+        _ = journal.Execute(new(Guid.NewGuid(), "", new ProjectSelection(firstProject.Root, firstProject.BaseCommit)), firstProject);
+        var firstRun = journal.Execute(new(Guid.NewGuid(), "/goal First historical run")).Run!;
+        var firstAttempt = journal.BeginAttempt(Guid.NewGuid(), route, "planner", null, "first project plan");
+        journal.MarkInvoked(firstAttempt);
+        journal.FinishAttempt(firstAttempt, AttemptOutcome.Succeeded,
+            new ModelTurn("fixture", "history-first", new(10, 2, "history fixture")));
+        journal.Advance();
+        for (var index = 1; index < 20; index++) journal.Advance();
+
+        _ = journal.Execute(new(Guid.NewGuid(), "", new ProjectSelection(secondProject.Root, secondProject.BaseCommit)), secondProject);
+        var secondRun = journal.Execute(new(Guid.NewGuid(), "/goal Second historical run")).Run!;
+        var secondAttempt = journal.BeginAttempt(Guid.NewGuid(), route, "worker", "task-b", "second project work");
+        journal.MarkInvoked(secondAttempt);
+        journal.FinishAttempt(secondAttempt, AttemptOutcome.Succeeded,
+            new ModelTurn("fixture", "history-second", new(20, 3, "history fixture")));
+
+        var allRuns = journal.Execute(new(Guid.NewGuid(), "/usage --all --by run"));
+        check(firstRun.Id != secondRun.Id && allRuns.Breakdown is { AllRuns: true, Groups.Length: 2, Attempts.Length: 2 } &&
+            allRuns.Breakdown.Groups.Select(group => group.Key).ToHashSet().SetEquals([firstRun.Id.ToString("D"), secondRun.Id.ToString("D")]),
+            "usage --all retains completed history and groups attempts by run");
+
+        var runHistory = journal.Execute(new(Guid.NewGuid(), $"/usage --run {firstRun.Id:D}"));
+        var projectHistory = journal.Execute(new(Guid.NewGuid(), $"/usage --project \"{firstProject.Root}\""));
+        check(runHistory.Usage is { Attempts: 1, Input: 10, Output: 2 } &&
+            runHistory.Breakdown is { Run: var runId, Attempts: [{ AttemptId: var runAttempt, ProjectRoot: var runProject }] } &&
+            runId == firstRun.Id && runAttempt == firstAttempt && runProject == firstProject.Root &&
+            projectHistory.Usage is { Attempts: 1, Input: 10, Output: 2 } &&
+            projectHistory.Breakdown is { Project: var canonicalProject, Attempts: [{ AttemptId: var projectAttempt }] } &&
+            canonicalProject == Path.TrimEndingDirectorySeparator(Path.GetFullPath(firstProject.Root)) && projectAttempt == firstAttempt,
+            "usage filters historical attempts by run ID and a quoted canonical project path");
+
+        var details = allRuns.Breakdown!.Attempts!;
+        var firstCreated = details.Single(attempt => attempt.AttemptId == firstAttempt).CreatedAt;
+        var wallTime = firstCreated.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff", System.Globalization.CultureInfo.InvariantCulture);
+        var dateWindow = journal.Execute(new(Guid.NewGuid(), $"/usage --all --since {wallTime} --until {wallTime} --timezone UTC"));
+        var badZone = journal.Execute(new(Guid.NewGuid(), "/usage --all --since 2026-01-01T00:00:00 --timezone Not/AZone"));
+        var reversed = journal.Execute(new(Guid.NewGuid(), "/usage --all --since 2026-01-02T00:00:00Z --until 2026-01-01T00:00:00Z"));
+        check(dateWindow.Usage is { Attempts: 1, Input: 10, Output: 2 } &&
+            dateWindow.Breakdown is { Since: var since, Until: var until, TimeZone: "UTC" } &&
+            since == firstCreated && until == firstCreated && badZone.Breakdown == null && reversed.Breakdown == null,
+            "usage date windows interpret local wall time in the stated zone and reject invalid zones or reversed ranges");
+    }
+
+    private static void VerifyCosts(string directory, Action<bool, string> check)
+    {
+        var journal = new FixtureJournal(directory, coding: true);
+        journal.StartCoding();
+        var usd = new ModelRoute("one", "model");
+        var eur = new ModelRoute("two", "model");
+        var unpriced = new ModelRoute("three", "model");
+        journal.SetCatalog([usd, eur, unpriced]);
+
+        journal.Execute(new(Guid.NewGuid(), "/price set one model USD 2 4 1"));
+        var first = journal.BeginAttempt(Guid.NewGuid(), usd, "worker", "priced");
+        var firstStart = DateTimeOffset.UtcNow;
+        journal.MarkInvoked(first, firstStart);
+        journal.Execute(new(Guid.NewGuid(), "/price set one model USD 10 20 5"));
+        journal.FinishAttempt(first, AttemptOutcome.Succeeded,
+            new ModelTurn("fixture", "request-cost-a", new(100, 40, "synthetic cost fixture",
+                CacheHitsIncludedInInput: 30)), firstStart.AddMilliseconds(137));
+
+        journal.Execute(new(Guid.NewGuid(), "/price set two model EUR 10 20"));
+        var estimate = journal.BeginAttempt(Guid.NewGuid(), eur, "worker", "estimate");
+        journal.MarkInvoked(estimate);
+        journal.FinishAttempt(estimate, AttemptOutcome.Succeeded,
+            new ModelTurn("fixture", "request-cost-b", new(50, 20, "synthetic cost fixture")));
+
+        var reported = journal.BeginAttempt(Guid.NewGuid(), eur, "reviewer", null);
+        journal.MarkInvoked(reported);
+        journal.FinishAttempt(reported, AttemptOutcome.Succeeded,
+            new ModelTurn("fixture", "request-cost-c", new(1, 1, "synthetic cost fixture"),
+                ProviderReportedCost: new(new(0.0002m, "EUR"), "provider response", DateTimeOffset.UtcNow)));
+
+        var unknown = journal.BeginAttempt(Guid.NewGuid(), unpriced, "worker", "unknown-price");
+        journal.MarkInvoked(unknown);
+        journal.FinishAttempt(unknown, AttemptOutcome.Succeeded,
+            new ModelTurn("fixture", "request-cost-d", new(1, 1, "synthetic cost fixture")));
+
+        var chargeCommand = new Command(Guid.NewGuid(), $"/charge {first:D} 0.0004 USD");
+        var chargeReply = journal.Execute(chargeCommand);
+        check(chargeReply.Message.Contains("replaces the estimate", StringComparison.Ordinal) &&
+            journal.Execute(chargeCommand) == chargeReply,
+            "late provider charge is idempotent and replaces only the selected attempt's spend estimate");
+
+        var reopened = new FixtureJournal(directory, coding: true);
+        var usage = reopened.Execute(new(Guid.NewGuid(), "/usage")).Usage!;
+        var costs = usage.Cost!;
+        var dollars = costs.Currencies.Single(item => item.Currency == "USD");
+        var euros = costs.Currencies.Single(item => item.Currency == "EUR");
+        var detail = reopened.Execute(new(Guid.NewGuid(), "/usage")).Breakdown!.Attempts!
+            .Single(item => item.AttemptId == first);
+        check(detail.PriceRevision is { Revision: 1, Currency: "USD", InputPerMillion: 2, OutputPerMillion: 4,
+                CachedInputPerMillion: 1 } && detail.EstimatedCost is { PriceRevision: 1, Amount.Amount: 0.00033m } &&
+            detail.ProviderCharges is [{ Source: "manual provider reconciliation", Amount: { Amount: 0.0004m, Currency: "USD" } }],
+            "attempt freezes its price revision and retains both the original estimate and late reported amount after reopen");
+        check(dollars is { ProviderReported: 0.0004m, Estimated: 0m, Spend: 0.0004m } &&
+            euros is { ProviderReported: 0.0002m, Estimated: 0.0009m, Spend: 0.0011m } &&
+            costs.UnknownPriceRequests == 1 && costs.Currencies.Length == 2,
+            "usage separates reported and estimated spend by currency and counts unknown-price attempts");
+        var summary = reopened.Execute(new(Guid.NewGuid(), "/usage")).Message;
+        check(summary.Contains("USD reported 0.0004, estimated 0, spend 0.0004", StringComparison.Ordinal) &&
+            summary.Contains("EUR reported 0.0002, estimated 0.0009, spend 0.0011", StringComparison.Ordinal) &&
+            !summary.Contains("spend 0.0015", StringComparison.Ordinal),
+            "usage renders mixed-currency totals separately without adding unlike amounts");
+
+        var history = reopened.Execute(new(Guid.NewGuid(), "/price history one model")).Message;
+        check(history.Contains("rev 1", StringComparison.Ordinal) && history.Contains("rev 2", StringComparison.Ordinal),
+            "price revisions remain queryable after restart");
+    }
+
+    private static void VerifyStreamingReplay(string directory, Action<bool, string> check)
+    {
+        var journal = new FixtureJournal(directory, coding: true);
+        journal.StartCoding();
+        var route = new ModelRoute("stream", "model");
+        journal.SetCatalog([route]);
+        var attempt = journal.BeginAttempt(Guid.NewGuid(), route, "worker", "streamed");
+        journal.MarkInvoked(attempt);
+        var usage = new TokenUsage(100, 40, "synthetic stream", 140,
+            CacheHitsIncludedInInput: 30, CacheMissesIncludedInInput: 70, ReasoningIncludedInOutput: 10);
+        var firstEvent = new ModelUsageEvent("stream-request:1", usage, DateTimeOffset.UtcNow, true);
+        journal.RecordStreamUsage(attempt, firstEvent);
+        journal.RecordStreamUsage(attempt, firstEvent with { ObservedAt = firstEvent.ObservedAt.AddSeconds(1) });
+        journal.FinishAttempt(attempt, AttemptOutcome.Succeeded,
+            new ModelTurn("ready", "stream-request", usage,
+                TimeToFirstToken: TimeSpan.FromMilliseconds(13)));
+
+        var reopened = new FixtureJournal(directory, coding: true);
+        reopened.RecordStreamUsage(attempt, firstEvent with { ObservedAt = firstEvent.ObservedAt.AddMinutes(1) });
+        var reply = reopened.Execute(new(Guid.NewGuid(), "/usage"));
+        var detail = reply.Breakdown!.Attempts!.Single(item => item.AttemptId == attempt);
+        check(reply.Usage is { Attempts: 1, Input: 100, Output: 40, KnownTotal: 140 } &&
+            detail.StreamUsageEvents is [{ EventId: "stream-request:1", IsFinal: true, Usage.Input: 100, Usage.Output: 40 }] &&
+            detail.TimeToFirstToken is { TotalMilliseconds: 13 } &&
+            reply.Message.Contains("stream usage events 1", StringComparison.Ordinal) &&
+            reply.Message.Contains("first token 13 ms", StringComparison.Ordinal),
+            "streamed final usage event replay survives reopen without increasing token totals");
     }
 
     private static void VerifyApproval(string directory, Action<bool, string> check)

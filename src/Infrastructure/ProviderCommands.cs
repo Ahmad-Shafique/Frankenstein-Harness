@@ -17,9 +17,21 @@ public sealed class ProviderCommands(FixtureJournal journal, Func<ProviderConnec
         {
             var configuration = new ProviderConnection(id, credentialTarget, parts[1] == "add-deepseek-manual" ? [] : null);
             var saved = journal.SaveProvider(command.Id, configuration);
-            if (configuration.ManualModelIds == null && journal.Provider(id) == configuration)
-                await RefreshAsync(configuration, null, cancellationToken);
+            if (configuration.ManualModelIds == null && journal.Provider(id) is { ManualModelIds: null } stored &&
+                stored.CredentialTarget == configuration.CredentialTarget)
+                await RefreshAsync(stored, null, cancellationToken);
             return saved;
+        }
+
+        if (parts is ["/provider", "capacity", var capacityId, var value])
+        {
+            int? maximum = null;
+            if (value != "none" && (!int.TryParse(value, System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out var parsed) || parsed is < 1 or > 20))
+                return new("Use /provider capacity <id> <integer from 1 through 20|none>.", journal.Snapshot());
+            else if (value != "none")
+                maximum = int.Parse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture);
+            return journal.SaveProviderCapacity(command.Id, capacityId, maximum);
         }
 
         if (parts is ["/provider", "set-models", var manualId, ..])
@@ -31,7 +43,7 @@ public sealed class ProviderCommands(FixtureJournal journal, Func<ProviderConnec
         }
 
         if (parts is not ["/provider", "refresh", var connectionId])
-            return new("Use /provider add-deepseek|add-deepseek-manual <id> <credential-target>, /provider set-models <id> [models], or /provider refresh <id>.", journal.Snapshot());
+            return new("Use /provider add-deepseek|add-deepseek-manual <id> <credential-target>, /provider set-models <id> [models], /provider capacity <id> <1..20|none>, or /provider refresh <id>.", journal.Snapshot());
 
         var connection = journal.Provider(connectionId);
         if (connection == null) return new("Provider connection not configured.", journal.Snapshot());

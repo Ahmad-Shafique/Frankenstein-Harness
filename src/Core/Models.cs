@@ -1,11 +1,34 @@
 namespace Harness.Core;
 
 public sealed record ModelRoute(string ConnectionId, string ModelId);
-public sealed record ModelEntry(ModelRoute Route, string DisplayName, long? ContextWindow = null, long? MaxOutputTokens = null);
+public sealed record ModelEntry(ModelRoute Route, string DisplayName, long? ContextWindow = null,
+    long? MaxOutputTokens = null, string[]? Capabilities = null);
 public sealed record ModelPage(IReadOnlyList<ModelEntry> Models, string? NextCursor);
 public sealed record CatalogSnapshot(DateTimeOffset RefreshedAt, IReadOnlyList<ModelEntry> Models);
 public sealed record ModelTurn(string Text, string RequestId, TokenUsage? Usage = null,
-    string? ResolvedModel = null, string? FinishReason = null);
+    string? ResolvedModel = null, string? FinishReason = null, ProviderCharge? ProviderReportedCost = null,
+    TimeSpan? TimeToFirstToken = null);
+public sealed record ModelUsageEvent(string EventId, TokenUsage Usage, DateTimeOffset ObservedAt, bool IsFinal);
+
+public static class ModelCapabilities
+{
+    public const string StructuredOutput = "structured_output";
+    public const string ToolCalls = "tool_calls";
+    public const string VisionInput = "vision_input";
+
+    public static bool IsValid(string? capability) => capability is { Length: > 0 } &&
+        capability.Length <= 64 && capability[0] is >= 'a' and <= 'z' &&
+        capability.All(character => character is >= 'a' and <= 'z' or >= '0' and <= '9' or '_' or '-');
+
+    public static void Validate(IEnumerable<string>? capabilities, string parameterName)
+    {
+        if (capabilities == null) return;
+        var values = capabilities.ToArray();
+        if (values.Any(value => !IsValid(value)) ||
+            values.Distinct(StringComparer.OrdinalIgnoreCase).Count() != values.Length)
+            throw new ArgumentException("Capabilities must be unique lowercase identifiers.", parameterName);
+    }
+}
 
 public interface IModelConnection
 {
@@ -17,6 +40,12 @@ public interface IModelConnection
 public interface IBoundedModelConnection : IModelConnection
 {
     Task<ModelTurn> TurnBoundedAsync(string modelId, string input, int maxOutputTokens, CancellationToken cancellationToken);
+}
+
+public interface IStreamingModelConnection : IModelConnection
+{
+    Task<ModelTurn> TurnStreamingAsync(string modelId, string input, int? maxOutputTokens,
+        Func<ModelUsageEvent, ValueTask> onUsage, CancellationToken cancellationToken);
 }
 
 public sealed class ModelCatalog
@@ -58,6 +87,8 @@ public sealed class ModelCatalog
                         string.IsNullOrWhiteSpace(entry.Route.ModelId) ||
                         !entries.TryAdd(entry.Route, entry))
                         throw new InvalidDataException("Invalid or duplicate model route.");
+                    try { ModelCapabilities.Validate(entry.Capabilities, nameof(page.Models)); }
+                    catch (ArgumentException error) { throw new InvalidDataException("Invalid model capability metadata.", error); }
                 }
 
                 cursor = page.NextCursor;

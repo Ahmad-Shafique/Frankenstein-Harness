@@ -1,9 +1,22 @@
 param(
-    [ValidateSet('Quick','Milestone','Release','Package','Policy')][string] $Scope = 'Quick',
-    [ValidateSet('M0','M1','M2','M3','M4','M5')][string] $Milestone = 'M0'
+    [ValidateSet('Focused','Quick','Milestone','Release','Package','Policy')][string] $Scope = 'Quick',
+    [ValidateSet('M0','M1','M2','M3','M4','M5')][string] $Milestone = 'M0',
+    [ValidateSet('Policy','ProjectPlanning','ContextWindow','ProjectRecovery')][string] $Check = 'Policy',
+    [string] $EvidenceIndex,
+    [string] $Worktree
 )
 $ErrorActionPreference = 'Stop'
+if ($PSBoundParameters.ContainsKey('Check') -and $Scope -ne 'Focused') { throw '-Check requires -Scope Focused.' }
+if ($EvidenceIndex -and $Scope -ne 'Release') { throw '-EvidenceIndex requires -Scope Release.' }
 $root = Split-Path -Parent $PSScriptRoot
+if ($Worktree) {
+    if ($Scope -ne 'Focused') { throw '-Worktree requires -Scope Focused.' }
+    $root = (Get-Item -LiteralPath $Worktree).FullName
+    $worktreeRoot = git -C $root rev-parse --show-toplevel
+    if ($LASTEXITCODE -or !$worktreeRoot -or [IO.Path]::GetFullPath($worktreeRoot) -ne $root) {
+        throw 'Supply the root of the worktree to test.'
+    }
+}
 Push-Location $root
 try {
     $env:DOTNET_CLI_HOME = Join-Path $root 'artifacts/sdk'
@@ -42,6 +55,7 @@ try {
     function Invoke-EvidenceCommand([string] $Name, [string] $Executable, [string[]] $Arguments) {
         $log = Join-Path $evidence "$Name.log"
         $entry = [ordered]@{ executable = $Executable; arguments = $Arguments; exitCode = $null; log = "$Name.log" }
+        $null = New-Item -ItemType File -Path $log
         $manifest.commands += $entry
         Save-Manifest
         try {
@@ -59,6 +73,36 @@ try {
         if ($code -ne 0) { throw "$Name exited with code $code." }
     }
     try {
+        if ($Scope -eq 'Release' -and $manifest.dirty) { throw 'Release qualification needs a clean candidate.' }
+        if ($Scope -eq 'Focused') {
+            $manifest.check = $Check
+            $outputs = Join-Path $evidence 'build'
+            $dll = Join-Path $outputs 'bin/ContractTests/debug/ContractTests.dll'
+            $journal = Join-Path $evidence 'journal'
+            $fixture = Join-Path $evidence 'csv-project'
+            $focusedArgs = switch ($Check) {
+                'Policy' { @('--critical-policy',$journal) }
+                'ProjectPlanning' { @('--project-planning',$journal,$fixture) }
+                'ContextWindow' { @('--context-window-rejection',$fixture) }
+                'ProjectRecovery' { @('--project-recovery',$fixture,(Join-Path $evidence 'recovery')) }
+            }
+            # Older contract runners fall through to their default suite for unknown options.
+            $option = '"' + $focusedArgs[0] + '"'
+            if (!(Select-String -LiteralPath 'tests/ContractTests/Program.cs' -SimpleMatch $option -Quiet)) {
+                throw "This checkout does not implement the $Check contract entry point."
+            }
+            $buildArgs = @('build','tests/ContractTests','--artifacts-path',$outputs,'-m:1',
+                '-p:RestoreLockedMode=true','-p:UseSharedCompilation=false')
+            Invoke-EvidenceCommand 'build-contracts' 'dotnet' $buildArgs
+            if ($Check -ne 'Policy') { Invoke-EvidenceCommand 'csv-fixture' './eng/new-csv-fixture.ps1' @($fixture) }
+            Invoke-EvidenceCommand 'contract' 'dotnet' (@($dll) + $focusedArgs)
+            Assert-VerificationSource
+            $manifest.status = 'passed'
+            return
+        }
+        if ($Scope -eq 'Release') {
+            Invoke-EvidenceCommand 'release-acceptance-tests' './eng/test-release-acceptance.ps1' @($evidence)
+        }
         Invoke-EvidenceCommand 'tree' './eng/verify-tree.ps1' @()
         Invoke-EvidenceCommand 'negative-tree' './eng/test-tree.ps1' @()
         Invoke-EvidenceCommand 'csv-fixture' './eng/new-csv-fixture.ps1' @((Join-Path $evidence 'csv-project'))
@@ -110,16 +154,21 @@ try {
         }
         Assert-VerificationSource
         if ($Scope -eq 'Release') {
-            $checklist = (Get-Content 'docs/HARNESS-HANDOVER.md' -Raw) -split '(?m)^## (?:9|10)\. '
-            if ($checklist.Count -lt 3) { throw 'Runbook release checklist is missing.' }
-            $items = [regex]::Matches($checklist[1], '(?m)^- \[([ xX])\] \*\*([^*]+)\.\*\*')
-            if ($items.Count -ne 14) { throw 'Runbook release checklist could not be validated.' }
-            $manifest.openRequirements = @($items | Where-Object { $_.Groups[1].Value -eq ' ' } |
-                ForEach-Object { $_.Groups[2].Value })
-            $manifest.openRequirements += @('Critical-policy mutation evidence', 'Verified release handover bundle')
+            $changes = git status --porcelain
+            if ($LASTEXITCODE -or $changes) { throw 'Release qualification needs a clean candidate.' }
+            $manifest.automationPassed = $true
+            $manifest.automationFinished = [DateTimeOffset]::UtcNow.ToString('o')
             $manifest.status = 'blocked'
-            foreach ($open in $manifest.openRequirements) { Write-Host "OPEN $open" }
-            throw 'Automated checks passed. Required release evidence is still open. See docs/RELEASE-STATUS.md.'
+            Save-Manifest
+            $decision = & "$PSScriptRoot/release-acceptance.ps1" -Manifest $manifestPath -EvidenceIndex $EvidenceIndex
+            $manifest.openRequirements = $decision.openRequirements
+            $manifest.acceptedEvidence = $decision.acceptedEvidence
+            if ($manifest.openRequirements.Count) {
+                $manifest.status = 'blocked'
+                foreach ($open in $manifest.openRequirements) { Write-Host "OPEN $open" }
+                throw 'Automation passed. Supply outstanding evidence and finalize this package with eng/release-acceptance.ps1 -Finalize.'
+            }
+            $manifest.acceptance = 'automated checks and requirement sign-offs'
         }
         $manifest.status = 'passed'
     } catch {

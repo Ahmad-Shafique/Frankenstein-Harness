@@ -1,5 +1,15 @@
 # Build state
 
+## Active release closeout · reconciled candidate
+
+- **Goal status:** Active; following `handover/RELEASE-CLOSEOUT.md`.
+- **Candidate:** `C:\Users\User\Desktop\Harnesses\release-integrated`, branch `build/release-closeout-integrated`, based on `bcb6d0dba197011795e832fcca62e7c89b973572`. Integrated source is being frozen; the final SHA will be recorded in the Release manifest and the shared closeout.
+- **Reconciliation:** Used the primary checkout's latest implementation and approved planner workspace as the integrated source because they contain the later policy-driven plan revisions, reviewer-capacity forecasting, and usage work. Kept the original primary checkout and `release-check` intact. Ported the reproduced short final-check worktree fix and a dedicated regression contract. The sibling `rc` compact-prompt changes remain unverified and were not ported.
+- **Requirement comparison:** The original 14 rows are mapped in `docs/RELEASE-STATUS.md`. This candidate includes the source and contract changes for steering, usage, commands, background coordination, model catalog and switching, parallel repair, 1–20 staffing, crash recovery, operational controls, provider adapters, and checkout handling. The approved deadline, Auto/Manual, reviewer-capacity, skill snapshot, live-revision, and planner-workspace changes are included. The suggestions document was not used.
+- **Recovery focused check:** Passed with 0 build warnings/errors; verified the prior 216-character path shape, intentional exit 1, cleanup, accepted-ref stability, and unchanged checkout. Diagnostic receipt: `artifacts/evidence/M0/a2a35bdd78f84aa6a3093accd8f7a1c9/manifest.json`. This run used the dirty pre-freeze tree and will be repeated on the clean SHA.
+- **Planner focused check:** Passed with 0 build warnings/errors; exercised discovery, plan repair, capacity, steering, safe revision, restart, parallel DAG execution, and one final check. Diagnostic receipt: `artifacts/evidence/M0/fa05976754a44a74bad4cbeec0954592/manifest.json`. This run used the dirty pre-freeze tree and will be repeated on the clean SHA.
+- **Remaining:** Freeze the integrated candidate; rerun focused recovery and planner checks on its clean SHA; run the broad Release once, without a separate Quick pass. Then close independent packaged evidence. Tray reopen, credentialed providers, a separate Windows profile, and power/sign-in transitions need the named external sessions described in the closeout.
+
 All 36 automated Release commands passed on clean candidate `2c728a20ff08d9fbf5bc70abb56f78e582bf791f`. Release exited with a blocked receipt because the full runbook checklist is still open. No verification process is in flight. See docs/checkpoints/M5.md.
 
 The package and Release receipt are under `artifacts/evidence/M5/1e2b126662de46dc8548d87a02b2646f`. On Windows with current-user named-pipe access, run `powershell -NoProfile -File eng/verify.ps1 -Scope Release` from a stable checkout to repeat the automated checks.
