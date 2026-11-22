@@ -7,7 +7,8 @@ using Harness.Infrastructure;
 internal static class FixtureServer
 {
     public static async Task<int> RunAsync(string directory, string pipeName, string? csvRepository = null, string? scratch = null, string? hold = null,
-        Func<ProviderConnection, IModelConnection>? providerFactory = null, CancellationToken serverToken = default)
+        Func<ProviderConnection, IModelConnection>? providerFactory = null, CancellationToken serverToken = default,
+        bool steeringTest = false)
     {
         Directory.CreateDirectory(directory);
         using var singleton = new FileStream(
@@ -29,8 +30,8 @@ internal static class FixtureServer
         await providers.RefreshConfiguredAsync(stop.Token);
         using var runStop = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
         var progress = csvRepository == null
-            ? TickAsync(journal, directory, Connect, hold, stop.Token)
-            : RunCodingAsync(journal, csvRepository, scratch!, hold, runStop.Token, stop.Token);
+            ? TickAsync(journal, directory, Connect, hold, steeringTest, stop.Token)
+            : RunCodingAsync(journal, csvRepository, scratch!, hold, steeringTest, runStop.Token, stop.Token);
         try
         {
             while (true)
@@ -78,7 +79,7 @@ internal static class FixtureServer
         }
     }
 
-    private static async Task RunCodingAsync(FixtureJournal journal, string repository, string scratch, string? hold,
+    private static async Task RunCodingAsync(FixtureJournal journal, string repository, string scratch, string? hold, bool steeringTest,
         CancellationToken cancellationToken, CancellationToken serverToken)
     {
         var existing = journal.Snapshot();
@@ -92,7 +93,7 @@ internal static class FixtureServer
             try
             {
                 var result = await CsvCodingFixture.RunAsync(repository, scratch, false, journal, cancellationToken,
-                    resume: existing != null, hold: hold);
+                    resume: existing != null, hold: hold, steeringTest: steeringTest);
                 if (result != 4) journal.RecordCodingEvent(result == 0 ? "completed" : "rejected", terminal: true);
             }
             catch (TokenBudgetExceededException)
@@ -112,7 +113,7 @@ internal static class FixtureServer
     }
 
     private static async Task TickAsync(FixtureJournal journal, string directory,
-        Func<ProviderConnection, IModelConnection> connect, string? hold, CancellationToken cancellationToken)
+        Func<ProviderConnection, IModelConnection> connect, string? hold, bool steeringTest, CancellationToken cancellationToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
         while (await timer.WaitForNextTickAsync(cancellationToken))
@@ -149,7 +150,8 @@ internal static class FixtureServer
                         throw new InvalidDataException("The chosen base does not contain the expected CSV fixture.");
                     var scratch = Path.Combine(directory, "runs", run.Id.ToString("N"));
                     var result = await CsvCodingFixture.RunAsync(project.Root, scratch, false, journal, execution.Token,
-                        resume: journal.SavedPlan() != null, project: project, runId: run.Id, connect: connect);
+                        resume: journal.SavedPlan() != null, project: project, runId: run.Id, connect: connect,
+                        steeringTest: steeringTest);
                     journal.RecordCodingEvent(result == 0 ? "completed" : "CSV run stopped", terminal: true);
                 }
                 catch (OperationCanceledException) when (journal.Snapshot()?.Lifecycle == RunLifecycle.Cancelled)

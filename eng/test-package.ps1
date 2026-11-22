@@ -29,8 +29,8 @@ $launch = & $launcher -StateDirectory $state -CoordinatorOnly -PassThru
 $pipe = $launch.Pipe
 $server = $launch.Coordinator
 if (!$server) { throw 'The launcher did not start a coordinator for the fresh state directory.' }
-function Send([string] $Command) {
-    $raw = & $coordinator send $pipe ([guid]::NewGuid()) $Command
+function Send([string] $Command, [string] $PipeName = $pipe) {
+    $raw = & $coordinator send $PipeName ([guid]::NewGuid()) $Command
     if ($LASTEXITCODE) { throw 'Packaged coordinator client failed.' }
     $raw | ConvertFrom-Json
 }
@@ -80,6 +80,81 @@ try {
         throw 'Sign-in startup registration was not removed.'
     }
     Write-Output "PASS isolated sign-in shortcut settings started a coordinator and recovered run $($restored.Run.Id)"
+
+    $tempRoot = [IO.Path]::GetFullPath($env:TEMP).TrimEnd('\','/')
+    $csvRoot = Join-Path $tempRoot ('hcsv-' + [guid]::NewGuid().ToString('N').Substring(0,8))
+    $csvServer = $null
+    try {
+        New-Item -ItemType Directory -Path $csvRoot | Out-Null
+        $csvProject = Join-Path $csvRoot 'p'
+        & "$PSScriptRoot/new-csv-fixture.ps1" $csvProject | Out-Host
+        $csvState = Join-Path $csvRoot 's'
+        $csvLaunch = & $launcher -StateDirectory $csvState -CoordinatorOnly -PassThru
+        $csvPipe = $csvLaunch.Pipe
+        $csvServer = $csvLaunch.Coordinator
+        if (!$csvServer) { throw 'The default packaged launcher did not start a fresh CSV coordinator.' }
+
+        $selected = $null
+        $readyBy = [DateTime]::UtcNow.AddSeconds(15)
+        do {
+            try {
+                $raw = & $coordinator select-project $csvPipe ([guid]::NewGuid()) $csvProject 'HEAD'
+                if ($LASTEXITCODE) { throw 'Packaged project selection failed.' }
+                $selected = $raw | ConvertFrom-Json
+            } catch {
+                if ($csvServer.HasExited) { throw 'The packaged CSV coordinator exited during startup.' }
+                Start-Sleep -Milliseconds 150
+            }
+        } while (!$selected -and [DateTime]::UtcNow -lt $readyBy)
+        if (!$selected.Project) { throw 'The packaged coordinator did not accept the disposable CSV project.' }
+        $csvHead = (git -C $csvProject rev-parse HEAD).Trim()
+        if ($LASTEXITCODE) { throw 'Could not read the disposable CSV seed commit.' }
+        $csvRun = Send '/run-csv' $csvPipe
+        if (!$csvRun.Run.ProjectCsv -or $csvRun.Run.Project.BaseCommit -ne $csvHead) {
+            throw 'The packaged coordinator did not start the selected CSV run from its pinned seed.'
+        }
+
+        $csvDeadline = [DateTime]::UtcNow.AddSeconds(90)
+        do {
+            $csvDone = Send '/status' $csvPipe
+            if ($csvDone.Message -eq 'Completed') { break }
+            if ($csvDone.Message -in 'Rejected','Cancelled' -or $csvServer.HasExited) {
+                throw "The packaged unattended CSV run stopped: $($csvDone.Message)."
+            }
+            Start-Sleep -Milliseconds 200
+        } while ([DateTime]::UtcNow -lt $csvDeadline)
+        if ($csvDone.Message -ne 'Completed' -or $csvDone.Run.Steps -ne 20) {
+            throw 'The packaged CSV run did not complete all 20 steps without steering input.'
+        }
+        $report = Send '/report' $csvPipe
+        $accepted = $report.Report.AcceptedCommit
+        $reference = 'refs/heads/harness/run-' + ([guid] $csvRun.Run.Id).ToString('N')
+        $refCommit = (git -C $csvProject rev-parse --verify $reference).Trim()
+        if ($LASTEXITCODE) { throw 'Could not read the accepted packaged run ref.' }
+        $currentHead = (git -C $csvProject rev-parse HEAD).Trim()
+        if ($LASTEXITCODE) { throw 'Could not verify the disposable project checkout.' }
+        $checkoutStatus = git -C $csvProject status --porcelain
+        if ($LASTEXITCODE) { throw 'Could not inspect the disposable project checkout.' }
+        if (!$accepted -or $accepted -ne $refCommit -or $currentHead -ne $csvHead -or $checkoutStatus) {
+            throw 'The packaged report did not match the accepted ref while preserving the source checkout.'
+        }
+        Write-Output "PASS default packaged launch completed CSV run $($csvRun.Run.Id) without steering; /report accepted $accepted"
+    } finally {
+        if ($csvServer) {
+            if (!$csvServer.HasExited) { Stop-Process -Id $csvServer.Id -ErrorAction SilentlyContinue }
+            if (!$csvServer.HasExited) { $null = $csvServer.WaitForExit(15000) }
+            $csvServer.Dispose()
+        }
+        if (Test-Path -LiteralPath $csvRoot) {
+            $resolvedCsvRoot = [IO.Path]::GetFullPath($csvRoot).TrimEnd('\','/')
+            $resolvedParent = [IO.Path]::GetDirectoryName($resolvedCsvRoot).TrimEnd('\','/')
+            if ($resolvedParent -ne $tempRoot -or
+                [IO.Path]::GetFileName($resolvedCsvRoot) -notlike 'hcsv-*') {
+                throw 'Refusing to remove a CSV package-test path outside its unique Temp folder.'
+            }
+            Remove-Item -LiteralPath $resolvedCsvRoot -Recurse -Force
+        }
+    }
 } finally {
     Get-Process -Name Coordinator -ErrorAction SilentlyContinue |
         Where-Object { $_.Path -eq $coordinator } |

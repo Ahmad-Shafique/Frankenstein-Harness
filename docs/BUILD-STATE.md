@@ -1,5 +1,15 @@
 # Build state
 
+## Active slice · unattended packaged CSV run
+
+- **Task ID:** M5-CSV-AUTONOMOUS; keep normal package `/run-csv` self-completing while preserving deliberate steering checkpoints in explicit steering tests.
+- **Baseline candidate:** clean `build/release-closeout-integrated` at `f1c7fa92ffdec16196fa0899a2e205b1c100da73`; qualified package SHA-256 `5541E0998401BD7949E465266FA8F8FF3375D47AF7BC33EACF787ECDF74CE9F4`.
+- **Assisted package evidence:** On the exact qualified package (`f1c7fa9`, SHA-256 `5541E0998401BD7949E465266FA8F8FF3375D47AF7BC33EACF787ECDF74CE9F4`), run `89017b6e-0673-4fe8-a610-1ea516adfa48` completed after `Preserve quoted fields.` and `/steer task:import Keep the column order.`. `/report` returned accepted commit `26b434669020f1b9599e5dcdb3685bc1b1767509`, matching the run ref. The selected dirty checkout remained unchanged and an unsupported fixture was rejected. Dashboard/tray behavior was not exercised; this is assisted progress only. Receipt: `artifacts/evidence/M5/befa9e9493144d73aaca61f600b371a8/packaged-coordinator-flow.json` and `.log`, also listed in `offline-acceptance-evidence.json`.
+- **Diagnostic:** The first deep evidence-path coordinator run stopped with `Project run stopped (IOException)`; the same flow passed with short Git and coordinator paths under `C:\Users\User\Desktop\Harnesses\pco2`.
+- **Implementation:** Normal `serve` now skips the planner-repair, draft-write and importer-direction waits; `--steering-test` preserves them for deliberate steering runs. `Start-Harness.ps1` remains on the default path. The three steering scripts opt in, and `test-package.ps1` now launches a fresh CSV fixture without steering, checks completion, and compares `/report` with the accepted ref. Source and test edits are pending a clean checkpoint.
+- **Focused checks:** Solution build passed with 0 warnings/errors. Project launch and Gherkin acceptance passed with `--steering-test`; steering tests passed for normal and post-draft-recovery scenarios. Windows pipe tests required current-user pipe access outside the sandbox. The new packaged default-mode path still needs the post-commit package/Release run.
+- **Latest sibling state:** `rc` is clean at `42c1cca918b5561f3a0cf58a36675d6e334b4ea1`; Sol's changes are committed separately and remain outside this release candidate.
+- **Next verification:** Inspect and commit this task-owned slice, then run one full `eng/verify.ps1 -Scope Release` on the clean candidate. That package run exercises default CSV completion without prompts. Recreate the acceptance index for the resulting package only after automation finishes.
 ## Active release closeout · reconciled candidate
 
 - **Goal status:** Active; following `handover/RELEASE-CLOSEOUT.md`.

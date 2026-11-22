@@ -27,7 +27,7 @@ internal static class CsvCodingFixture
     public static async Task<int> RunAsync(string repository, string scratch, bool regress,
         FixtureJournal? journal = null, CancellationToken cancellationToken = default, bool rejectReview = false,
         bool resume = false, string? hold = null, ProjectContext? project = null, Guid? runId = null,
-        Func<ProviderConnection, IModelConnection>? connect = null)
+        Func<ProviderConnection, IModelConnection>? connect = null, bool steeringTest = false)
     {
         Task Checkpoint() => journal?.WaitUntilRunningAsync(cancellationToken) ?? Task.CompletedTask;
         await Checkpoint();
@@ -100,7 +100,7 @@ internal static class CsvCodingFixture
             if (context.GetProperty("goal").GetString() != CurrentGoal() ||
                 context.GetProperty("validationError").GetString()?.Contains("Unknown prerequisite missing",
                     StringComparison.Ordinal) != true ||
-                !context.GetProperty("direction").EnumerateArray().Any(message =>
+                steeringTest && !context.GetProperty("direction").EnumerateArray().Any(message =>
                     message.GetProperty("Text").GetString() == "Preserve quoted fields."))
                 throw new InvalidDataException("Replacement planner did not receive the goal, feedback, and direction.");
             return JsonSerializer.Serialize(expected);
@@ -192,7 +192,7 @@ internal static class CsvCodingFixture
                         task.Prerequisites.ToHashSet(StringComparer.Ordinal).SetEquals(required.Prerequisites))))
                     throw new ArgumentException("The CSV plan must preserve the format and round-trip dependencies.");
             }, Report, () => journal?.Pending("planner") ?? [],
-            journal == null || live ? null : async () =>
+            journal == null || live || !steeringTest ? null : async () =>
             {
                 await WaitForDirectionAsync("planner");
             }, cancellationToken, () => journal?.Snapshot(),
@@ -349,7 +349,7 @@ internal static class CsvCodingFixture
                     var action = journal?.BeginAction(target, turn.RequestId, operation, expectedHash,
                         outputPath, requireApproval: holdDraft && hold == "--approve-draft");
                     if (action != null) await waitWithoutSlot(() => journal!.WaitForApprovalAsync(action.Id, cancellationToken));
-                    if (journal != null && holdDraft)
+                    if (journal != null && holdDraft && steeringTest)
                     {
                         await waitWithoutSlot(() => WaitForDirectionAsync(target));
                     }
@@ -405,7 +405,7 @@ internal static class CsvCodingFixture
                     Report($"draft {task.Id} {initial.ConnectionId} {initial.ModelId} {initialTurn.RequestId}");
                 }
                 var messages = journal?.Pending(target) ?? [];
-                while (!live && journal != null && task.Id == "import" && hold != "--budget-fixture" && messages.Length == 0)
+                while (steeringTest && !live && journal != null && task.Id == "import" && hold != "--budget-fixture" && messages.Length == 0)
                 {
                     await waitWithoutSlot(() => WaitForDirectionAsync(target));
                     messages = journal.Pending(target);

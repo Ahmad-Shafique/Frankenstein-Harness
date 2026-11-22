@@ -19,7 +19,7 @@ $state = Join-Path $Evidence 'project-launch-state'
 $pipe = 'HarnessProject.' + [guid]::NewGuid().ToString('N')
 $dotnet = (Get-Command dotnet).Source
 function Start-Coordinator {
-    Start-Process $dotnet -ArgumentList @('"' + $coordinator + '"','serve','"' + $state + '"',$pipe) -PassThru -WindowStyle Hidden
+    Start-Process $dotnet -ArgumentList @('"' + $coordinator + '"','serve','"' + $state + '"',$pipe,'--steering-test') -PassThru -WindowStyle Hidden
 }
 $server = Start-Coordinator
 function Call-Coordinator([string[]] $Arguments) {

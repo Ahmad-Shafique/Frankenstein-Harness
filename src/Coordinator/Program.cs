@@ -10,10 +10,11 @@ if (args is ["fixture-process-leaf"])
     return 0;
 }
 
-if (args is ["serve", var directory, var serverPipe])
+if ((args.Length == 3 || args.Length == 4) && args[0] == "serve" &&
+    (args.Length == 3 || args[3] == "--steering-test"))
 {
     CoordinatorProcessLifetime.Bind();
-    return await FixtureServer.RunAsync(directory, serverPipe);
+    return await FixtureServer.RunAsync(args[1], args[2], steeringTest: args.Length == 4);
 }
 
 if (args is ["serve-project-fixture", var fixtureDirectory, var fixturePipe, "--hold-before-ref" or "--hold-after-ref"])
@@ -22,10 +23,16 @@ if (args is ["serve-project-fixture", var fixtureDirectory, var fixturePipe, "--
     return await FixtureServer.RunAsync(fixtureDirectory, fixturePipe, hold: args[3]);
 }
 
-if (args is ["serve-csv", _, _, _, _] or ["serve-csv", _, _, _, _, "--hold-after-draft" or "--hold-before-format-ref" or "--hold-after-format-ref" or "--hold-before-export-ref" or "--hold-after-export-ref" or "--hold-before-import-ref" or "--hold-after-import-ref" or "--hold-import-first" or "--hold-before-ref" or "--hold-after-ref" or "--approve-draft" or "--hold-child-process" or "--budget-fixture" or "--worker-limit-fixture"])
+if (args.Length >= 5 && args.Length <= 7 && args[0] == "serve-csv" &&
+    (args.Length == 5 ||
+     args.Length == 6 && (IsCsvHoldOption(args[5]) || args[5] == "--steering-test") ||
+     args.Length == 7 && IsCsvHoldOption(args[5]) && args[6] == "--steering-test"))
 {
     CoordinatorProcessLifetime.Bind();
-    return await FixtureServer.RunAsync(args[1], args[2], Path.GetFullPath(args[3]), Path.GetFullPath(args[4]), args.ElementAtOrDefault(5));
+    var hold = args.Length > 5 && IsCsvHoldOption(args[5]) ? args[5] : null;
+    var steeringTest = args.Contains("--steering-test", StringComparer.Ordinal);
+    return await FixtureServer.RunAsync(args[1], args[2], Path.GetFullPath(args[3]), Path.GetFullPath(args[4]),
+        hold, steeringTest: steeringTest);
 }
 
 if (args is ["select-project", var projectPipe, var selectionId, var projectDirectory, var revision])
@@ -77,7 +84,7 @@ if (args is ["probe-deepseek", _] or ["probe-deepseek", _, _])
 
 if (args is not ["fixture"])
 {
-    Console.Error.WriteLine("Usage: Coordinator fixture | probe-deepseek <credential-target> [model-id] | csv-fixture <repository> <scratch> [--regression|--reject-review] | serve <directory> <pipe> | serve-csv <state> <pipe> <repository> <scratch> | send <pipe> <id> <command>");
+    Console.Error.WriteLine("Usage: Coordinator fixture | probe-deepseek <credential-target> [model-id] | csv-fixture <repository> <scratch> [--regression|--reject-review] | serve <directory> <pipe> [--steering-test] | serve-csv <state> <pipe> <repository> <scratch> [hold-option] [--steering-test] | send <pipe> <id> <command>");
     return 2;
 }
 
@@ -96,3 +103,9 @@ static bool TryReadCheck(string[] arguments, out ProjectCheck? check)
     check = new(executable, parameters);
     return true;
 }
+
+static bool IsCsvHoldOption(string option) => option is
+    "--hold-after-draft" or "--hold-before-format-ref" or "--hold-after-format-ref" or
+    "--hold-before-export-ref" or "--hold-after-export-ref" or "--hold-before-import-ref" or
+    "--hold-after-import-ref" or "--hold-import-first" or "--hold-before-ref" or "--hold-after-ref" or
+    "--approve-draft" or "--hold-child-process" or "--budget-fixture" or "--worker-limit-fixture";

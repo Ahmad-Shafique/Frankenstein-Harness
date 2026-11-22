@@ -7,7 +7,7 @@ $state = Join-Path $Evidence 'acceptance-state'
 $coordinator = (Resolve-Path "$PSScriptRoot/../src/Coordinator/bin/Debug/net9.0/Coordinator.dll").ProviderPath
 $dotnet = (Get-Command dotnet).Source
 $pipe = 'HarnessAcceptance.' + [guid]::NewGuid().ToString('N')
-$server = Start-Process $dotnet -ArgumentList @('"' + $coordinator + '"','serve','"' + $state + '"',$pipe) -PassThru -WindowStyle Hidden
+$server = Start-Process $dotnet -ArgumentList @('"' + $coordinator + '"','serve','"' + $state + '"',$pipe,'--steering-test') -PassThru -WindowStyle Hidden
 
 function Invoke-Client([string[]] $ClientArguments) {
     $response = & $dotnet $coordinator @ClientArguments
