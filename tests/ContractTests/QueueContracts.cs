@@ -14,6 +14,30 @@ internal static class QueueContracts
                 $"atomic admission at {limit}");
         }
 
+        var resizable = new WorkQueue(Enumerable.Range(0, 21).Select(i => TaskAt($"resize-{i}")), 1);
+        var held = new List<WorkLease> { resizable.ClaimTask()! };
+        resizable.SetLimit(20);
+        while (held.Count < 20 && resizable.ClaimTask() is { } next) held.Add(next);
+        var raisedCorrectly = held.Count == 20 && resizable.Occupancy == (20, 20) && resizable.ClaimTask() == null;
+        check(raisedCorrectly,
+            "raising the active queue from one to twenty admits exactly twenty of twenty-one jobs");
+        resizable.SetLimit(1);
+        var drainHeld = raisedCorrectly && resizable.Occupancy == (20, 1) && resizable.ClaimTask() == null &&
+            resizable.ClaimReview("resize-review") == null;
+        if (held.Count == 20)
+        {
+            for (var i = 0; i < 19; i++)
+            {
+                drainHeld &= resizable.Release(held[i], true);
+                if (i < 18) drainHeld &= resizable.Occupancy.Active > 1 && resizable.ClaimTask() == null;
+            }
+            drainHeld &= resizable.Occupancy == (1, 1) && resizable.ClaimTask() == null &&
+                resizable.Release(held[19], true);
+        }
+        var admittedAfterDrain = resizable.ClaimTask();
+        check(drainHeld && admittedAfterDrain?.AssignmentId == "resize-20" && resizable.Occupancy == (1, 1),
+            "lowering the active queue from twenty to one drains without exceeding the new limit");
+
         var flow = new WorkQueue([TaskAt("format"), TaskAt("export", "format"),
             TaskAt("import", "format"), TaskAt("roundtrip", "export", "import")], 2);
         var format = flow.ClaimTask()!;
