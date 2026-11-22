@@ -21,3 +21,7 @@ This register maps the original section 9 requirements to implemented behavior a
 | Checkout and secrets | M2 checks the fixture checkout and M4 verifies cancellation cleanup. | M5 preserves pre-existing edits through selection and launch. Cross-user pipe isolation in a separate Windows profile remains open. |
 
 Historical clean M5 candidate `2c728a20ff08d9fbf5bc70abb56f78e582bf791f` has passing critical-policy mutation and executable command acceptance receipts. Those observations do not transfer to the integrated candidate. Its broad Release, package digest, and same-candidate acceptance evidence are pending. Direct tray reopening, credentialed provider checks, lifecycle transitions, and a verified handover bundle also remain open.
+
+## Integrated candidate requalification
+
+The second integrated Release passed 35 commands, then stopped at the usage-replay mutation because a duplicate streamed record triggered a `Single()` exception before the intended assertion; packaging was not reached. The test now reports a named replay assertion, and the mutation runner can resume only that mutant plus its baseline with `-MutationId usage-replay`. Requalification is pending on the next clean SHA. Formal sign-off remains 0/14 and supporting evidence 0/2.

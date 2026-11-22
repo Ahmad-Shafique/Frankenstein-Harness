@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string] $Evidence)
+param([Parameter(Mandatory)][string] $Evidence, [string] $MutationId)
 $ErrorActionPreference = 'Stop'
 $evidencePath = (Resolve-Path -LiteralPath $Evidence).ProviderPath
 $root = Split-Path -Parent $PSScriptRoot
@@ -44,7 +44,7 @@ $mutations = @(
     @{ id = 'usage-replay'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'if (next == attempts[index]) return;';
        new = 'if (next == attempts[index]) { Save(state with { Attempts = [.. attempts, next] }); return; }';
-       expected = 'durable usage deduplicates completion and groups retries' },
+       expected = 'streamed final usage event replay survives reopen without increasing token totals' },
     @{ id = 'included-cache-tokens'; path = 'src/Core/RequestUsage.cs';
        old = 'Sum(attempts.Select(record => record.Tokens?.Input))';
        new = 'Sum(attempts.Select(record => record.Tokens?.Input + (record.Tokens?.CacheHitsIncludedInInput ?? 0)))';
@@ -54,9 +54,14 @@ $mutations = @(
        new = 'Sum(attempts.Select(record => record.Tokens?.Output + (record.Tokens?.ReasoningIncludedInOutput ?? 0)))';
        expected = 'durable usage deduplicates completion and groups retries' }
 )
+$selectedMutations = @($mutations)
+if ($MutationId) {
+    $selectedMutations = @($mutations | Where-Object { $_.id -eq $MutationId })
+    if ($selectedMutations.Count -ne 1) { throw "Unknown policy mutation: $MutationId." }
+}
 $results = @()
 $report = Join-Path $evidencePath 'policy-mutations.json'
-foreach ($case in @(@{ id = 'baseline' }) + $mutations) {
+foreach ($case in @(@{ id = 'baseline' }) + $selectedMutations) {
     $directory = New-Item -ItemType Directory -Path (Join-Path $evidencePath $case.id)
     $source = Join-Path $directory.FullName 'source'
     Expand-Archive -LiteralPath $archive -DestinationPath $source

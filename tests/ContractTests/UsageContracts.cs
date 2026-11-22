@@ -276,10 +276,10 @@ internal static class UsageContracts
         var reopened = new FixtureJournal(directory, coding: true);
         reopened.RecordStreamUsage(attempt, firstEvent with { ObservedAt = firstEvent.ObservedAt.AddMinutes(1) });
         var reply = reopened.Execute(new(Guid.NewGuid(), "/usage"));
-        var detail = reply.Breakdown!.Attempts!.Single(item => item.AttemptId == attempt);
+        var details = reply.Breakdown!.Attempts!.Where(item => item.AttemptId == attempt).ToArray();
         check(reply.Usage is { Attempts: 1, Input: 100, Output: 40, KnownTotal: 140 } &&
-            detail.StreamUsageEvents is [{ EventId: "stream-request:1", IsFinal: true, Usage.Input: 100, Usage.Output: 40 }] &&
-            detail.TimeToFirstToken is { TotalMilliseconds: 13 } &&
+            details is [{ StreamUsageEvents: [{ EventId: "stream-request:1", IsFinal: true, Usage.Input: 100, Usage.Output: 40 }],
+                TimeToFirstToken: { TotalMilliseconds: 13 } }] &&
             reply.Message.Contains("stream usage events 1", StringComparison.Ordinal) &&
             reply.Message.Contains("first token 13 ms", StringComparison.Ordinal),
             "streamed final usage event replay survives reopen without increasing token totals");

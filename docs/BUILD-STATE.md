@@ -74,3 +74,13 @@ All 34 M4 commands passed on `33e42aaa815ab4793be184a39e9444fcf35c9a8a` with pen
 ## Planner workspace · in-flight policy changes
 
 All 15 M3 commands passed on `4dab75c7e7350f30a74de920198356da9ac19712` with pending user handover documents. The journal rejects stale initial plans at acceptance and the planner retries against the latest inputs. See `docs/checkpoints/M3.md`. Plan revisions after execution begins and variable project graphs remain open.
+
+## Integrated Release diagnostic · usage replay
+
+The second Release started on clean candidate `3f7e5a8ae72fe2833cfa37f5e1e7be729a7c61e0`. It passed the first 35 commands, then the policy mutation command failed on `usage-replay`; the preceding eight policy mutants were killed as expected. The mutation duplicated a streamed usage attempt, and `VerifyStreamingReplay` called `Single()` before its intended assertion, so the runner reported an unexpected exception. Packaging was not reached. Evidence: `artifacts/evidence/M5/551693c9304c4b0893f4c54fcd24ef37`, especially `usage-replay/stderr.log` and `policy-mutations.json`.
+
+The replay contract now gathers matching details and asserts the single expected attempt through its named check. The mutation runner accepts optional `-MutationId usage-replay` to resume this failing case with its baseline; its default still runs the complete set. The affected critical-policy contract passed locally. Requalification on a new clean candidate is pending.
+
+## Sibling build thread check
+
+The `rc` branch is at `7d3f494`. Its Quick receipt passed 34 commands on dirty source SHA `9a83e918d297ad302f2f4295480ab0e70e66a0dd`; the branch now has eight modified files for smaller-context handoff rebuilding and configured route fallback. The designated candidate already has context-window preflight and compact task-context recovery. The newer `rc` changes remain unverified, so they are preserved separately and are not a release blocker.
