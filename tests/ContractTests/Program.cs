@@ -31,6 +31,12 @@ if (args is ["--context-window-rejection", var contextRepository])
     return;
 }
 
+if (args is ["--provider-secrets", var providerConfigurationDirectory])
+{
+    await DeepSeekContracts.VerifyConfigurationAsync(providerConfigurationDirectory, Check);
+    return;
+}
+
 if (args is ["--critical-policy", var journalDirectory])
 {
     QueueContracts.Run(Check);

@@ -1,7 +1,7 @@
 param(
     [ValidateSet('Focused','Quick','Milestone','Release','Package','Policy')][string] $Scope = 'Quick',
     [ValidateSet('M0','M1','M2','M3','M4','M5')][string] $Milestone = 'M0',
-    [ValidateSet('Policy','ProjectPlanning','ContextWindow','ProjectRecovery')][string] $Check = 'Policy',
+    [ValidateSet('Policy','ProjectPlanning','ContextWindow','ProjectRecovery','ProviderSecrets')][string] $Check = 'Policy',
     [string] $EvidenceIndex,
     [string] $Worktree
 )
@@ -85,6 +85,7 @@ try {
                 'ProjectPlanning' { @('--project-planning',$journal,$fixture) }
                 'ContextWindow' { @('--context-window-rejection',$fixture) }
                 'ProjectRecovery' { @('--project-recovery',$fixture,(Join-Path $evidence 'recovery')) }
+                'ProviderSecrets' { @('--provider-secrets',$journal) }
             }
             # Older contract runners fall through to their default suite for unknown options.
             $option = '"' + $focusedArgs[0] + '"'
@@ -94,7 +95,9 @@ try {
             $buildArgs = @('build','tests/ContractTests','--artifacts-path',$outputs,'-m:1',
                 '-p:RestoreLockedMode=true','-p:UseSharedCompilation=false')
             Invoke-EvidenceCommand 'build-contracts' 'dotnet' $buildArgs
-            if ($Check -ne 'Policy') { Invoke-EvidenceCommand 'csv-fixture' './eng/new-csv-fixture.ps1' @($fixture) }
+            if ($Check -in 'ProjectPlanning','ContextWindow','ProjectRecovery') {
+                Invoke-EvidenceCommand 'csv-fixture' './eng/new-csv-fixture.ps1' @($fixture)
+            }
             Invoke-EvidenceCommand 'contract' 'dotnet' (@($dll) + $focusedArgs)
             Assert-VerificationSource
             $manifest.status = 'passed'

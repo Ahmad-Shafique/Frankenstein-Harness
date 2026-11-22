@@ -100,6 +100,9 @@ internal static class DeepSeekContracts
         var providers = reopened.Execute(new(Guid.NewGuid(), "/providers"));
         var savedProfile = reopened.Execute(new(Guid.NewGuid(), "/profile"));
         var state = File.ReadAllText(Path.Combine(directory, "fixture.json"));
+        var persistedFiles = Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
+            .Select(File.ReadAllText).ToArray();
+        var visibleMessages = string.Join("\n", failed.Message, providers.Message, models.Message, savedProfile.Message);
         check(profile.Message == "Project model profile saved." &&
             failed.Message.Contains("Temporary") && !failed.Message.Contains("sensitive body") &&
             reopened.Provider("work-deepseek")?.CredentialTarget == "Fixture Credential" &&
@@ -107,6 +110,9 @@ internal static class DeepSeekContracts
             savedProfile.Message.Contains("example-model") &&
             !state.Contains("synthetic-key") && !state.Contains("sensitive body"),
             "failed provider refresh preserves catalog and profile with redacted diagnostics across restart");
+        check(!visibleMessages.Contains("synthetic-key") && !persistedFiles.Any(content => content.Contains("synthetic-key")) &&
+            !persistedFiles.Any(content => content.Contains("sensitive body")),
+            "provider credential and response body stay out of coordinator messages and persisted artifacts");
     }
 
     public static async Task VerifyStartupDiscoveryAsync(string directory, Action<bool, string> check)
@@ -599,8 +605,11 @@ internal static class DeepSeekContracts
             if (request.RequestUri?.Host != "api.deepseek.com" || request.RequestUri.Scheme != "https" ||
                 request.Headers.Authorization?.Scheme != "Bearer" || request.Headers.Authorization.Parameter != "synthetic-key")
                 throw new InvalidOperationException("Wrong HTTPS endpoint or authentication scheme.");
+            if (request.Content != null &&
+                (await request.Content.ReadAsStringAsync(cancellationToken)).Contains("synthetic-key", StringComparison.Ordinal))
+                throw new InvalidOperationException("Provider credential was included in the request body.");
             if (Status != HttpStatusCode.OK)
-                return new(Status) { Content = new StringContent("sensitive body") };
+                return new(Status) { Content = new StringContent("sensitive body synthetic-key") };
             if (request.Method == HttpMethod.Get && request.RequestUri.AbsolutePath == "/models")
             {
                 Interlocked.Increment(ref discoveryRequests);
