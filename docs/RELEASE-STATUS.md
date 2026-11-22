@@ -25,3 +25,5 @@ Historical clean M5 candidate `2c728a20ff08d9fbf5bc70abb56f78e582bf791f` has pas
 ## Integrated candidate requalification
 
 The second integrated Release passed 35 commands, then stopped at the usage-replay mutation because a duplicate streamed record triggered a `Single()` exception before the intended assertion; packaging was not reached. The test now reports a named replay assertion, and the mutation runner can resume only that mutant plus its baseline with `-MutationId usage-replay`. Requalification is pending on the next clean SHA. Formal sign-off remains 0/14 and supporting evidence 0/2.
+
+The clean `64d4102` Release run advanced past 35 automated commands and killed nine policy mutants, then the included-cache mutant failed the correct streamed-usage assertion. The runner expected a later usage assertion and misclassified the failure. Its expected marker is corrected for both cache and reasoning double-count mutants. Packaging was not reached; requalification on the next clean candidate is pending. See `docs/BUILD-STATE.md` and evidence under `artifacts/evidence/M5/a99b8176b9784ae18484b5eb3bd821b0`.

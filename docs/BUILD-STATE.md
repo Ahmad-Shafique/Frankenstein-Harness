@@ -84,3 +84,7 @@ The replay contract now gathers matching details and asserts the single expected
 ## Sibling build thread check
 
 The `rc` branch is at `7d3f494`. Its Quick receipt passed 34 commands on dirty source SHA `9a83e918d297ad302f2f4295480ab0e70e66a0dd`; the branch now has eight modified files for smaller-context handoff rebuilding and configured route fallback. The designated candidate already has context-window preflight and compact task-context recovery. The newer `rc` changes remain unverified, so they are preserved separately and are not a release blocker.
+
+## Integrated Release diagnostic · token mutation expectation
+
+Broad Release on clean candidate `64d41026184baa4dc3bcd806bba221fe6b2aff2a` passed the automated contracts and the mutation baseline. The first nine mutants were killed as expected, including `usage-replay` and the corrected `stale-lease` case. The run stopped at `included-cache-tokens` before packaging. The mutant correctly failed the streamed-usage assertion because included cache tokens were added twice; the runner still expected a later general usage assertion, so it labeled this expected contract failure as unexpected. The `included-cache-tokens` and `included-reasoning-tokens` expected markers now point to that streamed-usage assertion. Evidence: `artifacts/evidence/M5/a99b8176b9784ae18484b5eb3bd821b0/manifest.json`, `policy-mutations.json`, and `included-cache-tokens/stderr.log`. Release requalification on the next clean SHA is pending.

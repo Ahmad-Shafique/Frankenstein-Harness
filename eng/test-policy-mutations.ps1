@@ -48,11 +48,11 @@ $mutations = @(
     @{ id = 'included-cache-tokens'; path = 'src/Core/RequestUsage.cs';
        old = 'Sum(attempts.Select(record => record.Tokens?.Input))';
        new = 'Sum(attempts.Select(record => record.Tokens?.Input + (record.Tokens?.CacheHitsIncludedInInput ?? 0)))';
-       expected = 'durable usage deduplicates completion and groups retries' },
+       expected = 'streamed final usage event replay survives reopen without increasing token totals' },
     @{ id = 'included-reasoning-tokens'; path = 'src/Core/RequestUsage.cs';
        old = 'Sum(attempts.Select(record => record.Tokens?.Output))';
        new = 'Sum(attempts.Select(record => record.Tokens?.Output + (record.Tokens?.ReasoningIncludedInOutput ?? 0)))';
-       expected = 'durable usage deduplicates completion and groups retries' }
+       expected = 'streamed final usage event replay survives reopen without increasing token totals' }
 )
 $selectedMutations = @($mutations)
 if ($MutationId) {
