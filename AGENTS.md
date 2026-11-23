@@ -1,6 +1,12 @@
 # Implementation workspace
 
-Verify the root with `git rev-parse --show-toplevel`. Read the handover, build state, and latest checkpoint before resuming. Inspect Git status and worktrees. Keep vendor files outside the repository.
+Verify the root with `git rev-parse --show-toplevel`. Inspect Git status and worktrees. Keep vendor files outside the repository.
+
+## Files to read at handover
+
+1. [Release closeout](../handover/RELEASE-CLOSEOUT.md) identifies the qualified package and its evidence index.
+2. [Build state](docs/BUILD-STATE.md) records the current checkpoint, available test credentials by target name, and the next checks. For provider setup and probe syntax, follow the linked sections of [README.md](README.md#shared-provider-catalog).
+3. [Release status](docs/RELEASE-STATUS.md) maps outstanding checks to the [original acceptance criteria](docs/HARNESS-HANDOVER.md). Follow the checkpoint or receipt linked for the item you pick.
 
 Choose one open assertion from `docs/RELEASE-STATUS.md` and run the smallest check that exercises it. From the root, use `eng/verify.ps1 -Scope Focused -Check ProjectPlanning`, `Policy`, or `ContextWindow` for changes covered by those contracts. For other changes run the affected contract or fixture directly. Group related fixes before running the cumulative milestone or broad Quick suite.
 
