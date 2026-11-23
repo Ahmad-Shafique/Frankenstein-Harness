@@ -48,6 +48,11 @@ public interface IStreamingModelConnection : IModelConnection
         Func<ModelUsageEvent, ValueTask> onUsage, CancellationToken cancellationToken);
 }
 
+public interface IManualModelMetadata
+{
+    ModelEntry DescribeManualModel(string modelId);
+}
+
 public sealed class ModelCatalog
 {
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, CatalogSnapshot> snapshots =
@@ -62,7 +67,9 @@ public sealed class ModelCatalog
     {
         if (manualIds == null) return RefreshAsync(connection, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
-        var models = manualIds.Select(id => new ModelEntry(new ModelRoute(connection.Id, id), id)).ToArray();
+        var models = manualIds.Select(id => connection is IManualModelMetadata metadata
+            ? metadata.DescribeManualModel(id)
+            : new ModelEntry(new ModelRoute(connection.Id, id), id)).ToArray();
         var snapshot = new CatalogSnapshot(DateTimeOffset.UtcNow, Array.AsReadOnly(models));
         snapshots[connection.Id] = snapshot;
         return Task.FromResult(snapshot);

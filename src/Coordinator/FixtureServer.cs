@@ -23,7 +23,12 @@ internal static class FixtureServer
             if (providerFactory != null) return providerFactory(configuration);
             if (!OperatingSystem.IsWindows()) throw new IOException("Windows Credential Manager is unavailable.");
             var password = WindowsCredential.ReadGenericPassword(configuration.CredentialTarget);
-            return new DeepSeekConnection(configuration.Id, http, () => password);
+            return configuration.Kind switch
+            {
+                ProviderKind.DeepSeek => new DeepSeekConnection(configuration.Id, http, () => password),
+                ProviderKind.Zai => new ZaiConnection(configuration.Id, http, () => password),
+                _ => throw new IOException("Unsupported provider type.")
+            };
         }
         var providers = new ProviderCommands(journal, Connect);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(serverToken);

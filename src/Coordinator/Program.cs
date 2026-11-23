@@ -82,9 +82,12 @@ if (args is ["csv-fixture", _, _] or ["csv-fixture", _, _, "--regression" or "--
 if (args is ["probe-deepseek", _] or ["probe-deepseek", _, _])
     return await ProviderProbe.DeepSeekAsync(args[1], args.Length == 3 ? args[2] : null);
 
+if (args is ["probe-zai", _] or ["probe-zai", _, _])
+    return await ProviderProbe.ZaiAsync(args[1], args.Length == 3 ? args[2] : null);
+
 if (args is not ["fixture"])
 {
-    Console.Error.WriteLine("Usage: Coordinator fixture | probe-deepseek <credential-target> [model-id] | csv-fixture <repository> <scratch> [--regression|--reject-review] | serve <directory> <pipe> [--steering-test] | serve-csv <state> <pipe> <repository> <scratch> [hold-option] [--steering-test] | send <pipe> <id> <command>");
+    Console.Error.WriteLine("Usage: Coordinator fixture | probe-deepseek <credential-target> [model-id] | probe-zai <credential-target> [model-id] | csv-fixture <repository> <scratch> [--regression|--reject-review] | serve <directory> <pipe> [--steering-test] | serve-csv <state> <pipe> <repository> <scratch> [hold-option] [--steering-test] | send <pipe> <id> <command>");
     return 2;
 }
 

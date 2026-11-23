@@ -268,7 +268,7 @@ public sealed class FixtureJournal
             if (text == "/charge" || text.StartsWith("/charge ", StringComparison.Ordinal))
                 return ReconcileCharge(command.Id, text, run);
             if (text == "/help")
-                return new("/goal <text>, /run-csv, /run-csv-live, /plan-project <goal>, /execute-plan \"<absolute .exe>\" [args], /status, /tasks, /task <id>, /workers, /estimate task:<id> <remaining-minutes>, /estimate-review task:<id> <remaining-minutes>, /deadline, /planning, /usage, /price [list|history|set], /charge <attempt> <amount> <currency>, /report, /budget, /models, /model, /profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /app-profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /providers, /provider capacity <id> <1..20|none>, /provider, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /help, /steer planner|task:<id> <message>. Use none to clear a fallback; project fallbacks otherwise inherit application settings. Plain text adds direction.", run);
+                return new("/goal <text>, /run-csv, /run-csv-live, /plan-project <goal>, /execute-plan \"<absolute .exe>\" [args], /status, /tasks, /task <id>, /workers, /estimate task:<id> <remaining-minutes>, /estimate-review task:<id> <remaining-minutes>, /deadline, /planning, /usage, /price [list|history|set], /charge <attempt> <amount> <currency>, /report, /budget, /models, /model, /profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /app-profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /providers, /provider add-deepseek|add-deepseek-manual|add-zai <id> <credential-target>, /provider set-models <id> [models], /provider capacity <id> <1..20|none>, /provider refresh <id>, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /help, /steer planner|task:<id> <message>. Use none to clear a fallback; project fallbacks otherwise inherit application settings. Plain text adds direction.", run);
             if (text == "/tasks")
                 return InspectTasks(run);
             if (text == "/task" || text.StartsWith("/task ", StringComparison.Ordinal))
@@ -318,14 +318,15 @@ public sealed class FixtureJournal
             {
                 var summaries = (state.Providers ?? []).Select(provider =>
                 {
+                    var providerName = provider.Kind == ProviderKind.Zai ? "Z.ai" : "DeepSeek";
                     var capacity = provider.MaxConcurrentTurns is { } maximum
                         ? $" · max {maximum} concurrent turns" : " · concurrency unspecified";
                     if (provider.ManualModelIds is { } manual)
-                        return $"{provider.Id} · DeepSeek · manual · {manual.Length} models{capacity}";
+                        return $"{provider.Id} · {providerName} · manual · {manual.Length} models{capacity}";
                     var catalog = (state.ProviderCatalogs ?? []).FirstOrDefault(item => item.Id == provider.Id);
                     var freshness = catalog?.Failure ?? (catalog?.Snapshot == null ? "not refreshed" : "available");
                     var lastSuccess = catalog?.Snapshot is { } snapshot ? $" · last refreshed {snapshot.RefreshedAt.UtcDateTime:u}" : "";
-                    return $"{provider.Id} · DeepSeek · {freshness} · {catalog?.Snapshot?.Models.Count ?? 0} models{lastSuccess}{capacity}";
+                    return $"{provider.Id} · {providerName} · {freshness} · {catalog?.Snapshot?.Models.Count ?? 0} models{lastSuccess}{capacity}";
                 }).ToArray();
                 return new(summaries.Length == 0 ? "No provider connections configured." : string.Join("\n", summaries), run);
             }
@@ -1927,12 +1928,12 @@ public sealed class FixtureJournal
                 return new("Choose a connection ID distinct from fixture connections.", run);
             var previous = (state.Providers ?? []).FirstOrDefault(provider => provider.Id == connection.Id);
             var catalog = state.ProviderCatalogs ?? [];
-            if (previous != null && (previous.CredentialTarget != connection.CredentialTarget ||
+            if (previous != null && (previous.CredentialTarget != connection.CredentialTarget || previous.Kind != connection.Kind ||
                 (previous.ManualModelIds == null) != (connection.ManualModelIds == null)))
                 catalog = catalog.Where(item => item.Id != connection.Id).ToArray();
             if (previous != null && connection.MaxConcurrentTurns == null)
                 connection = connection with { MaxConcurrentTurns = previous.MaxConcurrentTurns };
-            if (previous?.ManualModelIds != null && connection.ManualModelIds != null)
+            if (previous?.Kind == connection.Kind && previous.ManualModelIds != null && connection.ManualModelIds != null)
                 connection = connection with { ManualModelIds = previous.ManualModelIds };
             var nextCommand = connection.ManualModelIds == null ? "refresh" : "set-models";
             var reply = new Reply($"Provider connection saved. Use /provider {nextCommand} {connection.Id}.", run);
