@@ -1,5 +1,13 @@
 # Build state
 
+## Active feature slice · Z.ai GLM-5.3-Flash
+
+- **Task:** M3-ZAI-GLM-FLASH; add an explicitly typed Z.ai connection, register the exact `glm-5.3-flash` model without claiming undocumented account discovery, keep the API key in Windows Credential Manager, and support bounded and streaming text completions.
+- **Branch:** `feature/zai-glm-5-3-flash`, based on clean integrated candidate `0ebbaefe42300a525ed00f9445853bf42ddcc147`.
+- **Acceptance:** offline adapter contracts verify the official endpoint, bearer-key handling, model ID, bounded output, response usage, streaming, and that provider setup persists a manual route. Requalify the clean package because source changed. Do not probe the user's Coding Plan key from this custom harness: Z.ai restricts plan use to listed tools, and the Standard endpoint can use account balance instead.
+- **Current state:** The initial contract build failed as expected because the adapter and typed provider setting were absent. The first implementation build found a nullable inference error; it was fixed. The offline contract build and all non-project contract assertions pass with zero warnings. The user saved a Coding Plan key at `Harness-ZAI-GLM`; it is deliberately not registered with this Standard API adapter. A separate Standard API key would use target `Harness-ZAI-Standard-GLM`.
+- **Next action:** Run `eng/verify.ps1 -Scope Focused -Check Zai`, commit the coherent provider slice, integrate it on the candidate branch, and run the full clean Release suite/package. The plan credential remains unregistered; use the Standard route only with a Standard API key, or await written Z.ai confirmation that this custom harness is eligible for Coding Plan use.
+
 ## Current M5 checkpoint · provider secrets and packaged execution
 
 The [shared release closeout](../../handover/RELEASE-CLOSEOUT.md) is authoritative for the current branch head, tested SHA, release manifest, package digest, acceptance count, and next action. Check it before resuming; do not copy those changing identifiers into this source file.

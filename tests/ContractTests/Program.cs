@@ -37,6 +37,12 @@ if (args is ["--provider-secrets", var providerConfigurationDirectory])
     return;
 }
 
+if (args is ["--zai-provider", var zaiProviderDirectory])
+{
+    await ZaiContracts.RunAsync(zaiProviderDirectory, Check);
+    return;
+}
+
 if (args is ["--critical-policy", var journalDirectory])
 {
     QueueContracts.Run(Check);
@@ -93,6 +99,7 @@ catch (IOException)
 }
 
 await DeepSeekContracts.RunAsync(Check);
+await ZaiContracts.RunAsync(Path.Combine(Path.GetTempPath(), $"harness-zai-contract-{Guid.NewGuid():N}"), Check);
 await ModelContextContracts.RunAsync(Path.Combine(Path.GetTempPath(), "harness-context-contract"), Check);
 await ModelCapabilityContracts.RunAsync(Path.Combine(Path.GetTempPath(), $"harness-capability-contract-{Guid.NewGuid():N}"), Check);
 ModelProfileContracts.Run(Path.Combine(Path.GetTempPath(), $"harness-profile-contract-{Guid.NewGuid():N}"), Check);
