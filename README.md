@@ -23,7 +23,7 @@ After building, list available model IDs from PowerShell:
 
 Append an exact model ID from that list to send one live text completion. The completion uses the provider account and can incur token charges. It reports the requested and resolved model, completion ID, finish reason, and provider-reported usage.
 
-The adapter uses DeepSeek's single-page model listing and non-streaming Chat Completions endpoints. Offline verification uses an in-process HTTP fixture. A live credentialed probe is pending.
+For this release, use DeepSeek for credentialed harness tests. Offline adapter checks use deterministic HTTP fixtures. The [build state](docs/BUILD-STATE.md#deepseek-api-testing-in-the-custom-harness) links the qualified package's discovery, completion, and role evidence.
 
 [DeepSeek model listing](https://api-docs.deepseek.com/api/list-models/) · [DeepSeek Chat Completions](https://api-docs.deepseek.com/api/create-chat-completion/)
 
@@ -60,6 +60,8 @@ The selectable project catalog currently contains offline fixture routes. A sepa
 Create a Generic Credential in Windows Credential Manager and put the provider key in its password field. In the dashboard command input, enter /provider add-deepseek followed by a connection ID and the Credential Manager target name. The coordinator discovers models on connection setup and startup. Use /provider refresh followed by a connection ID to repeat discovery. /providers shows refresh status and the last successful refresh time. /models includes discovered routes alongside the fixture catalog. After a failed refresh, the last successful list remains available and the failure is reported.
 
 ### Z.ai GLM-5.3-Flash
+
+This optional connection is for users who want to run Z.ai models. The release tests use DeepSeek for live calls and fixtures for Z.ai.
 
 For a Z.ai **Standard API key**, create a Generic Credential in Windows Credential Manager. Set **Internet or network address** to `Harness-ZAI-Standard-GLM`, **User name** to `glm`, and **Password** to the Standard API key. In the dashboard command input, enter `/provider add-zai glm Harness-ZAI-Standard-GLM`. This saves the exact manual model route `glm/glm-5.3-flash`; `/providers` labels it Z.ai and manual. The route is ready for the planner, workers, and reviewer through Project models. Add or replace manual IDs with `/provider set-models glm <model-id> [more-model-ids]`.
 
