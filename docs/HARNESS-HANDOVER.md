@@ -1,5 +1,7 @@
 # Custom Windows agent harness — implementation handover
 
+**24 November 2026 expansion.** The approved cross-harness plan adds artifact steering, independent goal review, workflow replay, tool permissions, context and memory handling, scoped undo, optional execution backends and extensible clients. Implement its twelve feature groups with their acceptance examples and the packaged Windows visual review. [Cross-harness features, extension contracts and UI acceptance](CROSS-HARNESS-FEATURES.md)
+
 **Implementation owner: GLM 5.3.** Start with section 10 on the first session and use its resume procedure on every later session. Sections 1–9 specify the product. Sections 10–13 specify how to build it, preserve partial work, and prove each milestone. GLM 5.3 is the builder. The shipped harness offers the full configured model catalog for every model-backed role.
 
 **Goal.** A user opens a Git project, describes an outcome, chooses a planner and a pool of workers, and can close the desktop window while work continues. From the Windows system tray they can reopen the same run, see what each agent has done, change its model, answer a question, or stop it. A completed run yields a reviewed change set where requested, test evidence, and a local integration branch.

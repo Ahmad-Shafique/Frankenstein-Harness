@@ -4,6 +4,8 @@
 
 ## Desktop layout
 
+Apply the expanded packaged-app visual checks to the existing planner workspace and to new review, history and extension panels. [Visual acceptance criteria](../CROSS-HARNESS-FEATURES.md#visual-acceptance-for-the-existing-windows-app)
+
 Use Grok Bot's primary-agent conversation and team sidebar as the interaction reference. In Harness the planner owns the main conversation. Use the project's own identity, a compact project rail, a warm neutral canvas, charcoal type, and a single green accent. [Grok Bot product reference](https://docs.x.ai/grok-bot/overview)
 
 | Region | WPF behavior |
