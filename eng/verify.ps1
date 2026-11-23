@@ -100,6 +100,10 @@ try {
                 Invoke-EvidenceCommand 'csv-fixture' './eng/new-csv-fixture.ps1' @($fixture)
             }
             Invoke-EvidenceCommand 'contract' 'dotnet' (@($dll) + $focusedArgs)
+            if ($Check -eq 'ProjectRecovery') {
+                Invoke-EvidenceCommand 'publication-interruption' 'dotnet' @($dll,'--publication-interruption',
+                    $fixture,(Join-Path $evidence 'publication-recovery'))
+            }
             Assert-VerificationSource
             $manifest.status = 'passed'
             return

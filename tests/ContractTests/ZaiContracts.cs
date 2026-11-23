@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using Harness.Core;
@@ -46,6 +47,33 @@ internal static class ZaiContracts
             streamed.Usage is { Input: 9, Output: 2, ProviderTotal: 11, CacheHitsIncludedInInput: 3 } &&
             observed is [{ EventId: "zai-stream:1", IsFinal: true, Usage: { Input: 9, Output: 2 } }],
             "Z.ai streaming reads final-chunk usage without unsupported DeepSeek stream options");
+
+        var reasoningClock = new ManualTimeProvider();
+        using (var reasoningHttp = new HttpClient(new ReasoningThenContentTransport(reasoningClock)) { Timeout = TimeSpan.FromSeconds(2) })
+        {
+            var reasoningConnection = new ZaiConnection("glm-reasoning", reasoningHttp,
+                () => "synthetic-zai-key", reasoningClock);
+            var reasoningTurn = await reasoningConnection.TurnStreamingAsync("glm-5.3-flash", "Reason", 64,
+                _ => ValueTask.CompletedTask, default);
+            check(reasoningTurn.TimeToFirstToken == TimeSpan.Zero,
+                "Z.ai TTFT starts at the first reasoning delta, before later visible text");
+        }
+
+        using (var stalledHttp = new HttpClient(new StalledStreamTransport()) { Timeout = TimeSpan.FromMilliseconds(150) })
+        {
+            var stalledConnection = new ZaiConnection("glm-stalled", stalledHttp, () => "synthetic-zai-key");
+            try
+            {
+                await stalledConnection.TurnStreamingAsync("glm-5.3-flash", "Wait", 64,
+                    _ => ValueTask.CompletedTask, default);
+                throw new InvalidOperationException("Expected stalled Z.ai stream timeout.");
+            }
+            catch (ProviderFailure error)
+            {
+                check(error.Kind == ProviderFailureKind.Temporary,
+                    "Z.ai streaming timeout also bounds reads after response headers");
+            }
+        }
 
         transport.Status = HttpStatusCode.Unauthorized;
         try
@@ -102,5 +130,95 @@ internal static class ZaiContracts
             };
             return response;
         }
+    }
+
+    private sealed class ReasoningThenContentTransport(ManualTimeProvider clock) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var stream = new ReasoningThenContentStream(clock);
+            var content = new StreamContent(stream);
+            content.Headers.ContentType = new MediaTypeHeaderValue("text/event-stream");
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+        }
+    }
+
+    private sealed class StalledStreamTransport : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var content = new StreamContent(new StalledStream());
+            content.Headers.ContentType = new MediaTypeHeaderValue("text/event-stream");
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+        }
+    }
+
+    private sealed class ReasoningThenContentStream(ManualTimeProvider clock) : Stream
+    {
+        private readonly byte[][] chunks =
+        [
+            Encoding.UTF8.GetBytes("data: {\"id\":\"reasoning\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"delta\":{\"reasoning_content\":\"thinking\"},\"finish_reason\":null}]}\n\n"),
+            Encoding.UTF8.GetBytes("data: {\"id\":\"reasoning\",\"model\":\"glm-5.3-flash\",\"choices\":[{\"delta\":{\"content\":\"done\"},\"finish_reason\":\"stop\"}]}\n\n" +
+                "data: [DONE]\n\n")
+        ];
+        private int chunkIndex;
+        private int offset;
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (chunkIndex >= chunks.Length) return ValueTask.FromResult(0);
+            if (chunkIndex == 1 && offset == 0) clock.Advance(TimeSpan.FromSeconds(1));
+            var chunk = chunks[chunkIndex];
+            var count = Math.Min(buffer.Length, chunk.Length - offset);
+            chunk.AsMemory(offset, count).CopyTo(buffer);
+            offset += count;
+            if (offset == chunk.Length) { chunkIndex++; offset = 0; }
+            return ValueTask.FromResult(count);
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    private sealed class ManualTimeProvider : TimeProvider
+    {
+        private DateTimeOffset now = DateTimeOffset.UnixEpoch;
+
+        public override DateTimeOffset GetUtcNow() => now;
+        public void Advance(TimeSpan amount) => now += amount;
+    }
+
+    private sealed class StalledStream : Stream
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return 0;
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

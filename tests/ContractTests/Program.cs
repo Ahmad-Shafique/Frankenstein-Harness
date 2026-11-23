@@ -76,6 +76,12 @@ if (args is ["--project-recovery", var recoveryRepository, var recoveryDirectory
     return;
 }
 
+if (args is ["--publication-interruption", var repository, var directory])
+{
+    await ProjectRecoveryContracts.VerifyPublicationInterruptionAsync(repository, directory, Check);
+    return;
+}
+
 var catalog = new ModelCatalog();
 var left = new FixtureConnection("left");
 var right = new FixtureConnection("right");

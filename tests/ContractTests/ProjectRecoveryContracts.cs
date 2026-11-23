@@ -6,6 +6,50 @@ using System.Text.Json;
 
 internal static class ProjectRecoveryContracts
 {
+    public static async Task VerifyPublicationInterruptionAsync(string repository, string directory,
+        Action<bool, string> check)
+    {
+        var basis = await CodingRun.Git(repository, "rev-parse", "HEAD");
+        var tree = await CodingRun.Git(repository, "rev-parse", "HEAD^{tree}");
+        var candidate = await CodingRun.Git(repository, "-c", "user.name=Fixture", "-c",
+            "user.email=fixture@example.invalid", "commit-tree", tree, "-p", basis, "-m", "Verified text edit");
+        var journal = new FixtureJournal(directory);
+        var project = new ProjectContext(repository, basis, false);
+        journal.Execute(new(Guid.NewGuid(), "", new(repository, basis)), project);
+        journal.SaveProvider(Guid.NewGuid(), new("recovery-fixture", "fixture", ["worker"]));
+        journal.Execute(new(Guid.NewGuid(), "/profile planner recovery-fixture/worker"));
+        journal.Execute(new(Guid.NewGuid(), "/profile workers recovery-fixture/worker"));
+        journal.Execute(new(Guid.NewGuid(), "/plan-project Recover the saved candidate"));
+        journal.SavePlan([new("edit", "Apply an approved edit", [], "Verify the candidate",
+            EstimatedMinutes: 5, Files: ["people.csv"])]);
+        var run = journal.Snapshot()!;
+        var scratch = Path.Combine(directory, "runs", run.Id.ToString("N"));
+        Directory.CreateDirectory(scratch);
+        var reference = $"refs/heads/harness/run-{run.Id:N}";
+        var pipe = "HarnessTaskPublication." + Guid.NewGuid().ToString("N");
+        var command = Path.Combine(Environment.SystemDirectory, "cmd.exe");
+        var execution = journal.Execute(new(Guid.NewGuid(), $"/execute-plan \"{command}\" /d /c exit 0"));
+        if (execution.Run?.ProjectExecution != true) throw new InvalidOperationException(execution.Message);
+        journal.RecordWorkerCandidate(new("edit", basis, candidate, Path.Combine(scratch, "worker")));
+        await CodingRun.Git(repository, "update-ref", reference, basis);
+
+        await InterruptPublicationAsync(repository, directory, pipe, reference, basis, "before-ref");
+        var pending = new FixtureJournal(directory).TaskPublications().Single();
+        var worktree = pending.Intent.Worktree;
+        check(!pending.Published && pending.Intent.Candidate == candidate && Directory.Exists(worktree) &&
+            await CodingRun.Git(repository, "rev-parse", reference) == basis,
+            "interrupted publisher preserves the pending intent before ref update");
+
+        await VerifyCoordinatorRestartAsync(directory, pipe, candidate, check);
+        var replay = new FixtureJournal(directory);
+        await ProjectExecutionWorkflow.RecoverPublicationAsync(replay, project, scratch, reference, default);
+        check(replay.TaskPublications().Single().Published &&
+            replay.Snapshot()!.Events.Count(entry => entry.Kind == "Task integration published") == 1 &&
+            await CodingRun.Git(repository, "rev-parse", reference) == candidate &&
+            await CodingRun.Git(repository, "rev-parse", "HEAD") == basis && !Directory.Exists(worktree),
+            "interrupted publisher restarts and publishes the durable candidate once");
+    }
+
     public static async Task RunAsync(string repository, Action<bool, string> check)
     {
         var basis = await CodingRun.Git(repository, "rev-parse", "HEAD");

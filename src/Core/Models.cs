@@ -10,6 +10,11 @@ public sealed record ModelTurn(string Text, string RequestId, TokenUsage? Usage 
     TimeSpan? TimeToFirstToken = null);
 public sealed record ModelUsageEvent(string EventId, TokenUsage Usage, DateTimeOffset ObservedAt, bool IsFinal);
 
+public static class ProviderModelIds
+{
+    public const string ZaiGlm53Flash = "glm-5.3-flash";
+}
+
 public static class ModelCapabilities
 {
     public const string StructuredOutput = "structured_output";

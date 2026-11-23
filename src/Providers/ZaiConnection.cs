@@ -6,10 +6,10 @@ using Harness.Core;
 
 namespace Harness.Providers;
 
-public sealed class ZaiConnection(string id, HttpClient http, Func<string> readCredential) :
+public sealed class ZaiConnection(string id, HttpClient http, Func<string> readCredential, TimeProvider? clock = null) :
     IBoundedModelConnection, IStreamingModelConnection, IManualModelMetadata
 {
-    public const string FlashModel = "glm-5.3-flash";
+    public const string FlashModel = ProviderModelIds.ZaiGlm53Flash;
     private static readonly Uri CompletionEndpoint = new("https://api.z.ai/api/paas/v4/chat/completions");
 
     public string Id => id;
@@ -74,7 +74,11 @@ public sealed class ZaiConnection(string id, HttpClient http, Func<string> readC
     private async Task<ModelTurn> StreamAsync(string modelId, string input, int? maxOutputTokens,
         Func<ModelUsageEvent, ValueTask> onUsage, CancellationToken cancellationToken)
     {
-        var dispatchedAt = DateTimeOffset.UtcNow;
+        var timeProvider = clock ?? TimeProvider.System;
+        var dispatchedAt = timeProvider.GetUtcNow();
+        using var turnTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        if (http.Timeout != Timeout.InfiniteTimeSpan) turnTimeout.CancelAfter(http.Timeout);
+        var streamToken = turnTimeout.Token;
         using var request = Request(streaming: true);
         var payload = new Dictionary<string, object>
         {
@@ -84,8 +88,8 @@ public sealed class ZaiConnection(string id, HttpClient http, Func<string> readC
         };
         if (maxOutputTokens is { } maximum) payload["max_tokens"] = maximum;
         request.Content = JsonContent.Create(payload);
-        using var response = await SendStreamingAsync(request, cancellationToken);
-        await using var body = await response.Content.ReadAsStreamAsync(cancellationToken);
+        using var response = await SendStreamingAsync(request, streamToken);
+        await using var body = await response.Content.ReadAsStreamAsync(streamToken);
         using var reader = new StreamReader(body);
         var text = new StringBuilder();
         var dataLines = new List<string>();
@@ -124,9 +128,13 @@ public sealed class ZaiConnection(string id, HttpClient http, Func<string> readC
                         if (!string.IsNullOrEmpty(deltaText))
                         {
                             text.Append(deltaText);
-                            firstTokenAt ??= DateTimeOffset.UtcNow;
+                            firstTokenAt ??= timeProvider.GetUtcNow();
                         }
                     }
+                    if (choice.TryGetProperty("delta", out delta) && delta.ValueKind == JsonValueKind.Object &&
+                        delta.TryGetProperty("reasoning_content", out var reasoning) &&
+                        reasoning.ValueKind == JsonValueKind.String && !string.IsNullOrEmpty(reasoning.GetString()))
+                        firstTokenAt ??= timeProvider.GetUtcNow();
                     var currentFinish = OptionalString(choice, "finish_reason");
                     if (currentFinish != null)
                     {
@@ -141,14 +149,14 @@ public sealed class ZaiConnection(string id, HttpClient http, Func<string> readC
                 usage = observedUsage;
                 if (requestId == null) throw new ProviderFailure(ProviderFailureKind.InvalidResponse);
                 await onUsage(new ModelUsageEvent($"{requestId}:{++usageSequence}", observedUsage,
-                    DateTimeOffset.UtcNow, finalUsage));
+                    timeProvider.GetUtcNow(), finalUsage));
             }
         }
 
         try
         {
             string? line;
-            while ((line = await reader.ReadLineAsync(cancellationToken)) != null)
+            while ((line = await reader.ReadLineAsync(streamToken)) != null)
             {
                 if (line.Length == 0)
                 {
@@ -165,6 +173,10 @@ public sealed class ZaiConnection(string id, HttpClient http, Func<string> readC
         }
         catch (ProviderFailure) { throw; }
         catch (IOException)
+        {
+            throw new ProviderFailure(ProviderFailureKind.Temporary);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             throw new ProviderFailure(ProviderFailureKind.Temporary);
         }

@@ -16,7 +16,7 @@ public sealed class ProviderCommands(FixtureJournal journal, Func<ProviderConnec
             !string.IsNullOrWhiteSpace(credentialTarget))
         {
             var isZai = parts[1] == "add-zai";
-            string[]? manualModels = parts[1] == "add-deepseek-manual" ? [] : isZai ? [ZaiModelId] : null;
+            string[]? manualModels = parts[1] == "add-deepseek-manual" ? [] : isZai ? [ProviderModelIds.ZaiGlm53Flash] : null;
             var configuration = new ProviderConnection(id, credentialTarget, manualModels,
                 Kind: isZai ? ProviderKind.Zai : ProviderKind.DeepSeek);
             var saved = journal.SaveProvider(command.Id, configuration);
@@ -55,8 +55,6 @@ public sealed class ProviderCommands(FixtureJournal journal, Func<ProviderConnec
 
         return await RefreshAsync(connection, command.Id, cancellationToken);
     }
-
-    private const string ZaiModelId = "glm-5.3-flash";
 
     private async Task<Reply> RefreshAsync(ProviderConnection connection, Guid? commandId, CancellationToken cancellationToken)
     {
