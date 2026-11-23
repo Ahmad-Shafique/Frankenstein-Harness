@@ -2,6 +2,16 @@
 
 **Approved scope · 24 November 2026.** Extend the Windows harness and its existing planner workspace. Track each row below with its own evidence. The release closeout register remains the record for the original 14 acceptance rows and two supporting items. This plan can be implemented incrementally while original acceptance checks await their prerequisites.
 
+## Engineering standard for every feature
+
+The original engineering guidelines are the minimum standard for F01–F12, including UI, extensions and subsequent refactors. Apply the full testing and recovery instructions in the [original engineering handover](HARNESS-HANDOVER.md#11-engineering-practices-and-test-design).
+
+- **Robert C. Martin.** Keep dependencies pointing inward. Core owns scheduling and permission decisions. WPF, provider SDKs, persistence and plugin hosts implement the external details. Drive a behavior change with a failing test, make it pass, then refactor. Protect existing behavior with characterization tests when moving a boundary.
+- **Addy Osmani.** Before editing, specify one observable outcome, a concrete example, the scope of the change and its verification command. Review the resulting diff and any changed assertions against that example.
+- **Geoffrey Huntley.** Work on one unfinished outcome per iteration. Use compiler, test and acceptance results to select the next action. Persist the tested Git revision, result and exact resume step so another builder can continue after interruption.
+
+**When improving the architecture**, record the current limitation, the proposed change and its trade-off in the feature checkpoint. Validate the improvement with a before-and-after example. For instance, when extracting command registration, first capture the current command result and replay behavior. Run those same checks through the registry, then add a second command through registration alone. Include dependency direction, compatibility with saved runs, and the applicable unit, integration, executable Gherkin and mutation evidence in the review. Carry forward the original acceptance criteria when changing an implementation or test tool.
+
 ## First user journey
 
 A user selects a sentence in plan revision 3 and writes “Keep the public CSV format compatible.” The planner identifies the affected importer and exporter tasks, shows the change to revision 4, and sends the instruction to both workers. An unrelated task keeps running. After the window reopens, the user can see which workers received the instruction, the diff that addressed it, and the compatibility test on the integrated commit. The user can then save the workflow and run it on another project with different models. This journey exercises steering, review, recovery, visible evidence and reuse through the normal desktop interface.

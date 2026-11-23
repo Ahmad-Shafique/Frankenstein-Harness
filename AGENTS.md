@@ -4,6 +4,8 @@ Verify the root with `git rev-parse --show-toplevel`. Inspect Git status and wor
 
 ## Files to read at handover
 
+For every feature and refactor, follow the [original engineering guidelines](docs/HARNESS-HANDOVER.md#11-engineering-practices-and-test-design). For cross-harness work, apply the [same standard and architectural improvement check](docs/CROSS-HARNESS-FEATURES.md#engineering-standard-for-every-feature) to each implementation slice.
+
 1. [Release closeout](../handover/RELEASE-CLOSEOUT.md) identifies the qualified package and its evidence index.
 2. [Build state](docs/BUILD-STATE.md) records the current checkpoint, available test credentials by target name, and the next checks. For provider setup and probe syntax, follow the linked sections of [README.md](README.md#shared-provider-catalog).
 3. [Release status](docs/RELEASE-STATUS.md) maps outstanding checks to the [original acceptance criteria](docs/HARNESS-HANDOVER.md). Follow the checkpoint or receipt linked for the item you pick.
