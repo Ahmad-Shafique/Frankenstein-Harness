@@ -84,6 +84,11 @@ $mutations = @(
        new = 'TokenBudget = state.TokenBudget,';
        expected = 'starting a workflow begins a fresh run with its plan and its own budget';
        suite = 'workflows' },
+    @{ id = 'search-provenance'; path = 'src/Infrastructure/FixtureJournal.cs';
+       old = 'matches.Add($"event {item.Number} at {item.RecordedAt:HH:mm:ss} ({item.Kind}): {item.Text}" +';
+       new = 'matches.Add(item.Text +';
+       expected = 'search finds earlier review findings with their provenance';
+       suite = 'session-search' },
     @{ id = 'usage-replay'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'if (next == attempts[index]) return;';
        new = 'if (next == attempts[index]) { Save(state with { Attempts = [.. attempts, next] }); return; }';
@@ -145,6 +150,8 @@ foreach ($case in @(@{ id = 'baseline' }) + $selectedMutations) {
             @('"' + $dll + '"','--goal-review', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } elseif ($case.suite -eq 'workflows') {
             @('"' + $dll + '"','--workflows', '"' + (Join-Path $directory.FullName 'fixture') + '"')
+        } elseif ($case.suite -eq 'session-search') {
+            @('"' + $dll + '"','--session-search', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } else {
             @('"' + $dll + '"','--critical-policy', '"' + $journal + '"')
         }

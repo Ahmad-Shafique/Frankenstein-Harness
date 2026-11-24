@@ -107,6 +107,12 @@ try
         return;
     }
 
+    if (args is ["--session-search", var searchDirectory])
+    {
+        SessionSearchContracts.Run(searchDirectory, Check);
+        return;
+    }
+
     if (args is ["--critical-policy", var journalDirectory])
     {
         QueueContracts.Run(Check);
@@ -205,6 +211,7 @@ try
         await ArtifactContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "artifact-contract"), Check);
         GoalReviewContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "goal-review-contract"), Check);
         WorkflowContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "workflow-contract"), Check);
+        SessionSearchContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "session-search-contract"), Check);
         StaffingContracts.VerifyOwnership(Path.Combine(Path.GetDirectoryName(fixture)!, "staffing-contract"), Check);
         StaffingContracts.VerifyProgress(Path.Combine(Path.GetDirectoryName(fixture)!, "staffing-progress"), Check);
         await StaffingContracts.VerifyPlannerFenceAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "planner-fence"), Check);

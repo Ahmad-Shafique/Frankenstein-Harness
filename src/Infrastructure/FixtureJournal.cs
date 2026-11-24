@@ -287,7 +287,7 @@ public sealed class FixtureJournal
             if (text == "/charge" || text.StartsWith("/charge ", StringComparison.Ordinal))
                 return ReconcileCharge(command.Id, text, run);
             if (text == "/help")
-                return new("/goal <text>, /run-csv, /run-csv-live, /plan-project <goal>, /execute-plan \"<absolute .exe>\" [args], /status, /tasks, /task <id>, /workers, /estimate task:<id> <remaining-minutes>, /estimate-review task:<id> <remaining-minutes>, /deadline, /planning, /usage, /price [list|history|set], /charge <attempt> <amount> <currency>, /report, /budget, /models, /model, /profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /app-profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /providers, /provider add-deepseek|add-deepseek-manual|add-zai <id> <credential-target>, /provider add|add-manual <factory> <id> <credential-target>, /provider set-models <id> [models], /provider capacity <id> <1..20|none>, /provider refresh <id>, /extension list|skills|skill load <contribution-id>|enable|disable|trust|untrust|deny|import|changes, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /undo <id>, /undo apply <id>, /comment <task:id|role> <text>, /comment resolve <id> <evidence>, /comments, /artifacts, /verdicts, /workflows, /help, /steer planner|task:<id> <message>. Use none to clear a fallback; project fallbacks otherwise inherit application settings. Plain text adds direction." + Announced(), run);
+                return new("/goal <text>, /run-csv, /run-csv-live, /plan-project <goal>, /execute-plan \"<absolute .exe>\" [args], /status, /tasks, /task <id>, /workers, /estimate task:<id> <remaining-minutes>, /estimate-review task:<id> <remaining-minutes>, /deadline, /planning, /usage, /price [list|history|set], /charge <attempt> <amount> <currency>, /report, /budget, /models, /model, /profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /app-profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /providers, /provider add-deepseek|add-deepseek-manual|add-zai <id> <credential-target>, /provider add|add-manual <factory> <id> <credential-target>, /provider set-models <id> [models], /provider capacity <id> <1..20|none>, /provider refresh <id>, /extension list|skills|skill load <contribution-id>|enable|disable|trust|untrust|deny|import|changes, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /undo <id>, /undo apply <id>, /comment <task:id|role> <text>, /comment resolve <id> <evidence>, /comments, /artifacts, /verdicts, /workflows, /search <text>, /help, /steer planner|task:<id> <message>. Use none to clear a fallback; project fallbacks otherwise inherit application settings. Plain text adds direction." + Announced(), run);
             if (text == "/task" || text.StartsWith("/task ", StringComparison.Ordinal))
                 return InspectTask(text, run);
             if (text == "/workers" || text.StartsWith("/workers ", StringComparison.Ordinal))
@@ -371,6 +371,8 @@ public sealed class FixtureJournal
                 return InspectVerdicts(run);
             if (text == "/workflows")
                 return InspectWorkflows();
+            if (text == "/search" || text.StartsWith("/search ", StringComparison.Ordinal))
+                return SearchHistory(text, run);
             if (text == "/goal")
                 return new(run?.Goal ?? "No active goal.", run);
             if ((coding || run is { ProjectCsv: true, Steps: < 20 } or { ProjectPlanning: true, Steps: < 20 }) &&
@@ -2574,6 +2576,46 @@ public sealed class FixtureJournal
             (definition.Worker == null ? "" : $" · worker {definition.Worker.ConnectionId}/{definition.Worker.ModelId}") +
             (definition.Reviewer == null ? "" : $" · reviewer {definition.Reviewer.ConnectionId}/{definition.Reviewer.ModelId}")));
         return new(walkthrough, state.Run, Workflows: workflows);
+    }
+
+    /// <summary>
+    /// Searches this project's durable history — run events, comments, goal-review verdicts, and tool
+    /// actions — for a case-insensitive query, returning every match with its provenance.
+    /// </summary>
+    private Reply SearchHistory(string text, FixtureRun? run)
+    {
+        var query = text.Length > 8 ? text[8..].Trim() : "";
+        if (query.Length < 3) return new("Use /search <text> with at least 3 characters.", run);
+        var matches = new List<string>();
+        foreach (var item in run?.Events ?? [])
+            if (item.Text.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                (item.Target?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false))
+                matches.Add($"event {item.Number} at {item.RecordedAt:HH:mm:ss} ({item.Kind}): {item.Text}" +
+                    (item.Target == null ? "" : $" · {item.Target}"));
+        foreach (var comment in (state.Comments ?? []).Where(item => item.RunId == run?.Id))
+            if (comment.Direction.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                comment.Anchor.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                (comment.ResolutionEvidence?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false))
+                matches.Add($"comment {comment.Id:D} · {comment.Anchor}@{comment.PlanRevision} · {comment.Direction}" +
+                    (comment.ResolutionEvidence == null ? " · unresolved" : $" · resolved with {comment.ResolutionEvidence}"));
+        foreach (var verdictItem in (state.Verdicts ?? []).Where(item => item.RunId == run?.Id))
+            if (verdictItem.Reason.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                verdictItem.NextAction.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                verdictItem.Citations.Any(citation =>
+                    citation.Criterion.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                    citation.Evidence.Contains(query, StringComparison.OrdinalIgnoreCase)))
+                matches.Add($"verdict {verdictItem.RecordedAt:HH:mm:ss} · {verdictItem.Verdict} · {verdictItem.Reason}" +
+                    (verdictItem.Citations.Length == 0 ? "" :
+                    $" · evidence {string.Join("; ", verdictItem.Citations.Select(c => $"{c.Criterion}: {c.Evidence} on {c.Commit[..12]}"))}"));
+        foreach (var action in (state.Actions ?? []).Where(item => item.RunId == run?.Id))
+            if (action.Operation.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                action.Target.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                (action.WorkspacePath?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false))
+                matches.Add($"action {action.Id:D} · {action.Operation} · {action.Target}" +
+                    (action.ExpectedSha256 == null ? "" : $" · SHA-256 {action.ExpectedSha256[..12]}"));
+        if (matches.Count == 0) return new($"No matches for '{query}' in this project.", run);
+        return new(string.Join(Environment.NewLine, matches) +
+            $"{Environment.NewLine}{matches.Count} provenance-tagged matches for '{query}'.", run);
     }
 
     private Reply InspectVerdicts(FixtureRun? run)
