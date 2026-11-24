@@ -1,3 +1,11 @@
+## Active slice · F05-JUDGE-TURN-PUBLICATION-GATE
+
+- **Identity:** branch `feature/f04-stale-edit` (rolling expansion branch). F05 slice 2 verified code is `387c56d916cf3c2b9935a75ba9c64783970bd32a` (`Gate final publication on an accepted judge verdict`).
+- **Acceptance (slice 2 of the F05 row):** `ArmGoalReview()` arms the requirement; `GoalJudge.ReviewAsync` (new `src/Coordinator/GoalJudge.cs`) runs one read-only tracked judge turn — role `judge`, no tools, budget-reserved like any attempt, compactable input — over the goal, acceptance criteria, recorded evidence, and the accepted integration commit, and records the parsed verdict through `RecordGoalVerdict`. While armed, `MarkIntegrationPublished` refuses until an accepted verdict cites every criterion on that exact commit: an incomplete judge response is refused and reopens its task; a complete one opens publication exactly once; judge calls appear as tracked attempts (`/usage`).
+- **Verification:** focused goal-judge suite 5/5 on the first attempt; dirty fixture-path suite green on a fresh fixture (385 PASS, exit 0; `artifacts/evidence/M0/f05-judge-fixture-green.log`); clean Quick/M1 passed at exactly `387c56d` in `f08a` on the first attempt (34/34, `dirty: false`, zero warnings/errors, 385 contract PASS lines, zero failures; receipt `../f08a/artifacts/evidence/M1/e3c0ed8dba744295b830fee868c18e91/manifest.json`); `publication-gate` mutant killed with passing baseline at the same SHA (`../f08a/artifacts/evidence/M1/f05-mut-publication-gate/policy-mutations.json`).
+- **Current limitation:** the judge runs on a scripted/deterministic connection in contracts — no live-provider judge observation yet (DeepSeek remains designated for that); streaming judge output and un-arming policy are open; CSV/CSV-live flows do not arm the gate by default (opt-in via `ArmGoalReview`).
+- **Next action:** continue with the F08 result-to-model turn and Wave 3 (F10–F12). Keep the two unsigned original-release Windows rows with the user.
+
 ## Active slice · F09-ISOLATION-HOLD
 
 - **Identity:** branch `feature/f04-stale-edit` (rolling expansion branch). F09 slice 1 verified code is `ff76b8d380fabf6d7f3b63538e921c017ccdfba8` (`Hold isolated tasks until a sandbox backend is discovered`).
