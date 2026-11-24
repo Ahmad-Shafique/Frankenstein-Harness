@@ -79,6 +79,11 @@ $mutations = @(
        new = 'if (verdict == "complete" && covered.Length < 0)';
        expected = 'a complete verdict without criterion evidence is refused and reopens its task';
        suite = 'goal-review' },
+    @{ id = 'workflow-budget-replay'; path = 'src/Infrastructure/FixtureJournal.cs';
+       old = 'TokenBudget = definition.Budget,';
+       new = 'TokenBudget = state.TokenBudget,';
+       expected = 'a workflow replay starts a fresh run with its own updated budget and scoped attempts';
+       suite = 'workflows' },
     @{ id = 'usage-replay'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'if (next == attempts[index]) return;';
        new = 'if (next == attempts[index]) { Save(state with { Attempts = [.. attempts, next] }); return; }';
@@ -138,6 +143,8 @@ foreach ($case in @(@{ id = 'baseline' }) + $selectedMutations) {
             @('"' + $dll + '"','--artifacts', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } elseif ($case.suite -eq 'goal-review') {
             @('"' + $dll + '"','--goal-review', '"' + (Join-Path $directory.FullName 'fixture') + '"')
+        } elseif ($case.suite -eq 'workflows') {
+            @('"' + $dll + '"','--workflows', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } else {
             @('"' + $dll + '"','--critical-policy', '"' + $journal + '"')
         }

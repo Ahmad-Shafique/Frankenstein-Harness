@@ -15,7 +15,7 @@ public sealed class FixtureJournal
         int PlanRevision = 0, long? PlanPolicyRevision = null, PlanRevisionSnapshot[]? PlanHistory = null,
         ExtensionRecord[]? Extensions = null, Dictionary<string, string>? ExtensionPins = null,
         string[]? ExtensionHookReceipts = null, PlanComment[]? Comments = null, PermissionRule[]? Permissions = null,
-        Artifact[]? Artifacts = null, GoalVerdict[]? Verdicts = null);
+        Artifact[]? Artifacts = null, GoalVerdict[]? Verdicts = null, WorkflowDefinition[]? Workflows = null);
 
     public sealed record WorkerCandidate(string Task, string Base, string Commit, string Worktree);
     public sealed record PlanRevisionSnapshot(int Revision, long PolicyRevision, string RequestId,
@@ -287,7 +287,7 @@ public sealed class FixtureJournal
             if (text == "/charge" || text.StartsWith("/charge ", StringComparison.Ordinal))
                 return ReconcileCharge(command.Id, text, run);
             if (text == "/help")
-                return new("/goal <text>, /run-csv, /run-csv-live, /plan-project <goal>, /execute-plan \"<absolute .exe>\" [args], /status, /tasks, /task <id>, /workers, /estimate task:<id> <remaining-minutes>, /estimate-review task:<id> <remaining-minutes>, /deadline, /planning, /usage, /price [list|history|set], /charge <attempt> <amount> <currency>, /report, /budget, /models, /model, /profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /app-profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /providers, /provider add-deepseek|add-deepseek-manual|add-zai <id> <credential-target>, /provider add|add-manual <factory> <id> <credential-target>, /provider set-models <id> [models], /provider capacity <id> <1..20|none>, /provider refresh <id>, /extension list|skills|skill load <contribution-id>|enable|disable|trust|untrust|deny|import|changes, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /undo <id>, /undo apply <id>, /comment <task:id|role> <text>, /comment resolve <id> <evidence>, /comments, /artifacts, /verdicts, /help, /steer planner|task:<id> <message>. Use none to clear a fallback; project fallbacks otherwise inherit application settings. Plain text adds direction." + Announced(), run);
+                return new("/goal <text>, /run-csv, /run-csv-live, /plan-project <goal>, /execute-plan \"<absolute .exe>\" [args], /status, /tasks, /task <id>, /workers, /estimate task:<id> <remaining-minutes>, /estimate-review task:<id> <remaining-minutes>, /deadline, /planning, /usage, /price [list|history|set], /charge <attempt> <amount> <currency>, /report, /budget, /models, /model, /profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /app-profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /providers, /provider add-deepseek|add-deepseek-manual|add-zai <id> <credential-target>, /provider add|add-manual <factory> <id> <credential-target>, /provider set-models <id> [models], /provider capacity <id> <1..20|none>, /provider refresh <id>, /extension list|skills|skill load <contribution-id>|enable|disable|trust|untrust|deny|import|changes, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /undo <id>, /undo apply <id>, /comment <task:id|role> <text>, /comment resolve <id> <evidence>, /comments, /artifacts, /verdicts, /workflows, /help, /steer planner|task:<id> <message>. Use none to clear a fallback; project fallbacks otherwise inherit application settings. Plain text adds direction." + Announced(), run);
             if (text == "/task" || text.StartsWith("/task ", StringComparison.Ordinal))
                 return InspectTask(text, run);
             if (text == "/workers" || text.StartsWith("/workers ", StringComparison.Ordinal))
@@ -369,6 +369,8 @@ public sealed class FixtureJournal
                 return InspectArtifacts(run);
             if (text == "/verdicts")
                 return InspectVerdicts(run);
+            if (text == "/workflows")
+                return InspectWorkflows();
             if (text == "/goal")
                 return new(run?.Goal ?? "No active goal.", run);
             if ((coding || run is { ProjectCsv: true, Steps: < 20 } or { ProjectPlanning: true, Steps: < 20 }) &&
@@ -2489,6 +2491,89 @@ public sealed class FixtureJournal
             });
             return entry;
         }
+    }
+
+    /// <summary>
+    /// Saves a versioned workflow definition: identical content is idempotent at its version, changed
+    /// content bumps the version. Definitions persist independently of any run.
+    /// </summary>
+    public WorkflowDefinition SaveWorkflow(string name, PlannedTask[] tasks, TokenBudget budget,
+        ModelRoute? planner = null, ModelRoute? worker = null, ModelRoute? reviewer = null)
+    {
+        lock (gate)
+        {
+            if (budget.Limit <= 0 || budget.ReservePerAttempt <= 0 || budget.ReservePerAttempt > budget.Limit)
+                throw new ArgumentOutOfRangeException(nameof(budget));
+            var ids = tasks.Select(task => task.Id).ToHashSet(StringComparer.Ordinal);
+            if (tasks.Length == 0 || ids.Count != tasks.Length ||
+                tasks.Any(task => task.Prerequisites.Any(prerequisite => !ids.Contains(prerequisite))))
+                throw new InvalidOperationException("A workflow needs unique task IDs with resolvable prerequisites.");
+            var content = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { name, tasks, planner, worker, reviewer, budget }))));
+            var existing = (state.Workflows ?? []).Where(definition => definition.Name == name).ToArray();
+            var prior = existing.Length > 0 ? existing.MaxBy(definition => definition.Version) : null;
+            if (prior?.ContentHash == content) return prior;
+            var definition = new WorkflowDefinition(name, (prior?.Version ?? 0) + 1, tasks, budget, content,
+                planner, worker, reviewer);
+            Save(state with
+            {
+                Workflows = [.. existing, definition],
+                Run = state.Run == null ? null : Append(state.Run, "Workflow saved", $"{name} v{definition.Version}")
+            });
+            return definition;
+        }
+    }
+
+    /// <summary>
+    /// Starts a fresh run from the newest version of a saved workflow: its own plan, its own budget, and
+    /// scoped role bindings, replacing any finished run in this journal.
+    /// </summary>
+    public FixtureRun StartWorkflow(string name)
+    {
+        lock (gate)
+        {
+            var definition = (state.Workflows ?? []).Where(item => item.Name == name)
+                .MaxBy(item => item.Version)
+                ?? throw new InvalidOperationException($"No saved workflow named {name}.");
+            if (state.Run is { Lifecycle: RunLifecycle.Running or RunLifecycle.Paused } && state.Run.Steps < 20)
+                throw new InvalidOperationException("Finish or cancel the active run before starting a workflow.");
+            var run = new FixtureRun(Guid.NewGuid(), $"{definition.Name} v{definition.Version}", 0, [],
+                Staffing: NewRunStaffing());
+            var bindings = new Dictionary<string, ModelBinding>(StringComparer.Ordinal);
+            if (definition.Planner != null) bindings["planner"] = new(definition.Planner, null, 0);
+            if (definition.Worker != null) bindings["worker"] = new(definition.Worker, null, 0);
+            if (definition.Reviewer != null) bindings["reviewer"] = new(definition.Reviewer, null, 0);
+            Save(state with
+            {
+                Run = Append(run, "Goal", run.Goal),
+                Plan = definition.Tasks,
+                PlanRevision = 0,
+                PlanPolicyRevision = null,
+                PlanHistory = null,
+                TokenBudget = definition.Budget,
+                Bindings = bindings.Count > 0 ? bindings : state.Bindings,
+                Attempts = null,
+                Actions = null,
+                TaskPublications = null,
+                WorkerCandidates = null,
+                FinalIntegration = null,
+                FinalPublished = false
+            });
+            workQueue?.NotifyChanged();
+            return run;
+        }
+    }
+
+    private Reply InspectWorkflows()
+    {
+        var workflows = (state.Workflows ?? []).ToArray();
+        if (workflows.Length == 0) return new("No saved workflows.", state.Run);
+        var walkthrough = string.Join(Environment.NewLine, workflows.Select(definition =>
+            $"{definition.Name} v{definition.Version} · {definition.Tasks.Length} tasks · budget {definition.Budget.Limit}/{definition.Budget.ReservePerAttempt}" +
+            (definition.Planner == null ? "" : $" · planner {definition.Planner.ConnectionId}/{definition.Planner.ModelId}") +
+            (definition.Worker == null ? "" : $" · worker {definition.Worker.ConnectionId}/{definition.Worker.ModelId}") +
+            (definition.Reviewer == null ? "" : $" · reviewer {definition.Reviewer.ConnectionId}/{definition.Reviewer.ModelId}")));
+        return new(walkthrough, state.Run, Workflows: workflows);
     }
 
     private Reply InspectVerdicts(FixtureRun? run)
