@@ -20,6 +20,9 @@ internal static class FixtureServer
                 as System.Reflection.AssemblyInformationalVersionAttribute)?.InformationalVersion
             ?? typeof(FixtureServer).Assembly.GetName().Version?.ToString() ?? "unknown";
         journal.Register(JournalTextCommands.Version(informationalVersion));
+        journal.Register(JournalTextCommands.Task(journal));
+        journal.Register(JournalTextCommands.Models(journal));
+        journal.Register(JournalTextCommands.Providers(journal));
         journal.RecoverInterruptedProviderDispatch();
         journal.SetCatalog(CsvCodingFixture.AvailableRoutes(projectLaunch: csvRepository == null));
         using var handler = new HttpClientHandler { AllowAutoRedirect = false };

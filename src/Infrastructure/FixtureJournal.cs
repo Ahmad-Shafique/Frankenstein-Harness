@@ -329,29 +329,10 @@ public sealed class FixtureJournal
             if (text is "/pause" or "/resume" or "/cancel" || text.StartsWith("/cancel ", StringComparison.Ordinal))
                 return ChangeLifecycle(command.Id, text, run);
             if (text == "/providers")
-            {
-                var summaries = (state.Providers ?? []).Select(provider =>
-                {
-                    var providerName = provider.Kind == ProviderKind.Zai ? "Z.ai" : "DeepSeek";
-                    var capacity = provider.MaxConcurrentTurns is { } maximum
-                        ? $" · max {maximum} concurrent turns" : " · concurrency unspecified";
-                    if (provider.ManualModelIds is { } manual)
-                        return $"{provider.Id} · {providerName} · manual · {manual.Length} models{capacity}";
-                    var catalog = (state.ProviderCatalogs ?? []).FirstOrDefault(item => item.Id == provider.Id);
-                    var freshness = catalog?.Failure ?? (catalog?.Snapshot == null ? "not refreshed" : "available");
-                    var lastSuccess = catalog?.Snapshot is { } snapshot ? $" · last refreshed {snapshot.RefreshedAt.UtcDateTime:u}" : "";
-                    return $"{provider.Id} · {providerName} · {freshness} · {catalog?.Snapshot?.Models.Count ?? 0} models{lastSuccess}{capacity}";
-                }).ToArray();
-                return new(summaries.Length == 0 ? "No provider connections configured." : string.Join("\n", summaries), run);
-            }
+                return InspectProviders(run);
             if (text == "/models" || (text.StartsWith("/models ", StringComparison.Ordinal) &&
                 IsBindingTarget(text[8..])))
-            {
-                var models = Routes();
-                return new(string.Join("\n", models.Select(route => $"{route.ConnectionId}/{route.ModelId}")), run,
-                    Project: state.Project, Models: models, Profile: SelectedProfile(),
-                    ProfileHistory: ProfileRevisions("project", state.Project));
-            }
+                return InspectModels(text, run);
             if (text.StartsWith("/model ", StringComparison.Ordinal))
                 return SwitchModel(command.Id, text, run);
             if (text == "/status")
@@ -1311,6 +1292,31 @@ public sealed class FixtureJournal
         return completed;
     }
 
+    internal Reply InspectModels(string text, FixtureRun? run)
+    {
+        var models = Routes();
+        return new(string.Join("\n", models.Select(route => $"{route.ConnectionId}/{route.ModelId}")), run,
+            Project: state.Project, Models: models, Profile: SelectedProfile(),
+            ProfileHistory: ProfileRevisions("project", state.Project));
+    }
+
+    internal Reply InspectProviders(FixtureRun? run)
+    {
+        var summaries = (state.Providers ?? []).Select(provider =>
+        {
+            var providerName = provider.Kind == ProviderKind.Zai ? "Z.ai" : "DeepSeek";
+            var capacity = provider.MaxConcurrentTurns is { } maximum
+                ? $" · max {maximum} concurrent turns" : " · concurrency unspecified";
+            if (provider.ManualModelIds is { } manual)
+                return $"{provider.Id} · {providerName} · manual · {manual.Length} models{capacity}";
+            var catalog = (state.ProviderCatalogs ?? []).FirstOrDefault(item => item.Id == provider.Id);
+            var freshness = catalog?.Failure ?? (catalog?.Snapshot == null ? "not refreshed" : "available");
+            var lastSuccess = catalog?.Snapshot is { } snapshot ? $" · last refreshed {snapshot.RefreshedAt.UtcDateTime:u}" : "";
+            return $"{provider.Id} · {providerName} · {freshness} · {catalog?.Snapshot?.Models.Count ?? 0} models{lastSuccess}{capacity}";
+        }).ToArray();
+        return new(summaries.Length == 0 ? "No provider connections configured." : string.Join("\n", summaries), run);
+    }
+
     internal Reply InspectTasks(FixtureRun? run)
     {
         if (state.Plan is not { Length: > 0 }) return new("No saved task plan.", run);
@@ -1326,7 +1332,7 @@ public sealed class FixtureJournal
         return new(string.Join(Environment.NewLine, lines), run, Plan: plan);
     }
 
-    private Reply InspectTask(string text, FixtureRun? run)
+    internal Reply InspectTask(string text, FixtureRun? run)
     {
         var parts = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length != 2 || parts[0] != "/task")
@@ -2050,7 +2056,7 @@ public sealed class FixtureJournal
         }
     }
 
-    private bool IsBindingTarget(string target) => target is "planner" or "reviewer" or "task:format" or "task:export" or "task:import" ||
+    internal bool IsBindingTarget(string target) => target is "planner" or "reviewer" or "task:format" or "task:export" or "task:import" ||
         target.StartsWith("task:", StringComparison.Ordinal) &&
         ((state.Plan ?? []).Any(task => task.Id == target[5..]) ||
             target == "task:edit" && state.Run?.TextEdit != null);

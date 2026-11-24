@@ -14,4 +14,16 @@ public static class JournalTextCommands
 
     public static RegisteredTextCommand Version(string version) =>
         new("version", text => text == "/version", (text, run) => new Reply($"Custom Harness {version}", run));
+
+    public static RegisteredTextCommand Task(FixtureJournal journal) =>
+        new("task", text => text == "/task" || text.StartsWith("/task ", StringComparison.Ordinal),
+            (text, run) => journal.InspectTask(text, run));
+
+    public static RegisteredTextCommand Models(FixtureJournal journal) =>
+        new("models", text => text == "/models" || (text.StartsWith("/models ", StringComparison.Ordinal) &&
+                journal.IsBindingTarget(text[8..])),
+            (text, run) => journal.InspectModels(text, run));
+
+    public static RegisteredTextCommand Providers(FixtureJournal journal) =>
+        new("providers", text => text == "/providers", (text, run) => journal.InspectProviders(run));
 }

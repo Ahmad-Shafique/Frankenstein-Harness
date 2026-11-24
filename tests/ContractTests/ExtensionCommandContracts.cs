@@ -16,10 +16,17 @@ internal static class ExtensionCommandContracts
         var builtInReplaySecond = baseline.Execute(new(builtInReplayId, "/tasks"));
         check(!ReferenceEquals(builtInReplayFirst, builtInReplaySecond),
             "built-in read-only /tasks re-executes on replay instead of serving a saved receipt");
+        var baselineModels = baseline.Execute(new(Guid.NewGuid(), "/models"));
+        var baselineProviders = baseline.Execute(new(Guid.NewGuid(), "/providers"));
+        var baselineTaskSyntax = baseline.Execute(new(Guid.NewGuid(), "/task"));
+        var baselineModelsNonTarget = baseline.Execute(new(Guid.NewGuid(), "/models not-a-target"));
 
         var journal = new FixtureJournal(Path.Combine(directory, "registry"));
         journal.Register(JournalTextCommands.Tasks(journal));
         journal.Register(JournalTextCommands.Version("test 1.2.3+fixture"));
+        journal.Register(JournalTextCommands.Task(journal));
+        journal.Register(JournalTextCommands.Models(journal));
+        journal.Register(JournalTextCommands.Providers(journal));
 
         var tasks = journal.Execute(new(Guid.NewGuid(), "/tasks"));
         check(tasks.Message == baselineTasks.Message && tasks.Plan == null,
@@ -34,6 +41,20 @@ internal static class ExtensionCommandContracts
         var versionSecond = journal.Execute(new(versionReplayId, "/version"));
         check(versionFirst.Message == versionSecond.Message && !ReferenceEquals(versionFirst, versionSecond),
             "registered read-only commands re-execute on replay exactly like built-ins");
+
+        var models = journal.Execute(new(Guid.NewGuid(), "/models"));
+        check(models.Message == baselineModels.Message &&
+            (models.Models ?? []).SequenceEqual(baselineModels.Models ?? []),
+            "the registered /models command preserves the built-in catalog result");
+        var providers = journal.Execute(new(Guid.NewGuid(), "/providers"));
+        check(providers.Message == baselineProviders.Message,
+            "the registered /providers command preserves the built-in no-connections result");
+        var taskSyntax = journal.Execute(new(Guid.NewGuid(), "/task"));
+        check(taskSyntax.Message == baselineTaskSyntax.Message,
+            "the registered /task command preserves the built-in syntax reply");
+        var modelsNonTarget = journal.Execute(new(Guid.NewGuid(), "/models not-a-target"));
+        check(modelsNonTarget.Message == baselineModelsNonTarget.Message,
+            "the registered /models matcher preserves the built-in non-binding-target fallthrough");
 
         var duplicateRejected = false;
         try { journal.Register(JournalTextCommands.Version("other")); }
