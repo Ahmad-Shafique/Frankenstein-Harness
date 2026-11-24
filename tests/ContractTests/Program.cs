@@ -170,6 +170,7 @@ try
         await DeepSeekContracts.VerifyConfigurationAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "provider-contract"), Check);
         await DeepSeekContracts.VerifyStartupDiscoveryAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "provider-startup"), Check);
         UsageContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "usage-contract"), Check);
+        CommentContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "comment-contract"), Check);
         StaffingContracts.VerifyOwnership(Path.Combine(Path.GetDirectoryName(fixture)!, "staffing-contract"), Check);
         StaffingContracts.VerifyProgress(Path.Combine(Path.GetDirectoryName(fixture)!, "staffing-progress"), Check);
         await StaffingContracts.VerifyPlannerFenceAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "planner-fence"), Check);

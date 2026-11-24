@@ -54,6 +54,10 @@ $mutations = @(
        old = 'if (!apply || preview.Status != "Restorable") return new(preview.Message, run);';
        new = 'if (!apply || preview.Status == "Never") return new(preview.Message, run);';
        expected = 'an already-restored file is refused without another reversal' },
+    @{ id = 'comment-delivery'; path = 'src/Infrastructure/FixtureJournal.cs';
+       old = 'var recorded = comment with { DeliveredEvent = delivered.Events.Length };';
+       new = 'var recorded = comment;';
+       expected = 'the comments walkthrough shows each anchored comment''s delivery event and resolution state' },
     @{ id = 'usage-replay'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'if (next == attempts[index]) return;';
        new = 'if (next == attempts[index]) { Save(state with { Attempts = [.. attempts, next] }); return; }';

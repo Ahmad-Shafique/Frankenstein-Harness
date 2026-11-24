@@ -14,7 +14,7 @@ public sealed class FixtureJournal
         bool WorkerLimitManual = false, ModelPriceRevision[]? PriceRevisions = null,
         int PlanRevision = 0, long? PlanPolicyRevision = null, PlanRevisionSnapshot[]? PlanHistory = null,
         ExtensionRecord[]? Extensions = null, Dictionary<string, string>? ExtensionPins = null,
-        string[]? ExtensionHookReceipts = null);
+        string[]? ExtensionHookReceipts = null, PlanComment[]? Comments = null);
 
     public sealed record WorkerCandidate(string Task, string Base, string Commit, string Worktree);
     public sealed record PlanRevisionSnapshot(int Revision, long PolicyRevision, string RequestId,
@@ -286,7 +286,7 @@ public sealed class FixtureJournal
             if (text == "/charge" || text.StartsWith("/charge ", StringComparison.Ordinal))
                 return ReconcileCharge(command.Id, text, run);
             if (text == "/help")
-                return new("/goal <text>, /run-csv, /run-csv-live, /plan-project <goal>, /execute-plan \"<absolute .exe>\" [args], /status, /tasks, /task <id>, /workers, /estimate task:<id> <remaining-minutes>, /estimate-review task:<id> <remaining-minutes>, /deadline, /planning, /usage, /price [list|history|set], /charge <attempt> <amount> <currency>, /report, /budget, /models, /model, /profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /app-profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /providers, /provider add-deepseek|add-deepseek-manual|add-zai <id> <credential-target>, /provider add|add-manual <factory> <id> <credential-target>, /provider set-models <id> [models], /provider capacity <id> <1..20|none>, /provider refresh <id>, /extension list|skills|skill load <contribution-id>|enable|disable|trust|untrust|deny|import|changes, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /undo <id>, /undo apply <id>, /help, /steer planner|task:<id> <message>. Use none to clear a fallback; project fallbacks otherwise inherit application settings. Plain text adds direction." + Announced(), run);
+                return new("/goal <text>, /run-csv, /run-csv-live, /plan-project <goal>, /execute-plan \"<absolute .exe>\" [args], /status, /tasks, /task <id>, /workers, /estimate task:<id> <remaining-minutes>, /estimate-review task:<id> <remaining-minutes>, /deadline, /planning, /usage, /price [list|history|set], /charge <attempt> <amount> <currency>, /report, /budget, /models, /model, /profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /app-profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /providers, /provider add-deepseek|add-deepseek-manual|add-zai <id> <credential-target>, /provider add|add-manual <factory> <id> <credential-target>, /provider set-models <id> [models], /provider capacity <id> <1..20|none>, /provider refresh <id>, /extension list|skills|skill load <contribution-id>|enable|disable|trust|untrust|deny|import|changes, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /undo <id>, /undo apply <id>, /comment <task:id|role> <text>, /comment resolve <id> <evidence>, /comments, /help, /steer planner|task:<id> <message>. Use none to clear a fallback; project fallbacks otherwise inherit application settings. Plain text adds direction." + Announced(), run);
             if (text == "/task" || text.StartsWith("/task ", StringComparison.Ordinal))
                 return InspectTask(text, run);
             if (text == "/workers" || text.StartsWith("/workers ", StringComparison.Ordinal))
@@ -360,6 +360,10 @@ public sealed class FixtureJournal
                     return new("Use /steer planner|task:<id> <message>.", run);
                 return RecordDirection(command.Id, run, parts[1], parts[2]);
             }
+            if (text == "/comments")
+                return InspectComments(run);
+            if (text.StartsWith("/comment ", StringComparison.Ordinal))
+                return CommentAction(command.Id, text, run);
             if (text == "/goal")
                 return new(run?.Goal ?? "No active goal.", run);
             if ((coding || run is { ProjectCsv: true, Steps: < 20 } or { ProjectPlanning: true, Steps: < 20 }) &&
@@ -1597,6 +1601,64 @@ public sealed class FixtureJournal
         Save(state with { Run = run, Receipts = new(state.Receipts) { [id] = reply } });
         workQueue?.NotifyChanged();
         return reply;
+    }
+
+    /// <summary>Records an anchored plan comment, delivers it to its anchor task once as a durable direction event, and replays the stored receipt.</summary>
+    private Reply CommentAction(Guid id, string text, FixtureRun? run)
+    {
+        var parts = text.Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length >= 2 && parts[1] == "resolve")
+            return ResolveComment(id, run, parts.Length > 2 ? parts[2] : "");
+        if (parts.Length < 3 || !IsBindingTarget(parts[1]))
+            return new("Use /comment <task:id|role> <direction>, /comments, or /comment resolve <comment-id> <evidence>.", run);
+        if (run is null || run.Steps == 20) return new("No active run.", run);
+        var comment = new PlanComment(Guid.NewGuid(), run.Id, state.PlanRevision, parts[1], parts[2]);
+        var delivered = Append(run, "Comment delivered",
+            $"comment {comment.Id:D} {comment.Anchor}@{comment.PlanRevision}: {comment.Direction}",
+            comment.Anchor, messageId: id);
+        var recorded = comment with { DeliveredEvent = delivered.Events.Length };
+        var reply = new Reply(
+            $"Comment {comment.Id:D} recorded for {comment.Anchor} at plan revision {comment.PlanRevision} and delivered as event {delivered.Events.Length}.",
+            delivered, Comments: [.. (state.Comments ?? []), recorded]);
+        Save(state with
+        {
+            Run = delivered,
+            Comments = [.. (state.Comments ?? []), recorded],
+            Receipts = new(state.Receipts) { [id] = reply }
+        });
+        workQueue?.NotifyChanged();
+        return reply;
+    }
+
+    private Reply ResolveComment(Guid id, FixtureRun? run, string payload)
+    {
+        if (run is null || run.Steps == 20) return new("No active run.", run);
+        var arguments = payload.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+        if (arguments.Length < 2 || !Guid.TryParse(arguments[0], out var commentId))
+            return new("Use /comment resolve <comment-id> <evidence>.", run);
+        var comments = (state.Comments ?? []).ToArray();
+        var index = Array.FindIndex(comments, item => item.Id == commentId && item.RunId == run.Id);
+        if (index < 0) return new("No matching comment for the selected run.", run);
+        if (comments[index].ResolutionEvidence != null)
+            return new("The comment is already resolved.", run);
+        comments[index] = comments[index] with { ResolutionEvidence = arguments[1] };
+        run = Append(run, "Comment resolved", $"comment {commentId:D} resolved with {arguments[1]}",
+            comments[index].Anchor, messageId: id);
+        var reply = new Reply($"Comment {commentId:D} resolved with evidence {arguments[1]}.", run);
+        Save(state with { Run = run, Comments = comments, Receipts = new(state.Receipts) { [id] = reply } });
+        return reply;
+    }
+
+    private Reply InspectComments(FixtureRun? run)
+    {
+        var comments = (state.Comments ?? []).Where(item => item.RunId == run?.Id).ToArray();
+        if (comments.Length == 0) return new(run == null ? "No active run." : "No comments recorded.", run);
+        var walkthrough = string.Join(Environment.NewLine, comments.Select(item =>
+            $"{item.Id:D} {item.Anchor}@{item.PlanRevision} · {item.Direction}" +
+            (item.DeliveredEvent is { } number ? $" · delivered event {number}" : " · not delivered") +
+            (item.ResolutionEvidence == null ? " · unresolved" : $" · resolved with {item.ResolutionEvidence}")));
+        var unresolved = comments.Count(item => item.ResolutionEvidence == null);
+        return new($"{walkthrough}{Environment.NewLine}{unresolved} unresolved of {comments.Length}.", run, Comments: comments);
     }
 
     public TaskPublication[] TaskPublications()
