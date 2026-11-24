@@ -1,0 +1,165 @@
+namespace Harness.Core;
+
+/// <summary>Host API that extension manifests declare compatibility with. Minor additions stay compatible.</summary>
+public static class ExtensionContract
+{
+    public const string HostApiVersion = "1.0";
+
+    public static bool IsCompatible(string? hostApiVersion) =>
+        Version.TryParse(hostApiVersion, out var declared) && Version.TryParse(HostApiVersion, out var host) &&
+        declared.Major == host.Major && declared.Minor <= host.Minor;
+}
+
+public enum ExtensionContributionKind { Provider, Tool, Command, Skill, Hook, Panel }
+
+/// <summary>Privileges an extension may request. "process" is required by any manifest that names an executable.</summary>
+public static class ExtensionPrivileges
+{
+    public const string Process = "process";
+    public const string Network = "network";
+    public const string Credentials = "credentials";
+    public const string FileSystem = "filesystem";
+
+    public static bool IsKnown(string? privilege) => privilege is Process or Network or Credentials or FileSystem;
+}
+
+public sealed record ExtensionContribution(string Id, ExtensionContributionKind Kind, string Name, string? Description = null);
+
+public sealed record ExtensionManifest(string Id, string Version, string HostApiVersion,
+    IReadOnlyList<ExtensionContribution> Contributions, IReadOnlyList<string>? RequiredPrivileges = null,
+    string? Executable = null, IReadOnlyList<string>? Arguments = null,
+    IReadOnlyDictionary<string, string>? Configuration = null);
+
+public enum ExtensionState { Active, Disabled }
+public sealed record ExtensionStatus(string Id, Version Version, ExtensionState State, bool Trusted);
+public sealed record ExtensionRecord(ExtensionManifest Manifest, bool Enabled, bool Trusted);
+public sealed record ExtensionRegistration(bool Accepted, string? Message);
+public enum ExtensionChangeKind { Disabled, Removed, Upgraded }
+public sealed record ExtensionChange(string Id, Version PinnedVersion, Version? CurrentVersion, ExtensionChangeKind Kind);
+
+/// <summary>
+/// Versioned registration for extensions. Validation happens before activation: duplicate IDs, incompatible
+/// host API versions, missing privileges and colliding contribution IDs are refused. Runs pin the enabled
+/// extension versions so a later upgrade, removal or disable is reported instead of silently changing a run.
+/// The coordinator owns this registry; extensions only receive the scoped operations it grants.
+/// </summary>
+public sealed class ExtensionRegistry
+{
+    private sealed record Entry(ExtensionManifest Manifest, bool Enabled, bool Trusted);
+
+    private readonly Dictionary<string, Entry> entries = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> owners = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, IReadOnlyDictionary<string, Version>> pins = new(StringComparer.Ordinal);
+
+    public ExtensionRegistry() { }
+
+    public ExtensionRegistry(IEnumerable<ExtensionRecord> saved)
+    {
+        foreach (var record in saved)
+            if (Add(record.Manifest, upgrade: false).Accepted)
+                entries[record.Manifest.Id] = entries[record.Manifest.Id] with { Enabled = record.Enabled, Trusted = record.Trusted };
+    }
+
+    public ExtensionStatus? Status(string id) => entries.TryGetValue(id, out var entry)
+        ? new(id, Version.Parse(entry.Manifest.Version), entry.Enabled ? ExtensionState.Active : ExtensionState.Disabled,
+            entry.Trusted) : null;
+
+    public IReadOnlyList<ExtensionRecord> Snapshot() => entries.Keys.Order(StringComparer.Ordinal)
+        .Select(id => entries[id]).Select(entry => new ExtensionRecord(entry.Manifest, entry.Enabled, entry.Trusted)).ToArray();
+
+    public ExtensionManifest? Manifest(string id) => entries.TryGetValue(id, out var entry) ? entry.Manifest : null;
+
+    public ExtensionRegistration Register(ExtensionManifest manifest) => Add(manifest, upgrade: false);
+
+    public ExtensionRegistration Upgrade(ExtensionManifest manifest) => Add(manifest, upgrade: true);
+
+    private ExtensionRegistration Add(ExtensionManifest manifest, bool upgrade)
+    {
+        if (string.IsNullOrWhiteSpace(manifest.Id) || manifest.Id.Length > 64 ||
+            !(char.IsAsciiLetterOrDigit(manifest.Id[0]) &&
+              manifest.Id.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_')))
+            return new(false, "Extension IDs start with a letter or digit and use only letters, digits, '-' and '_'.");
+        if (!Version.TryParse(manifest.Version, out var version))
+            return new(false, $"Extension {manifest.Id} needs a numeric version such as 1.2.0.");
+        if (!ExtensionContract.IsCompatible(manifest.HostApiVersion))
+            return new(false, $"Extension {manifest.Id} targets host API {manifest.HostApiVersion ?? "unspecified"}, " +
+                $"which is incompatible with host API {ExtensionContract.HostApiVersion}.");
+        var registered = entries.TryGetValue(manifest.Id, out var existing) ? existing : null;
+        if (registered != null && !upgrade)
+            return new(false, $"Extension {manifest.Id} is already registered at version {registered.Manifest.Version}.");
+        if (registered != null && version <= Version.Parse(registered.Manifest.Version))
+            return new(false, $"Extension {manifest.Id} version {manifest.Version} does not upgrade {registered.Manifest.Version}.");
+        if (registered == null && upgrade)
+            return new(false, $"Extension {manifest.Id} is not registered.");
+        var contributions = manifest.Contributions ?? [];
+        if (contributions.Count == 0)
+            return new(false, $"Extension {manifest.Id} declares no contributions.");
+        if (contributions.Any(item => item == null || !ValidId(item.Id) || string.IsNullOrWhiteSpace(item.Name)) ||
+            contributions.Select(item => item.Id).Distinct(StringComparer.Ordinal).Count() != contributions.Count)
+            return new(false, $"Extension {manifest.Id} needs uniquely identified, named contributions.");
+        var privileges = manifest.RequiredPrivileges ?? [];
+        if (privileges.Any(privilege => !ExtensionPrivileges.IsKnown(privilege)))
+            return new(false, $"Extension {manifest.Id} requests unsupported privileges: " +
+                string.Join(", ", privileges.Where(privilege => !ExtensionPrivileges.IsKnown(privilege))) + ".");
+        if (manifest.Executable != null && !privileges.Contains(ExtensionPrivileges.Process))
+            return new(false, $"Extension {manifest.Id} names an executable and must request the '{ExtensionPrivileges.Process}' privilege.");
+        var collisions = contributions.Where(item => owners.TryGetValue(item.Id, out var owner) && owner != manifest.Id)
+            .Select(item => item.Id).ToArray();
+        if (collisions.Length > 0)
+            return new(false, $"Contribution IDs are already registered by another extension: {string.Join(", ", collisions)}.");
+
+        entries[manifest.Id] = new(manifest, registered?.Enabled ?? true, registered?.Trusted ?? false);
+        foreach (var owned in owners.Where(item => item.Value == manifest.Id).Select(item => item.Key).ToArray()) owners.Remove(owned);
+        foreach (var item in contributions) owners[item.Id] = manifest.Id;
+        return new(true, null);
+    }
+
+    public bool SetEnabled(string id, bool enabled)
+    {
+        if (!entries.TryGetValue(id, out var entry)) return false;
+        entries[id] = entry with { Enabled = enabled };
+        return true;
+    }
+
+    public bool SetTrust(string id, bool trusted)
+    {
+        if (!entries.TryGetValue(id, out var entry)) return false;
+        entries[id] = entry with { Trusted = trusted };
+        return true;
+    }
+
+    /// <summary>Executable hooks need explicit trust. Disabled extensions never dispatch.</summary>
+    public bool CanExecute(string id, string contributionId)
+    {
+        if (!entries.TryGetValue(id, out var entry) || !entry.Enabled) return false;
+        var contribution = entry.Manifest.Contributions.FirstOrDefault(item => item.Id == contributionId);
+        return contribution != null && (contribution.Kind != ExtensionContributionKind.Hook || entry.Trusted);
+    }
+
+    public IReadOnlyList<ExtensionContribution> Active(ExtensionContributionKind kind) => entries.Values
+        .Where(entry => entry.Enabled)
+        .SelectMany(entry => entry.Manifest.Contributions.Where(item => item.Kind == kind && CanExecute(entry.Manifest.Id, item.Id)))
+        .OrderBy(item => item.Id, StringComparer.Ordinal).ToArray();
+
+    /// <summary>Records the enabled extension versions for a run. An existing pin is returned unchanged.</summary>
+    public IReadOnlyDictionary<string, Version> Pin(string runId)
+    {
+        if (pins.TryGetValue(runId, out var existing)) return existing;
+        var snapshot = entries.Where(item => item.Value.Enabled)
+            .ToDictionary(item => item.Key, item => Version.Parse(item.Value.Manifest.Version), StringComparer.Ordinal);
+        pins[runId] = snapshot;
+        return snapshot;
+    }
+
+    /// <summary>Compares a run's pinned versions with the registry to describe any migration the run must account for.</summary>
+    public IReadOnlyList<ExtensionChange> Reconcile(string runId) => pins.TryGetValue(runId, out var pinned) ? pinned
+        .Select(item => !entries.TryGetValue(item.Key, out var entry)
+            ? new ExtensionChange(item.Key, item.Value, null, ExtensionChangeKind.Removed)
+            : !entry.Enabled ? new ExtensionChange(item.Key, item.Value, null, ExtensionChangeKind.Disabled)
+            : Version.Parse(entry.Manifest.Version) != item.Value
+                ? new ExtensionChange(item.Key, item.Value, Version.Parse(entry.Manifest.Version), ExtensionChangeKind.Upgraded)
+                : null).OfType<ExtensionChange>().OrderBy(item => item.Id, StringComparer.Ordinal).ToArray() : [];
+
+    private static bool ValidId(string? id) => id is { Length: > 0 and <= 128 } &&
+        id.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_' or '.');
+}
