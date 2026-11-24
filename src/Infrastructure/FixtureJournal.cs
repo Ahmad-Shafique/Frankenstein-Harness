@@ -15,7 +15,7 @@ public sealed class FixtureJournal
         int PlanRevision = 0, long? PlanPolicyRevision = null, PlanRevisionSnapshot[]? PlanHistory = null,
         ExtensionRecord[]? Extensions = null, Dictionary<string, string>? ExtensionPins = null,
         string[]? ExtensionHookReceipts = null, PlanComment[]? Comments = null, PermissionRule[]? Permissions = null,
-        Artifact[]? Artifacts = null);
+        Artifact[]? Artifacts = null, GoalVerdict[]? Verdicts = null);
 
     public sealed record WorkerCandidate(string Task, string Base, string Commit, string Worktree);
     public sealed record PlanRevisionSnapshot(int Revision, long PolicyRevision, string RequestId,
@@ -287,7 +287,7 @@ public sealed class FixtureJournal
             if (text == "/charge" || text.StartsWith("/charge ", StringComparison.Ordinal))
                 return ReconcileCharge(command.Id, text, run);
             if (text == "/help")
-                return new("/goal <text>, /run-csv, /run-csv-live, /plan-project <goal>, /execute-plan \"<absolute .exe>\" [args], /status, /tasks, /task <id>, /workers, /estimate task:<id> <remaining-minutes>, /estimate-review task:<id> <remaining-minutes>, /deadline, /planning, /usage, /price [list|history|set], /charge <attempt> <amount> <currency>, /report, /budget, /models, /model, /profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /app-profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /providers, /provider add-deepseek|add-deepseek-manual|add-zai <id> <credential-target>, /provider add|add-manual <factory> <id> <credential-target>, /provider set-models <id> [models], /provider capacity <id> <1..20|none>, /provider refresh <id>, /extension list|skills|skill load <contribution-id>|enable|disable|trust|untrust|deny|import|changes, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /undo <id>, /undo apply <id>, /comment <task:id|role> <text>, /comment resolve <id> <evidence>, /comments, /artifacts, /help, /steer planner|task:<id> <message>. Use none to clear a fallback; project fallbacks otherwise inherit application settings. Plain text adds direction." + Announced(), run);
+                return new("/goal <text>, /run-csv, /run-csv-live, /plan-project <goal>, /execute-plan \"<absolute .exe>\" [args], /status, /tasks, /task <id>, /workers, /estimate task:<id> <remaining-minutes>, /estimate-review task:<id> <remaining-minutes>, /deadline, /planning, /usage, /price [list|history|set], /charge <attempt> <amount> <currency>, /report, /budget, /models, /model, /profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /app-profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /providers, /provider add-deepseek|add-deepseek-manual|add-zai <id> <credential-target>, /provider add|add-manual <factory> <id> <credential-target>, /provider set-models <id> [models], /provider capacity <id> <1..20|none>, /provider refresh <id>, /extension list|skills|skill load <contribution-id>|enable|disable|trust|untrust|deny|import|changes, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /undo <id>, /undo apply <id>, /comment <task:id|role> <text>, /comment resolve <id> <evidence>, /comments, /artifacts, /verdicts, /help, /steer planner|task:<id> <message>. Use none to clear a fallback; project fallbacks otherwise inherit application settings. Plain text adds direction." + Announced(), run);
             if (text == "/task" || text.StartsWith("/task ", StringComparison.Ordinal))
                 return InspectTask(text, run);
             if (text == "/workers" || text.StartsWith("/workers ", StringComparison.Ordinal))
@@ -367,6 +367,8 @@ public sealed class FixtureJournal
                 return CommentAction(command.Id, text, run);
             if (text == "/artifacts")
                 return InspectArtifacts(run);
+            if (text == "/verdicts")
+                return InspectVerdicts(run);
             if (text == "/goal")
                 return new(run?.Goal ?? "No active goal.", run);
             if ((coding || run is { ProjectCsv: true, Steps: < 20 } or { ProjectPlanning: true, Steps: < 20 }) &&
@@ -2440,6 +2442,66 @@ public sealed class FixtureJournal
     }
 
     private string ArtifactPath(Guid id) => path + ".artifact-" + id.ToString("N");
+
+    /// <summary>
+    /// Records one independent goal-review verdict. A complete verdict must cite evidence on the reviewed
+    /// commit for every plan acceptance criterion; a refusal downgrades to continue and names the tasks to
+    /// reopen. Unchanged reviews are bounded and hold the run as blocked.
+    /// </summary>
+    public GoalVerdict RecordGoalVerdict(string verdict, string reason, string nextAction, string reviewedCommit,
+        GoalCitation[] citations)
+    {
+        lock (gate)
+        {
+            var run = state.Run ?? throw new InvalidOperationException("No coding run.");
+            if (state.FinalIntegration is { } integration && reviewedCommit != integration.Candidate)
+                throw new InvalidOperationException(
+                    $"The judge must review the accepted integration commit {integration.Candidate}.");
+            var criteria = (state.Plan ?? []).Select(task => task.Acceptance)
+                .Where(acceptance => !string.IsNullOrWhiteSpace(acceptance)).ToArray();
+            var (accepted, unmet, message) = GoalReview.Evaluate(criteria, verdict, citations, reviewedCommit);
+            if (!accepted && verdict != "complete") throw new InvalidOperationException(message);
+            var history = (state.Verdicts ?? []).Where(item => item.RunId == run.Id).ToArray();
+            var prior = history.Length > 0 ? history[^1] : null;
+            var repeat = prior != null && prior.Verdict == verdict && prior.Reason == reason &&
+                prior.Citations.SequenceEqual(citations) ? prior.Repeat + 1 : 1;
+            var reopenedTasks = Array.Empty<string>();
+            if (!accepted)
+            {
+                verdict = "continue";
+                reopenedTasks = (state.Plan ?? [])
+                    .Where(task => unmet.Contains(task.Acceptance, StringComparer.Ordinal))
+                    .Select(task => task.Id).ToArray();
+                if (repeat > 1) reason = $"{reason} · unchanged review {repeat}";
+            }
+            if (repeat >= GoalReview.NoProgressLimit && verdict is "continue" or "wait" or "paused")
+            {
+                verdict = "blocked";
+                reason = $"{reason} · held: no progress after {repeat} identical reviews";
+                accepted = false;
+            }
+            var entry = new GoalVerdict(Guid.NewGuid(), run.Id, verdict, reason, nextAction, reviewedCommit,
+                citations, unmet, reopenedTasks, accepted && verdict == "complete", repeat, DateTimeOffset.UtcNow);
+            Save(state with
+            {
+                Run = Append(run, "Goal reviewed", $"{verdict}: {reason}"),
+                Verdicts = [.. (state.Verdicts ?? []), entry]
+            });
+            return entry;
+        }
+    }
+
+    private Reply InspectVerdicts(FixtureRun? run)
+    {
+        var verdicts = (state.Verdicts ?? []).Where(item => item.RunId == run?.Id).ToArray();
+        if (verdicts.Length == 0) return new(run == null ? "No active run." : "No goal reviews recorded.", run);
+        var walkthrough = string.Join(Environment.NewLine, verdicts.Select(item =>
+            $"{item.RecordedAt:HH:mm:ss} {item.Verdict} · {item.Reason} · next {item.NextAction}" +
+            (item.UnmetCriteria.Length == 0 ? "" : $" · unmet: {string.Join(", ", item.UnmetCriteria)}") +
+            (item.ReopenedTasks.Length == 0 ? "" : $" · reopened: {string.Join(", ", item.ReopenedTasks)}") +
+            (item.Accepted ? " · accepted" : "")));
+        return new(walkthrough, run, Verdicts: verdicts);
+    }
 
     public ToolAction BeginAction(string target, string requestId, string operation, string expectedSha256,
         string? workspacePath = null, bool requireApproval = false, string? proposedText = null,

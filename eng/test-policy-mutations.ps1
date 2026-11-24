@@ -74,6 +74,11 @@ $mutations = @(
        new = '(action.Approval == ApprovalDecision.Allowed)';
        expected = 'an approved tool intent dispatches once, records its result durably, and unblocks the binding target';
        suite = 'extension-tools' },
+    @{ id = 'verdict-coverage'; path = 'src/Core/GoalReview.cs';
+       old = 'if (verdict == "complete" && covered.Length < criteria.Length)';
+       new = 'if (verdict == "complete" && covered.Length < 0)';
+       expected = 'a complete verdict without criterion evidence is refused and reopens its task';
+       suite = 'goal-review' },
     @{ id = 'usage-replay'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'if (next == attempts[index]) return;';
        new = 'if (next == attempts[index]) { Save(state with { Attempts = [.. attempts, next] }); return; }';
@@ -131,6 +136,8 @@ foreach ($case in @(@{ id = 'baseline' }) + $selectedMutations) {
             @('"' + $dll + '"','--permissions', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } elseif ($case.suite -eq 'artifacts') {
             @('"' + $dll + '"','--artifacts', '"' + (Join-Path $directory.FullName 'fixture') + '"')
+        } elseif ($case.suite -eq 'goal-review') {
+            @('"' + $dll + '"','--goal-review', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } else {
             @('"' + $dll + '"','--critical-policy', '"' + $journal + '"')
         }
