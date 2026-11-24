@@ -57,7 +57,7 @@ $mutations = @(
     @{ id = 'comment-delivery'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'var recorded = comment with { DeliveredEvent = delivered.Events.Length };';
        new = 'var recorded = comment;';
-       expected = 'the comments walkthrough shows each anchored comment''s delivery event and resolution state';
+       expected = 'a plan comment is durably delivered once and replays its receipt';
        suite = 'comments' },
     @{ id = 'usage-replay'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'if (next == attempts[index]) return;';
