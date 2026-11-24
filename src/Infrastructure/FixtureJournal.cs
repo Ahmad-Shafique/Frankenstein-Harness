@@ -2409,6 +2409,8 @@ public sealed class FixtureJournal
         if (result?.ProviderReportedCost is { } charge &&
             (charge.Amount.Amount < 0 || !ValidCurrency(charge.Amount.Currency) || string.IsNullOrWhiteSpace(charge.Source)))
             throw new ArgumentException("Invalid provider-reported charge.", nameof(result));
+        try { ModelToolProtocol.ValidateCalls(result?.ToolCalls); }
+        catch (InvalidDataException error) { throw new ArgumentException("Invalid function-call observation.", nameof(result), error); }
 
         UpdateAttempt(id, attempt =>
         {
@@ -2420,9 +2422,11 @@ public sealed class FixtureJournal
             var previousCharge = attempt.ProviderCharges?.LastOrDefault();
             var sameCharge = incomingCharge == null || previousCharge is { } observed &&
                 observed.Amount == incomingCharge.Amount && observed.Source == incomingCharge.Source;
+            var incomingToolCalls = result?.ToolCalls ?? attempt.ToolCalls;
+            var sameToolCalls = (attempt.ToolCalls ?? []).SequenceEqual(incomingToolCalls ?? []);
             if (attempt.Outcome == outcome && attempt.RequestId == (result?.RequestId ?? attempt.RequestId) && attempt.Tokens == incomingTokens &&
                 attempt.ResolvedModel == (result?.ResolvedModel ?? attempt.ResolvedModel) &&
-                attempt.TimeToFirstToken == (result?.TimeToFirstToken ?? attempt.TimeToFirstToken) && sameCharge)
+                attempt.TimeToFirstToken == (result?.TimeToFirstToken ?? attempt.TimeToFirstToken) && sameCharge && sameToolCalls)
                 return attempt;
             if (attempt.Outcome is not (AttemptOutcome.Invoked or AttemptOutcome.Unknown))
                 throw new InvalidOperationException("Cannot replace a finalized or unsent attempt.");
@@ -2432,6 +2436,7 @@ public sealed class FixtureJournal
             {
                 Outcome = outcome, RequestId = result?.RequestId ?? attempt.RequestId, Tokens = incomingTokens,
                 ResolvedModel = result?.ResolvedModel ?? attempt.ResolvedModel,
+                ToolCalls = incomingToolCalls,
                 TimeToFirstToken = result?.TimeToFirstToken ?? attempt.TimeToFirstToken,
                 FinishedAt = observedAt ?? DateTimeOffset.UtcNow,
                 EstimatedCost = EstimateCost(attempt.PriceRevision, incomingTokens), ProviderCharges = charges

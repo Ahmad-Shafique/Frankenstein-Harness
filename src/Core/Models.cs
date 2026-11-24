@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace Harness.Core;
 
 public sealed record ModelRoute(string ConnectionId, string ModelId);
@@ -7,7 +9,9 @@ public sealed record ModelPage(IReadOnlyList<ModelEntry> Models, string? NextCur
 public sealed record CatalogSnapshot(DateTimeOffset RefreshedAt, IReadOnlyList<ModelEntry> Models);
 public sealed record ModelTurn(string Text, string RequestId, TokenUsage? Usage = null,
     string? ResolvedModel = null, string? FinishReason = null, ProviderCharge? ProviderReportedCost = null,
-    TimeSpan? TimeToFirstToken = null);
+    TimeSpan? TimeToFirstToken = null, ModelToolCall[]? ToolCalls = null);
+public sealed record ModelToolDefinition(string Name, string Description, JsonElement Parameters);
+public sealed record ModelToolCall(string Id, string Name, string ArgumentsJson);
 public sealed record ModelUsageEvent(string EventId, TokenUsage Usage, DateTimeOffset ObservedAt, bool IsFinal);
 
 public static class ProviderModelIds
@@ -51,6 +55,18 @@ public interface IStreamingModelConnection : IModelConnection
 {
     Task<ModelTurn> TurnStreamingAsync(string modelId, string input, int? maxOutputTokens,
         Func<ModelUsageEvent, ValueTask> onUsage, CancellationToken cancellationToken);
+}
+
+public interface IToolCallingModelConnection : IModelConnection
+{
+    Task<ModelTurn> TurnWithToolsAsync(string modelId, string input, IReadOnlyList<ModelToolDefinition> tools,
+        int? maxOutputTokens, CancellationToken cancellationToken);
+}
+
+public interface IStreamingToolCallingModelConnection : IToolCallingModelConnection
+{
+    Task<ModelTurn> TurnWithToolsStreamingAsync(string modelId, string input, IReadOnlyList<ModelToolDefinition> tools,
+        int? maxOutputTokens, Func<ModelUsageEvent, ValueTask> onUsage, CancellationToken cancellationToken);
 }
 
 public interface IManualModelMetadata

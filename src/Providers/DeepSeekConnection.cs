@@ -7,7 +7,7 @@ using Harness.Core;
 namespace Harness.Providers;
 
 public sealed class DeepSeekConnection(string id, HttpClient http, Func<string> readCredential) :
-    IBoundedModelConnection, IStreamingModelConnection
+    IBoundedModelConnection, IStreamingModelConnection, IStreamingToolCallingModelConnection
 {
     public string Id => id;
 
@@ -50,7 +50,26 @@ public sealed class DeepSeekConnection(string id, HttpClient http, Func<string> 
         return StreamAsync(modelId, input, maxOutputTokens, onUsage, cancellationToken);
     }
 
-    private async Task<ModelTurn> CompleteAsync(string modelId, string input, int? maxOutputTokens, CancellationToken cancellationToken)
+    public Task<ModelTurn> TurnWithToolsAsync(string modelId, string input, IReadOnlyList<ModelToolDefinition> tools,
+        int? maxOutputTokens, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(tools);
+        if (maxOutputTokens is { } maximum) ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximum);
+        return CompleteAsync(modelId, input, maxOutputTokens, cancellationToken, tools);
+    }
+
+    public Task<ModelTurn> TurnWithToolsStreamingAsync(string modelId, string input,
+        IReadOnlyList<ModelToolDefinition> tools, int? maxOutputTokens,
+        Func<ModelUsageEvent, ValueTask> onUsage, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(tools);
+        ArgumentNullException.ThrowIfNull(onUsage);
+        if (maxOutputTokens is { } maximum) ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximum);
+        return StreamAsync(modelId, input, maxOutputTokens, onUsage, cancellationToken, tools);
+    }
+
+    private async Task<ModelTurn> CompleteAsync(string modelId, string input, int? maxOutputTokens,
+        CancellationToken cancellationToken, IReadOnlyList<ModelToolDefinition>? tools = null)
     {
         using var request = Request(HttpMethod.Post, "chat/completions");
         var payload = new Dictionary<string, object>
@@ -60,6 +79,11 @@ public sealed class DeepSeekConnection(string id, HttpClient http, Func<string> 
             ["stream"] = false
         };
         if (maxOutputTokens is { } maximum) payload["max_tokens"] = maximum;
+        if (tools != null)
+        {
+            payload["tools"] = ModelToolProtocol.ToOpenAiDefinitions(tools);
+            payload["tool_choice"] = "auto";
+        }
         request.Content = JsonContent.Create(payload);
         using var json = await SendAsync(request, cancellationToken);
         try
@@ -68,21 +92,28 @@ public sealed class DeepSeekConnection(string id, HttpClient http, Func<string> 
             var choices = body.GetProperty("choices").EnumerateArray();
             if (!choices.MoveNext()) throw new ProviderFailure(ProviderFailureKind.InvalidResponse);
             var choice = choices.Current;
-            var content = choice.GetProperty("message").GetProperty("content").GetString()
-                ?? throw new ProviderFailure(ProviderFailureKind.InvalidResponse);
+            var message = choice.GetProperty("message");
+            var toolCalls = ModelToolProtocol.ReadCalls(message);
+            if (toolCalls != null && tools == null) throw new ProviderFailure(ProviderFailureKind.InvalidResponse);
+            var content = message.TryGetProperty("content", out var contentValue) && contentValue.ValueKind == JsonValueKind.String
+                ? contentValue.GetString()!
+                : toolCalls != null && (!message.TryGetProperty("content", out contentValue) || contentValue.ValueKind == JsonValueKind.Null)
+                    ? ""
+                    : throw new ProviderFailure(ProviderFailureKind.InvalidResponse);
             var usage = ReadUsage(body);
 
             return new ModelTurn(content, RequiredString(body, "id"), usage,
-                RequiredString(body, "model"), OptionalString(choice, "finish_reason"));
+                RequiredString(body, "model"), OptionalString(choice, "finish_reason"), ToolCalls: toolCalls);
         }
-        catch (Exception error) when (error is KeyNotFoundException or InvalidOperationException)
+        catch (Exception error) when (error is KeyNotFoundException or InvalidOperationException or InvalidDataException or JsonException)
         {
             throw new ProviderFailure(ProviderFailureKind.InvalidResponse);
         }
     }
 
     private async Task<ModelTurn> StreamAsync(string modelId, string input, int? maxOutputTokens,
-        Func<ModelUsageEvent, ValueTask> onUsage, CancellationToken cancellationToken)
+        Func<ModelUsageEvent, ValueTask> onUsage, CancellationToken cancellationToken,
+        IReadOnlyList<ModelToolDefinition>? tools = null)
     {
         var dispatchedAt = DateTimeOffset.UtcNow;
         using var request = Request(HttpMethod.Post, "chat/completions");
@@ -94,11 +125,17 @@ public sealed class DeepSeekConnection(string id, HttpClient http, Func<string> 
             ["stream_options"] = new { include_usage = true }
         };
         if (maxOutputTokens is { } maximum) payload["max_tokens"] = maximum;
+        if (tools != null)
+        {
+            payload["tools"] = ModelToolProtocol.ToOpenAiDefinitions(tools);
+            payload["tool_choice"] = "auto";
+        }
         request.Content = JsonContent.Create(payload);
         using var response = await SendStreamingAsync(request, cancellationToken);
         await using var body = await response.Content.ReadAsStreamAsync(cancellationToken);
         using var reader = new StreamReader(body);
         var text = new StringBuilder();
+        var toolCalls = new ModelToolProtocol.StreamAccumulator();
         var dataLines = new List<string>();
         string? requestId = null;
         string? resolvedModel = null;
@@ -137,6 +174,8 @@ public sealed class DeepSeekConnection(string id, HttpClient http, Func<string> 
                             firstTokenAt ??= DateTimeOffset.UtcNow;
                         }
                     }
+                    if (choice.TryGetProperty("delta", out delta) && delta.ValueKind == JsonValueKind.Object)
+                        toolCalls.Append(delta);
                     var currentFinish = OptionalString(choice, "finish_reason");
                     if (currentFinish != null)
                     {
@@ -169,10 +208,13 @@ public sealed class DeepSeekConnection(string id, HttpClient http, Func<string> 
             if (dataLines.Count > 0) await ProcessEventAsync();
             if (!sawDone) throw new ProviderFailure(ProviderFailureKind.Temporary);
             if (requestId == null) throw new ProviderFailure(ProviderFailureKind.InvalidResponse);
+            var parsedCalls = toolCalls.Complete();
+            if (parsedCalls != null && tools == null) throw new ProviderFailure(ProviderFailureKind.InvalidResponse);
             return new ModelTurn(text.ToString(), requestId, usage, resolvedModel, finishReason,
-                TimeToFirstToken: firstTokenAt - dispatchedAt);
+                TimeToFirstToken: firstTokenAt - dispatchedAt, ToolCalls: parsedCalls);
         }
         catch (ProviderFailure) { throw; }
+        catch (InvalidDataException) { throw new ProviderFailure(ProviderFailureKind.InvalidResponse); }
         catch (IOException)
         {
             throw new ProviderFailure(ProviderFailureKind.Temporary);

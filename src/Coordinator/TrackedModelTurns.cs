@@ -6,7 +6,8 @@ internal sealed class TrackedModelTurns(ModelRouter router, FixtureJournal? jour
     public async Task<(ModelRoute Route, ModelTurn Turn)> TurnAsync(ModelRoute route, string input, string role, string? taskId = null,
         CancellationToken cancellationToken = default, Func<string, string>? compactInput = null,
         IReadOnlyCollection<string>? requiredCapabilities = null, string? operation = null,
-        Func<Func<Task>, Task>? waitWithoutSlot = null, ModelRoute? configuredFallback = null)
+        Func<Func<Task>, Task>? waitWithoutSlot = null, ModelRoute? configuredFallback = null,
+        IReadOnlyList<ModelToolDefinition>? tools = null)
     {
         var handoffInput = input;
         string? instruction = null;
@@ -39,7 +40,7 @@ internal sealed class TrackedModelTurns(ModelRouter router, FixtureJournal? jour
             try
             {
                 dispatch = router.BindTracked(selected, bounds?.MaxOutputTokens, required, requiredCapabilities,
-                    operation, waitWithoutSlot);
+                    operation, waitWithoutSlot, tools);
             }
             catch (ModelContextWindowException) when (compactInput != null)
             {
@@ -47,7 +48,7 @@ internal sealed class TrackedModelTurns(ModelRouter router, FixtureJournal? jour
                 preparedInput = instruction == null ? compactBody : instruction + "\n\n" + compactBody;
                 required = Estimate(preparedInput);
                 dispatch = router.BindTracked(selected, bounds?.MaxOutputTokens, required, requiredCapabilities,
-                    operation, waitWithoutSlot);
+                    operation, waitWithoutSlot, tools);
             }
             return bounds == null ? null : required;
         }
@@ -129,6 +130,6 @@ internal sealed class TrackedModelTurns(ModelRouter router, FixtureJournal? jour
         return (attempt.Route, result);
 
         long Estimate(string value) => checked((long)System.Text.Encoding.UTF8.GetByteCount(value) + 256 +
-            (bounds?.MaxOutputTokens ?? 0));
+            (bounds?.MaxOutputTokens ?? 0) + ModelToolProtocol.DefinitionBytes(tools));
     }
 }

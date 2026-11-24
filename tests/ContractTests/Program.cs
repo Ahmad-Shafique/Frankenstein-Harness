@@ -65,6 +65,12 @@ try
         return;
     }
 
+    if (args is ["--model-tool-calls", var toolCallDirectory])
+    {
+        await ModelToolCallContracts.RunAsync(toolCallDirectory, Check);
+        return;
+    }
+
     if (args is ["--critical-policy", var journalDirectory])
     {
         QueueContracts.Run(Check);
