@@ -14,7 +14,7 @@ public sealed class FixtureJournal
         bool WorkerLimitManual = false, ModelPriceRevision[]? PriceRevisions = null,
         int PlanRevision = 0, long? PlanPolicyRevision = null, PlanRevisionSnapshot[]? PlanHistory = null,
         ExtensionRecord[]? Extensions = null, Dictionary<string, string>? ExtensionPins = null,
-        string[]? ExtensionHookReceipts = null, PlanComment[]? Comments = null);
+        string[]? ExtensionHookReceipts = null, PlanComment[]? Comments = null, PermissionRule[]? Permissions = null);
 
     public sealed record WorkerCandidate(string Task, string Base, string Commit, string Worktree);
     public sealed record PlanRevisionSnapshot(int Revision, long PolicyRevision, string RequestId,
@@ -2365,6 +2365,40 @@ public sealed class FixtureJournal
         }
     }
 
+    /// <summary>Replaces the run-level permission rules; task rules refine them under this ceiling.</summary>
+    public void SetPermissionRules(params PermissionRule[] rules)
+    {
+        lock (gate)
+        {
+            if (rules.Any(rule => rule.Scope != "run"))
+                throw new ArgumentException("Run-level rules must use the run scope.", nameof(rules));
+            Save(state with { Permissions = rules });
+        }
+    }
+
+    /// <summary>Sets one task-scoped rule; it may tighten but never relax the run-level ceiling.</summary>
+    public void SetTaskPermission(string target, string operation, PermissionDecision decision)
+    {
+        lock (gate)
+        {
+            var rules = (state.Permissions ?? []).ToList();
+            var ceiling = rules.SingleOrDefault(rule => rule.Scope == "run" && rule.Operation == operation);
+            if (ceiling is { Decision: PermissionDecision.Block } && decision != PermissionDecision.Block)
+                throw new InvalidOperationException($"A task rule cannot exceed the run authority ceiling for {operation}.");
+            rules.RemoveAll(rule => rule.Scope == target && rule.Operation == operation);
+            rules.Add(new(target, operation, decision));
+            Save(state with { Permissions = [.. rules] });
+        }
+    }
+
+    /// <summary>Resolves the effective permission decision for a target and operation, or null when no rule applies.</summary>
+    private PermissionDecision? DecidePermission(string target, string operation)
+    {
+        var rules = state.Permissions ?? [];
+        return rules.FirstOrDefault(rule => rule.Scope == target && rule.Operation == operation)?.Decision
+            ?? rules.FirstOrDefault(rule => rule.Scope == "run" && rule.Operation == operation)?.Decision;
+    }
+
     public ToolAction BeginAction(string target, string requestId, string operation, string expectedSha256,
         string? workspacePath = null, bool requireApproval = false, string? proposedText = null,
         string? originalSha256 = null, string? originalText = null, string? readSha256 = null)
@@ -2372,6 +2406,12 @@ public sealed class FixtureJournal
         lock (gate)
         {
             var run = state.Run ?? throw new InvalidOperationException("No coding run.");
+            if (DecidePermission(target, operation) is { } decision)
+            {
+                if (decision == PermissionDecision.Block)
+                    throw new InvalidOperationException($"Permission blocked: {operation} is not allowed for {target} by the run policy.");
+                requireApproval = decision == PermissionDecision.Ask;
+            }
             if (readSha256 != null && workspacePath != null && !MatchesFileSha256(workspacePath, readSha256))
                 throw new InvalidOperationException("The file changed after the model read it; read it again before writing.");
             var generation = state.Bindings?.GetValueOrDefault(target)?.Generation;

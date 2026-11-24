@@ -59,6 +59,10 @@ public sealed record UndoPreview(ToolAction? Action, string Status, string Messa
 public sealed record PlanComment(Guid Id, Guid RunId, int PlanRevision, string Anchor, string Direction,
     int? DeliveredEvent = null, string? ResolutionEvidence = null);
 
+public enum PermissionDecision { Allow, Ask, Block }
+
+public sealed record PermissionRule(string Scope, string Operation, PermissionDecision Decision);
+
 public static class FixtureProtocol
 {
     public const string PipeName = "CustomHarness.Fixture.V1";

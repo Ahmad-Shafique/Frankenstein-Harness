@@ -59,6 +59,11 @@ $mutations = @(
        new = 'var recorded = comment;';
        expected = 'a plan comment is durably delivered once and replays its receipt';
        suite = 'comments' },
+    @{ id = 'permission-ceiling'; path = 'src/Infrastructure/FixtureJournal.cs';
+       old = 'if (ceiling is { Decision: PermissionDecision.Block } && decision != PermissionDecision.Block)';
+       new = 'if (false && ceiling is { Decision: PermissionDecision.Block } && decision != PermissionDecision.Block)';
+       expected = 'a task rule cannot exceed the run authority ceiling';
+       suite = 'permissions' },
     @{ id = 'usage-replay'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'if (next == attempts[index]) return;';
        new = 'if (next == attempts[index]) { Save(state with { Attempts = [.. attempts, next] }); return; }';
@@ -112,6 +117,8 @@ foreach ($case in @(@{ id = 'baseline' }) + $selectedMutations) {
             @('"' + $dll + '"','--extension-tools', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } elseif ($case.suite -eq 'comments') {
             @('"' + $dll + '"','--comments', '"' + (Join-Path $directory.FullName 'fixture') + '"')
+        } elseif ($case.suite -eq 'permissions') {
+            @('"' + $dll + '"','--permissions', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } else {
             @('"' + $dll + '"','--critical-policy', '"' + $journal + '"')
         }
