@@ -1,3 +1,11 @@
+## Active slice · F06-SAVED-WORKFLOW-REPLAY
+
+- **Identity:** branch `feature/f04-stale-edit` (rolling expansion branch). F06 slice 1 verified code is `200f08516c9844442d89e0658ee87042e6ff963f` (`Save versioned workflows that replay as fresh runs`); eng-only commit `8e1e64af05a3d32d8b3f39f96e59e487e9212808` pins the mutant's expected killing check with product source identical to the tested candidate.
+- **Acceptance (slice 1 of the F06 row):** versioned workflow definitions with a task graph (typed plan tasks, prerequisites), per-role routes, and a token budget. `SaveWorkflow` is idempotent for identical content and bumps the version on change; `StartWorkflow` replaces a finished run with a fresh run carrying the definition's plan, its own budget, and scoped bindings/attempts (attempts, actions, publications, candidates, and integration state reset); an active run refuses replacement; `/workflows` previews definitions before replay; definitions and versions survive journal reopen.
+- **Verification:** focused workflow suite 8/8 on the first attempt; dirty fixture-path suite green (368 PASS, exit 0; `artifacts/evidence/M0/f06-workflows-fixture-green.log`); clean Quick/M1 passed at exactly `200f085` in `f08a` on the first attempt (34/34, `dirty: false`, zero warnings/errors, 368 contract PASS lines, zero failures; receipt `../f08a/artifacts/evidence/M1/b6cb453c4aac46d1b567e0a9e788aaf5/manifest.json`); `workflow-budget-replay` mutant killed with passing baseline at `8e1e64a` (`../f08a/artifacts/evidence/M1/f06-mut-workflow-budget-2/policy-mutations.json`).
+- **Current limitation:** same-journal sequential replay only (no cross-repository replay yet); no policy/skill revision references, no parameter preview/edit, no schedules or missed-run policy; cancellation/reconnect use the existing run machinery.
+- **Next action:** continue Wave 2 — F07 searchable sessions, F09 execution isolation, the F05 judge turn + publication-gate wiring, and the F08 result-to-model turn. Keep the two unsigned original-release Windows rows with the user.
+
 ## Active slice · F05-GOAL-REVIEW-VERDICTS
 
 - **Identity:** branch `feature/f04-stale-edit` (rolling expansion branch). F05 slice 1 verified code is `1031e8e0f0c253531a7cb06a35f682c9e4963183` (`Review the goal against criterion evidence before completing`).
