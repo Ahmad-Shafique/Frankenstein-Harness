@@ -323,7 +323,11 @@ public sealed class FixtureJournal
                 var pending = (state.Actions ?? []).Where(action => action.RunId == run?.Id &&
                     action.Approval == ApprovalDecision.Pending && run.Steps < 20).ToArray();
                 return new(pending.Length == 0 ? "No pending approvals." : string.Join(Environment.NewLine,
-                    pending.Select(action => $"{action.Id:D} {action.Target} {action.Operation} {action.WorkspacePath} SHA-256 {action.ExpectedSha256}" + (action.ProposedText == null ? "" : $"\nProposed replacement:\n{action.ProposedText}"))),
+                    pending.Select(action => action.ToolCallId == null
+                        ? $"{action.Id:D} {action.Target} {action.Operation} {action.WorkspacePath} SHA-256 {action.ExpectedSha256}" +
+                            (action.ProposedText == null ? "" : $"\nProposed replacement:\n{action.ProposedText}")
+                        : $"{action.Id:D} {action.BindingTarget} extension {action.ExtensionId}@{action.ExtensionVersion} " +
+                            $"{action.ContributionId} · {action.ToolName} · arguments {action.ArgumentsJson}")),
                     run, Approvals: pending);
             }
             if (text.StartsWith("/approve ", StringComparison.Ordinal) || text.StartsWith("/deny ", StringComparison.Ordinal))
@@ -1119,7 +1123,7 @@ public sealed class FixtureJournal
             var paused = false;
             var phase = EffortPhase.Work;
             var approvalActions = (snapshot.Actions ?? []).Where(action => action.RunId == run.Id &&
-                action.Target == target && action.Approval != ApprovalDecision.NotRequired)
+                (action.BindingTarget ?? action.Target) == target && action.Approval != ApprovalDecision.NotRequired)
                 .ToDictionary(action => action.Id);
             var pendingApprovalActions = new HashSet<Guid>();
             foreach (var item in events.Where(item => item.Number >= started.Number))
@@ -1371,7 +1375,7 @@ public sealed class FixtureJournal
             evidence.Add($"Publication {(publication.Published ? "published" : "pending")}: {publication.Intent.Candidate}");
         var blockers = new List<string>();
         var pendingApprovals = (state.Actions ?? []).Where(action => action.RunId == run?.Id &&
-            action.Target == $"task:{taskId}" && action.Approval == ApprovalDecision.Pending).ToArray();
+            (action.BindingTarget ?? action.Target) == $"task:{taskId}" && action.Approval == ApprovalDecision.Pending).ToArray();
         blockers.AddRange(pendingApprovals.Select(action => $"approval pending for {action.Operation}"));
         var incompleteDependencies = task.Prerequisites.Where(id => !CompletedPlanTasks(state).Contains(id)).ToArray();
         if (incompleteDependencies.Length > 0)
@@ -1411,7 +1415,7 @@ public sealed class FixtureJournal
     {
         if (CompletedPlanTasks(snapshot).Contains(task.Id)) return "Integrated";
         if ((snapshot.Actions ?? []).Any(action => action.RunId == snapshot.Run?.Id &&
-                action.Target == $"task:{task.Id}" && action.Approval == ApprovalDecision.Pending))
+                (action.BindingTarget ?? action.Target) == $"task:{task.Id}" && action.Approval == ApprovalDecision.Pending))
             return "Approval pending";
         var incomplete = task.Prerequisites.Where(id => !CompletedPlanTasks(snapshot).Contains(id)).ToArray();
         if (incomplete.Length > 0) return $"Blocked by {string.Join(", ", incomplete)}";
@@ -1491,12 +1495,12 @@ public sealed class FixtureJournal
         if (index < 0) return new("No matching approval.", run);
         var action = actions[index];
         if (action.Approval != ApprovalDecision.Pending ||
-            action.Generation != state.Bindings?.GetValueOrDefault(action.Target)?.Generation)
+            action.Generation != state.Bindings?.GetValueOrDefault(action.BindingTarget ?? action.Target)?.Generation)
             return new("Approval is no longer pending for that generation.", run);
 
         var decision = parts[0] == "/approve" ? ApprovalDecision.Allowed : ApprovalDecision.Denied;
         actions[index] = action with { Approval = decision };
-        run = Append(run, "Approval " + decision, action.Operation, action.Target, actionId: id);
+        run = Append(run, "Approval " + decision, action.Operation, action.BindingTarget ?? action.Target, actionId: id);
         var reply = new Reply($"Approval {decision.ToString().ToLowerInvariant()} for {id:D}.", run);
         SaveWithStaffing(state with { Run = run, Actions = actions, Receipts = new(state.Receipts) { [commandId] = reply } });
         workQueue?.NotifyChanged();
@@ -1742,8 +1746,9 @@ public sealed class FixtureJournal
             return !(state.TaskPublications ?? []).Any(entry => !entry.Published) &&
                 !(state.WorkerCandidates ?? []).Any(candidate => unfinished.Contains(candidate.Task)) &&
                 !(state.Actions ?? []).Any(action => action.RunId == state.Run?.Id &&
-                    action.Target.StartsWith("task:", StringComparison.Ordinal) &&
-                    unfinished.Contains(action.Target[5..]) && action.VerifiedSha256 == null);
+                    (action.BindingTarget ?? action.Target).StartsWith("task:", StringComparison.Ordinal) &&
+                    unfinished.Contains((action.BindingTarget ?? action.Target)[5..]) &&
+                    (action.ToolCallId == null ? action.VerifiedSha256 == null : action.Approval != ApprovalDecision.Denied));
         }
     }
 
@@ -1756,8 +1761,9 @@ public sealed class FixtureJournal
             var recoverable = (state.WorkerCandidates ?? []).Where(candidate => !completed.Contains(candidate.Task))
                 .Select(candidate => candidate.Task)
                 .Concat((state.Actions ?? []).Where(action => action.RunId == state.Run?.Id &&
-                        action.Target.StartsWith("task:", StringComparison.Ordinal) && action.VerifiedSha256 == null)
-                    .Select(action => action.Target[5..]));
+                        (action.BindingTarget ?? action.Target).StartsWith("task:", StringComparison.Ordinal) &&
+                        (action.ToolCallId == null ? action.VerifiedSha256 == null : action.Approval != ApprovalDecision.Denied))
+                    .Select(action => (action.BindingTarget ?? action.Target)[5..]));
             return recoverable.Distinct(StringComparer.Ordinal).ToArray();
         }
     }
@@ -1949,6 +1955,24 @@ public sealed class FixtureJournal
     public ExtensionRecord[] Extensions()
     {
         lock (gate) return state.Extensions ?? [];
+    }
+
+    public IReadOnlyDictionary<string, Version> PinnedExtensions(Guid runId)
+    {
+        lock (gate)
+        {
+            if (!(state.ExtensionPins ?? []).TryGetValue(runId.ToString("N"), out var saved))
+                return new Dictionary<string, Version>(StringComparer.Ordinal);
+            return saved.Split(';', StringSplitOptions.RemoveEmptyEntries)
+                .Select(item => item.Split('=', 2))
+                .Where(item => item.Length == 2)
+                .ToDictionary(item => item[0], item => Version.Parse(item[1]), StringComparer.Ordinal);
+        }
+    }
+
+    public ModelAttempt? FindAttempt(Guid id)
+    {
+        lock (gate) return (state.Attempts ?? []).SingleOrDefault(attempt => attempt.Id == id);
     }
 
     public void SaveExtensions(IReadOnlyList<ExtensionRecord> records)
@@ -2203,8 +2227,10 @@ public sealed class FixtureJournal
     }
 
     public ModelAttempt BeginBoundAttempt(ModelRoute defaultRoute, string role, string? taskId, long? required = null,
-        Func<ModelRoute, long?>? prepare = null, ModelRoute? fallbackRoute = null, string? purpose = null)
+        Func<ModelRoute, long?>? prepare = null, ModelRoute? fallbackRoute = null, string? purpose = null,
+        IReadOnlyList<ModelToolDefinition>? tools = null)
     {
+        if (tools is { Count: > 0 }) _ = ModelToolProtocol.DefinitionBytes(tools);
         lock (gate)
         {
             var target = taskId == null ? role : $"task:{taskId}";
@@ -2215,8 +2241,11 @@ public sealed class FixtureJournal
                 attempt.Outcome is AttemptOutcome.Pending or AttemptOutcome.Invoked or AttemptOutcome.Unknown))
                 throw new InvalidOperationException("The previous model turn is unresolved.");
 
-            if ((state.Actions ?? []).Any(action => action.RunId == run.Id && action.Target == target &&
-                action.VerifiedSha256 == null))
+            if ((state.Actions ?? []).Any(action => action.RunId == run.Id &&
+                (action.BindingTarget ?? action.Target) == target &&
+                (action.ToolCallId == null
+                    ? action.VerifiedSha256 == null
+                    : action.Approval is ApprovalDecision.Pending or ApprovalDecision.Allowed)))
                 throw new InvalidOperationException("The previous tool action is unresolved.");
 
             var requested = binding.Pending ?? binding.Effective ?? defaultRoute;
@@ -2256,7 +2285,8 @@ public sealed class FixtureJournal
             var attempt = new ModelAttempt(Guid.NewGuid(), Guid.NewGuid(), run.Id, role, taskId, selected,
                 DateTimeOffset.UtcNow, BindingTarget: target, BindingGeneration: generation, ReservedTokens: reservation,
                 RequestedRoute: requested, PriceRevision: CurrentPrice(selected), Purpose: purpose ??
-                    (taskId == null ? role : $"{role} task {taskId}"), ProjectRoot: run.Project?.Root);
+                    (taskId == null ? role : $"{role} task {taskId}"), ProjectRoot: run.Project?.Root,
+                ToolDefinitions: tools?.Select(item => item with { Parameters = item.Parameters.Clone() }).ToArray());
             Save(state with { Run = run, Bindings = bindings, Attempts = [.. state.Attempts ?? [], attempt] });
             return attempt;
 
@@ -2298,6 +2328,85 @@ public sealed class FixtureJournal
         }
     }
 
+    /// <summary>Atomically records model tool calls as approval-gated extension actions; it never invokes an extension.</summary>
+    public ToolAction[] StageExtensionToolCalls(Guid attemptId, IReadOnlyList<ExtensionToolIntentBinding> bindings)
+    {
+        if (bindings.Count is < 1 or > ModelToolProtocol.MaximumCalls)
+            throw new ArgumentException("A staged tool intent needs a bounded nonempty call list.", nameof(bindings));
+        ModelToolProtocol.ValidateCalls(bindings.Select(binding => binding.Call).ToArray());
+        lock (gate)
+        {
+            var run = state.Run ?? throw new InvalidOperationException("No active run.");
+            if (run.Steps >= 20 || run.Lifecycle is not (RunLifecycle.Running or RunLifecycle.Paused))
+                throw new InvalidOperationException("Tool intents require an active run.");
+            var attempt = (state.Attempts ?? []).SingleOrDefault(item => item.Id == attemptId && item.RunId == run.Id)
+                ?? throw new InvalidOperationException("Tool intents require a model attempt from the active run.");
+            if (attempt.Outcome != AttemptOutcome.Succeeded || string.IsNullOrWhiteSpace(attempt.RequestId) ||
+                attempt.BindingTarget == null ||
+                state.Bindings?.GetValueOrDefault(attempt.BindingTarget)?.Generation != attempt.BindingGeneration)
+                throw new InvalidOperationException("Tool intents require the current successful model attempt.");
+
+            var calls = attempt.ToolCalls ?? [];
+            var definitions = attempt.ToolDefinitions ?? [];
+            if (calls.Length != bindings.Count || bindings.Select(item => item.Call.Id).Distinct(StringComparer.Ordinal).Count() != bindings.Count)
+                throw new InvalidOperationException("Staged tool intents must cover the model attempt's exact call set.");
+            foreach (var binding in bindings)
+            {
+                var call = calls.SingleOrDefault(item => item.Id == binding.Call.Id);
+                if (call != binding.Call || binding.ToolName != call.Name)
+                    throw new InvalidOperationException("A staged tool intent does not match the successful model response.");
+                var definition = definitions.SingleOrDefault(item => item.Name == binding.ToolName);
+                if (definition == null)
+                    throw new InvalidOperationException($"Model returned unoffered tool '{binding.ToolName}'.");
+                var record = (state.Extensions ?? []).SingleOrDefault(item => item.Manifest.Id == binding.ExtensionId);
+                if (record is not { Enabled: true } || record.Manifest.Version != binding.ExtensionVersion)
+                    throw new InvalidOperationException($"Tool extension '{binding.ExtensionId}' is disabled or changed version.");
+                var pins = PinnedExtensions(run.Id);
+                if (!pins.TryGetValue(binding.ExtensionId, out var pinned) ||
+                    pinned != Version.Parse(binding.ExtensionVersion))
+                    throw new InvalidOperationException($"Tool extension '{binding.ExtensionId}' was not pinned to this run version.");
+                var contribution = record.Manifest.Contributions.SingleOrDefault(item =>
+                    item.Id == binding.ContributionId && item.Kind == ExtensionContributionKind.Tool && item.ToolName == binding.ToolName);
+                if (contribution?.ToolSchema is not { ValueKind: System.Text.Json.JsonValueKind.Object } schema ||
+                    contribution.Description != definition.Description || schema.GetRawText() != definition.Parameters.GetRawText())
+                    throw new InvalidOperationException($"Tool '{binding.ToolName}' no longer matches its registered contribution schema.");
+            }
+
+            var actions = (state.Actions ?? []).ToArray();
+            var result = new ToolAction[bindings.Count];
+            var added = new List<ToolAction>();
+            for (var index = 0; index < bindings.Count; index++)
+            {
+                var binding = bindings[index];
+                var target = $"extension:{binding.ContributionId}";
+                var existing = actions.SingleOrDefault(item => item.AttemptId == attempt.Id && item.ToolCallId == binding.Call.Id);
+                if (existing != null)
+                {
+                    if (existing.Target != target || existing.BindingTarget != attempt.BindingTarget ||
+                        existing.ExtensionId != binding.ExtensionId || existing.ExtensionVersion != binding.ExtensionVersion ||
+                        existing.ContributionId != binding.ContributionId || existing.ToolName != binding.ToolName ||
+                        existing.ArgumentsJson != binding.Call.ArgumentsJson)
+                        throw new InvalidDataException("A replayed tool intent changed its registered target or arguments.");
+                    result[index] = existing;
+                    continue;
+                }
+
+                var action = new ToolAction(Guid.NewGuid(), run.Id, target, attempt.BindingGeneration, attempt.Id,
+                    $"call {binding.ToolName}", "", Approval: ApprovalDecision.Pending,
+                    BindingTarget: attempt.BindingTarget, ExtensionId: binding.ExtensionId,
+                    ExtensionVersion: binding.ExtensionVersion, ContributionId: binding.ContributionId,
+                    ToolCallId: binding.Call.Id, ToolName: binding.ToolName, ArgumentsJson: binding.Call.ArgumentsJson);
+                actions = [.. actions, action];
+                added.Add(action);
+                result[index] = action;
+                run = Append(run, "Tool intent", $"{binding.ToolName} · call {binding.Call.Id}",
+                    attempt.BindingTarget, requestId: attempt.RequestId, actionId: action.Id);
+            }
+            if (added.Count > 0) SaveWithStaffing(state with { Run = run, Actions = actions });
+            return result;
+        }
+    }
+
     public void SettleAction(Guid id, string verifiedSha256)
     {
         lock (gate)
@@ -2307,7 +2416,9 @@ public sealed class FixtureJournal
             var index = Array.FindIndex(actions, action => action.Id == id && action.RunId == run.Id);
             if (index < 0) throw new InvalidOperationException("Unknown tool action.");
             var action = actions[index];
-            if (action.Generation != state.Bindings?.GetValueOrDefault(action.Target)?.Generation)
+            if (action.ToolCallId != null)
+                throw new InvalidOperationException("Extension tool intents cannot be settled as file-hash actions.");
+            if (action.Generation != state.Bindings?.GetValueOrDefault(action.BindingTarget ?? action.Target)?.Generation)
                 throw new InvalidOperationException("Stale tool action.");
             if (action.Approval is ApprovalDecision.Pending or ApprovalDecision.Denied)
                 throw new InvalidOperationException("Tool action was not approved.");

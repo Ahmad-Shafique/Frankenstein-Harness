@@ -104,9 +104,9 @@ public static class ExtensionImport
 /// </summary>
 public sealed class ExtensionRuntime : IDisposable
 {
-    private static readonly HashSet<ExtensionContributionKind> DispatchedKinds =
-        [ExtensionContributionKind.Provider, ExtensionContributionKind.Command, ExtensionContributionKind.Skill,
-            ExtensionContributionKind.Hook];
+    private static readonly HashSet<ExtensionContributionKind> SupportedKinds =
+        [ExtensionContributionKind.Provider, ExtensionContributionKind.Tool, ExtensionContributionKind.Command,
+            ExtensionContributionKind.Skill, ExtensionContributionKind.Hook];
     private readonly FixtureJournal journal;
     private readonly ProviderFactories factories;
     private readonly string extensionDirectory;
@@ -134,8 +134,14 @@ public sealed class ExtensionRuntime : IDisposable
     };
 
     public static IReadOnlyList<ExtensionContributionKind> UnsupportedContributions(ExtensionManifest manifest) =>
-        manifest.Contributions.Select(item => item.Kind).Where(kind => !DispatchedKinds.Contains(kind))
-            .Distinct().Order().ToArray();
+        manifest.Contributions.Where(item => !SupportedKinds.Contains(item.Kind) ||
+                item.Kind == ExtensionContributionKind.Tool && !HasToolDescriptor(item))
+            .Select(item => item.Kind).Distinct().Order().ToArray();
+
+    private static bool HasToolDescriptor(ExtensionContribution contribution) =>
+        ModelToolProtocol.IsValidName(contribution.ToolName) &&
+        contribution.ToolSchema is { ValueKind: JsonValueKind.Object } &&
+        !string.IsNullOrWhiteSpace(contribution.Description);
 
     public static ExtensionManifest ReadManifest(string path)
     {
@@ -208,6 +214,76 @@ public sealed class ExtensionRuntime : IDisposable
 
     public ExtensionRegistry Registry => registry;
 
+    /// <summary>Returns only callable tool schemas from extensions enabled and version-pinned for this run.</summary>
+    public ModelToolDefinition[] ToolDefinitionsForRun(Guid runId)
+    {
+        var run = journal.Snapshot();
+        if (run == null || run.Id != runId || run.Steps >= 20 ||
+            run.Lifecycle is not (RunLifecycle.Running or RunLifecycle.Paused))
+            throw new InvalidOperationException("Tool definitions require the selected active run.");
+        var pins = journal.PinnedExtensions(runId);
+        var definitions = registry.Snapshot().Where(record => record.Enabled &&
+                pins.TryGetValue(record.Manifest.Id, out var pinned) && pinned == Version.Parse(record.Manifest.Version))
+            .SelectMany(record => record.Manifest.Contributions.Where(item => item.Kind == ExtensionContributionKind.Tool &&
+                    HasToolDescriptor(item))
+                .Select(item => new ModelToolDefinition(item.ToolName!, item.Description!, item.ToolSchema!.Value.Clone())))
+            .OrderBy(item => item.Name, StringComparer.Ordinal).ToArray();
+        if (definitions.Length > 0) _ = ModelToolProtocol.DefinitionBytes(definitions);
+        return definitions;
+    }
+
+    /// <summary>
+    /// Binds a successful model response to the tool definitions and extension versions pinned for its run,
+    /// then persists every intent as a pending approval in one journal update. This does not dispatch a tool.
+    /// </summary>
+    public ToolAction[] RecordModelToolCalls(Guid attemptId)
+    {
+        var attempt = journal.FindAttempt(attemptId) ?? throw new InvalidOperationException("Unknown model attempt.");
+        var run = journal.Snapshot();
+        if (run == null || run.Id != attempt.RunId || run.Steps >= 20 ||
+            run.Lifecycle is not (RunLifecycle.Running or RunLifecycle.Paused) ||
+            attempt.Outcome != AttemptOutcome.Succeeded)
+            throw new InvalidOperationException("Tool intents require the successful current attempt of an active run.");
+        var calls = attempt.ToolCalls ?? [];
+        if (calls.Length == 0) return [];
+        ModelToolProtocol.ValidateCalls(calls);
+        var offered = attempt.ToolDefinitions ?? [];
+        if (offered.Length == 0)
+            throw new InvalidOperationException("The model returned tool calls when no tools were offered.");
+
+        var pins = journal.PinnedExtensions(run.Id);
+        var available = registry.Snapshot().Where(record => record.Enabled &&
+                pins.TryGetValue(record.Manifest.Id, out var pinned) && pinned == Version.Parse(record.Manifest.Version))
+            .SelectMany(record => record.Manifest.Contributions.Where(item => item.Kind == ExtensionContributionKind.Tool &&
+                    HasToolDescriptor(item))
+                .Select(item => (Record: record, Contribution: item)))
+            .ToArray();
+        var bindings = new List<ExtensionToolIntentBinding>(calls.Length);
+        foreach (var call in calls)
+        {
+            var definition = offered.SingleOrDefault(item => item.Name == call.Name);
+            if (definition == null)
+                throw new InvalidOperationException($"Model returned unoffered tool '{call.Name}'.");
+            var matches = available.Where(item => item.Contribution.ToolName == call.Name).ToArray();
+            if (matches.Length != 1)
+            {
+                var registered = registry.Snapshot().SelectMany(record => record.Manifest.Contributions
+                    .Where(item => item.Kind == ExtensionContributionKind.Tool && item.ToolName == call.Name)
+                    .Select(item => (Record: record, Contribution: item))).ToArray();
+                if (registered.Any(item => !item.Record.Enabled))
+                    throw new InvalidOperationException($"Tool extension '{registered.First(item => !item.Record.Enabled).Record.Manifest.Id}' is disabled.");
+                throw new InvalidOperationException($"Tool '{call.Name}' is not owned by one enabled, run-pinned registered extension contribution.");
+            }
+            var match = matches[0];
+            var contribution = match.Contribution;
+            if (definition.Description != contribution.Description ||
+                definition.Parameters.GetRawText() != contribution.ToolSchema!.Value.GetRawText())
+                throw new InvalidOperationException($"The registered schema for tool '{call.Name}' changed after the model request.");
+            bindings.Add(new(match.Record.Manifest.Id, match.Record.Manifest.Version, contribution.Id, call.Name, call));
+        }
+        return journal.StageExtensionToolCalls(attemptId, bindings);
+    }
+
     public ExtensionProcess ProcessFor(string id)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
@@ -225,7 +301,7 @@ public sealed class ExtensionRuntime : IDisposable
             var current = Version.Parse(manifest.Version);
             if (version != current)
                 throw new IOException($"Run {run.Id:D} pinned extension '{id}' at {version}, but the installed version is {current}. " +
-                    "Its provider, command, skill and hook calls are held because the pinned extension version is not installed.");
+                    "Its provider, tool, command, skill and hook calls are held because the pinned extension version is not installed.");
         }
         lock (processes)
         {
@@ -437,6 +513,8 @@ public sealed class ExtensionRuntime : IDisposable
             return $"{record.Manifest.Id} · {record.Manifest.Version} · {status.State} · {(record.Trusted ? "trusted" : "untrusted")}" +
                 $" · privileges {(record.Manifest.RequiredPrivileges is { Count: > 0 } privileges ? string.Join(",", privileges) : "none")}" +
                 $" · offers {string.Join(", ", record.Manifest.Contributions.Select(item => $"{item.Kind} {item.Name}"))}" +
+                (record.Manifest.Contributions.Any(item => item.Kind == ExtensionContributionKind.Tool && HasToolDescriptor(item))
+                    ? " · tools can be staged for approval; invocation is unavailable" : "") +
                 (UnsupportedContributions(record.Manifest) is { Count: > 0 } unsupported
                     ? $" · unavailable: {string.Join(", ", unsupported)} contributions are not dispatched yet" : "") +
                 (path == null ? "" : " · executable " + (Path.IsPathFullyQualified(path)
@@ -460,8 +538,8 @@ public sealed class ExtensionRuntime : IDisposable
         if (changes.Count == 0 && added.Length == 0) return "";
         var messages = changes.Select(change => change.Kind switch
         {
-            ExtensionChangeKind.Disabled => $"{change.Id} {change.PinnedVersion} is now disabled: its provider turns, commands and skills are unavailable until /extension enable {change.Id}.",
-            ExtensionChangeKind.Removed => $"{change.Id} {change.PinnedVersion} was removed: its provider turns, commands and skills are unavailable.",
+            ExtensionChangeKind.Disabled => $"{change.Id} {change.PinnedVersion} is now disabled: its provider turns, tools, commands and skills are unavailable until /extension enable {change.Id}.",
+            ExtensionChangeKind.Removed => $"{change.Id} {change.PinnedVersion} was removed: its provider turns, tools, commands and skills are unavailable.",
             _ => $"{change.Id} moved from {change.PinnedVersion} to {change.CurrentVersion}; this run's calls are held because the pinned version is not installed."
         }).Concat(added.Select(record =>
             $"{record.Manifest.Id} {record.Manifest.Version} was enabled after this run started and is unavailable to this run."));

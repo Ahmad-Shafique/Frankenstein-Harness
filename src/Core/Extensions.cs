@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace Harness.Core;
 
 /// <summary>Host API that extension manifests declare compatibility with. Minor additions stay compatible.</summary>
@@ -21,7 +23,12 @@ public static class ExtensionPrivileges
 
     public static bool IsKnown(string? privilege) => privilege is Process or Network or Credentials or FileSystem;
 }
-public sealed record ExtensionContribution(string Id, ExtensionContributionKind Kind, string Name, string? Description = null);
+public sealed record ExtensionContribution(string Id, ExtensionContributionKind Kind, string Name, string? Description = null,
+    string? ToolName = null, JsonElement? ToolSchema = null);
+
+/// <summary>A model-originated tool call resolved to the exact extension contribution pinned for its run.</summary>
+public sealed record ExtensionToolIntentBinding(string ExtensionId, string ExtensionVersion, string ContributionId,
+    string ToolName, ModelToolCall Call);
 
 public sealed record ExtensionManifest(string Id, string Version, string HostApiVersion,
     IReadOnlyList<ExtensionContribution> Contributions, IReadOnlyList<string>? RequiredPrivileges = null,
@@ -114,6 +121,26 @@ public sealed class ExtensionRegistry
                 item.Kind == ExtensionContributionKind.Command && !ValidCommandName(item.Name)) ||
             contributions.Select(item => item.Id).Distinct(StringComparer.Ordinal).Count() != contributions.Count)
             return new(false, $"Extension {manifest.Id} needs uniquely identified, named contributions.");
+        var tools = contributions.Where(item => item.Kind == ExtensionContributionKind.Tool).ToArray();
+        var configuredTools = tools.Where(item => item.ToolName != null || item.ToolSchema != null).ToArray();
+        if (configuredTools.Any(item => !ModelToolProtocol.IsValidName(item.ToolName) ||
+                item.ToolSchema is not { ValueKind: JsonValueKind.Object } || string.IsNullOrWhiteSpace(item.Description)))
+            return new(false, $"Extension {manifest.Id} callable tools need a valid toolName, description, and object toolSchema.");
+        if (configuredTools.Select(item => item.ToolName).Distinct(StringComparer.Ordinal).Count() != configuredTools.Length ||
+            entries.Where(item => item.Key != manifest.Id).SelectMany(item => item.Value.Manifest.Contributions)
+                .Where(item => item.Kind == ExtensionContributionKind.Tool).Any(existing =>
+                    existing.ToolName != null && configuredTools.Any(tool => tool.ToolName == existing.ToolName)))
+            return new(false, $"Extension {manifest.Id} declares tool names that collide.");
+        try
+        {
+            if (configuredTools.Length > 0)
+                _ = ModelToolProtocol.DefinitionBytes(configuredTools.Select(item => new ModelToolDefinition(
+                    item.ToolName!, item.Description!, item.ToolSchema!.Value.Clone())).ToArray());
+        }
+        catch (ArgumentException error)
+        {
+            return new(false, $"Extension {manifest.Id} declares invalid tool schemas: {error.Message}");
+        }
         var privileges = manifest.RequiredPrivileges ?? [];
         if (privileges.Any(privilege => !ExtensionPrivileges.IsKnown(privilege)))
             return new(false, $"Extension {manifest.Id} requests unsupported privileges: " +

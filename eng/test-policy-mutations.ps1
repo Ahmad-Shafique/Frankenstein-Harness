@@ -27,6 +27,11 @@ $mutations = @(
        old = 'if (index < 0) return new("No matching approval.", run);';
        new = 'if (index < 0 && actions.Length > 0) index = 0; if (index < 0) return new("No matching approval.", run);';
        expected = 'unmatched approval leaves every action pending' },
+    @{ id = 'extension-tool-disabled-staging'; path = 'src/Infrastructure/FixtureJournal.cs';
+       old = 'if (record is not { Enabled: true } || record.Manifest.Version != binding.ExtensionVersion)';
+       new = 'if (record == null || record.Manifest.Version != binding.ExtensionVersion)';
+       expected = 'a disabled extension is rejected by both runtime resolution and the durable journal boundary';
+       suite = 'extension-tools' },
     @{ id = 'unapproved-action-settlement'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'if (action.Approval is ApprovalDecision.Pending or ApprovalDecision.Denied)';
        new = 'if (action.Approval == ApprovalDecision.Pending)';
@@ -90,7 +95,12 @@ foreach ($case in @(@{ id = 'baseline' }) + $selectedMutations) {
         $stderr = Join-Path $directory.FullName 'stderr.log'
         $dll = Join-Path $source 'tests/ContractTests/bin/Debug/net9.0/ContractTests.dll'
         $journal = Join-Path $directory.FullName 'journal'
-        $process = Start-Process $dotnet -ArgumentList @('"' + $dll + '"','--critical-policy', '"' + $journal + '"') `
+        $arguments = if ($case.suite -eq 'extension-tools') {
+            @('"' + $dll + '"','--extension-tools', '"' + (Join-Path $directory.FullName 'fixture') + '"')
+        } else {
+            @('"' + $dll + '"','--critical-policy', '"' + $journal + '"')
+        }
+        $process = Start-Process $dotnet -ArgumentList $arguments `
             -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru -WindowStyle Hidden
         try {
             # Windows PowerShell needs the retained handle to read a redirected process's exit code.

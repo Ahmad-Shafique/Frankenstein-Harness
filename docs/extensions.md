@@ -65,6 +65,30 @@ Copy the folder to the coordinator state's `extensions` directory, then restart 
 
 Skill descriptions are read directly from the manifest, so listing them does not start the extension process or fetch their bodies. Use `/extension skills` to discover the ID and description, then explicitly select one with `/extension skill load hello-extension.planning` while a run is active. The host calls `skill.read` only for that selected contribution, expects a `markdown` string, and stores its text and SHA-256 in that run's planning policy. The load command is durably replayable; a repeated command ID returns the saved receipt without rereading the body. A run pins enabled extension versions at launch, so a disabled, newly enabled, or upgraded extension cannot silently replace its skill mid-run. `/planning` shows the active skill and digest; `/planning unload` removes it.
 
+## Model-callable tool declarations
+
+A Tool contribution declares a stable model function name, description, and bounded JSON Schema object in the manifest:
+
+```json
+{
+  "id": "hello-extension.lookup",
+  "kind": "tool",
+  "name": "Look up one value",
+  "description": "Read one value from the extension's fixture store",
+  "toolName": "lookup_value",
+  "toolSchema": {
+    "type": "object",
+    "properties": { "key": { "type": "string" } },
+    "required": ["key"],
+    "additionalProperties": false
+  }
+}
+```
+
+Function names must be unique identifiers. The coordinator offers only tools from enabled extension versions pinned to the selected run. It persists the exact definitions with each model attempt. Returned calls must match an offered name and the same registered schema; each accepted call is stored with its extension version, contribution ID, call ID, and exact JSON arguments as a pending approval. `/approvals` displays that information, and `/approve <id>` or `/deny <id>` records the decision. Replaying staging or the same approval command does not create a duplicate action.
+
+This boundary currently stops at approval: there is no extension tool execution or result-to-model loop yet. Staging and conformance do not call `tool.execute` or `tool.list`; approval alone does not invoke the extension. Imported MCP servers still lack per-tool manifest schemas and remain disabled. Do not advertise a tool as executable until a later slice adds the post-approval dispatch and result journal.
+
 To add the provider through the normal provider setup path, run:
 
 ```text
@@ -82,12 +106,12 @@ From a fresh checkout, run the local conformance runner against the manifest:
 dotnet run --project src/Coordinator -- extension-conformance .\path\to\manifest.json
 ```
 
-It reports manifest registration, the protocol handshake, and whether each declared, supported contribution answers its probe, including `skill.read` for a selected skill body. It returns exit code 0 for a compatible manifest and 1 for a failed check. Tool and panel contributions still report that the coordinator does not dispatch them and cannot be enabled. This is a local compatibility check; it does not install the extension into the desktop, approve its privileges, or run a full project workflow.
+It reports manifest registration, the protocol handshake, and whether each declared, supported contribution answers its probe, including `skill.read` for a selected skill body. A Tool probe validates its declared function schema without invoking the tool. It returns exit code 0 for a compatible manifest and 1 for a failed check. Incomplete Tool descriptors and Panel contributions remain unsupported. This is a local compatibility check; it does not install the extension into the desktop, approve its privileges, or run a full project workflow.
 
 For MCP stdio configuration, use `/extension import "<path-to-mcp-config.json>"`. The imported server is saved disabled. The reply names requested privileges and unsupported settings, and lists environment variable names without copying their values. Review the executable and manifest before enabling it.
 
 ## Current boundaries
 
-Provider, command, and skill contributions are routed by the coordinator, and trusted `run.started` / `run.finished` hooks are claimed at most once per contribution and run. A coordinator crash after a hook claim but before its response can leave that hook unobserved; inspect the journal before manually repeating external effects. The MCP adapter imports a server as a disabled tool contribution for privilege review, but the coordinator does not yet dispatch extension tool calls through its approval and action journal, so enabling that server is refused. Extension panel rendering and mediated tool execution remain open.
+Provider, command, and skill contributions are routed by the coordinator, and trusted `run.started` / `run.finished` hooks are claimed at most once per contribution and run. A coordinator crash after a hook claim but before its response can leave that hook unobserved; inspect the journal before manually repeating external effects. A complete Tool descriptor can be offered to a run-pinned model and its returned intent durably staged for explicit approval. There is no post-approval extension dispatch or result-to-model loop yet. The MCP adapter imports a server as a disabled tool contribution for privilege review because it has no per-tool schema discovery path. Extension panel rendering and mediated tool execution remain open.
 
-Privilege names are persisted for review, and enabling an extension is an explicit command. They do not impose operating-system filesystem, process, or network restrictions on the child. Use only code you trust in this build; OS sandboxing and mediated extension tool execution remain separate implementation work.
+Privilege names are persisted for review, and enabling an extension is an explicit command. They do not impose operating-system filesystem, process, or network restrictions on the child. Use only code you trust in this build; OS sandboxing and post-approval tool execution remain separate implementation work.

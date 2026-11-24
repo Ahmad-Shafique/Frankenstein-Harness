@@ -71,6 +71,12 @@ try
         return;
     }
 
+    if (args is ["--extension-tools", var extensionToolDirectory])
+    {
+        await ExtensionToolContracts.RunAsync(extensionToolDirectory, Check);
+        return;
+    }
+
     if (args is ["--critical-policy", var journalDirectory])
     {
         QueueContracts.Run(Check);
@@ -135,6 +141,7 @@ try
     await DeepSeekContracts.RunAsync(Check);
     await ZaiContracts.RunAsync(Path.Combine(Path.GetTempPath(), $"harness-zai-contract-{Guid.NewGuid():N}"), Check);
     await ModelToolCallContracts.RunAsync(Path.Combine(Path.GetTempPath(), $"harness-model-tool-calls-{Guid.NewGuid():N}"), Check);
+    await ExtensionToolContracts.RunAsync(Path.Combine(Path.GetTempPath(), $"harness-extension-tools-{Guid.NewGuid():N}"), Check);
     await ModelContextContracts.RunAsync(Path.Combine(Path.GetTempPath(), "harness-context-contract"), Check);
     await ModelCapabilityContracts.RunAsync(Path.Combine(Path.GetTempPath(), $"harness-capability-contract-{Guid.NewGuid():N}"), Check);
     ModelProfileContracts.Run(Path.Combine(Path.GetTempPath(), $"harness-profile-contract-{Guid.NewGuid():N}"), Check);

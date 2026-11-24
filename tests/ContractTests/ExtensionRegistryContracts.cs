@@ -57,6 +57,23 @@ internal static class ExtensionRegistryContracts
         check(!malformed.Accepted && !unnamed.Accepted,
             "invalid extension IDs and unnamed contributions are rejected");
 
+        using var schema = System.Text.Json.JsonDocument.Parse("""{"type":"object","properties":{"key":{"type":"string"}}}""");
+        var firstTool = new ExtensionManifest("first-tool", "1.0.0", "1.0",
+            [new("first-tool.lookup", ExtensionContributionKind.Tool, "Lookup", "Read one value", "lookup_value", schema.RootElement.Clone())],
+            [ExtensionPrivileges.Process], "run.cmd");
+        var secondTool = firstTool with { Id = "second-tool", Contributions =
+            [new("second-tool.lookup", ExtensionContributionKind.Tool, "Lookup", "Read one value", "lookup_value", schema.RootElement.Clone())] };
+        var toolRegistry = new ExtensionRegistry();
+        var registeredTool = toolRegistry.Register(firstTool);
+        var duplicateToolName = toolRegistry.Register(secondTool);
+        var legacyImportedTool = new ExtensionManifest("legacy-mcp", "1.0.0", "1.0",
+            [new("legacy-mcp.tools", ExtensionContributionKind.Tool, "MCP server legacy")],
+            [ExtensionPrivileges.Process], "mcp.cmd");
+        var reopenedLegacy = new ExtensionRegistry([new ExtensionRecord(legacyImportedTool, false, false)]);
+        check(registeredTool.Accepted && !duplicateToolName.Accepted && reopenedLegacy.Status("legacy-mcp") is
+                { State: ExtensionState.Disabled } && reopenedLegacy.Manifest("legacy-mcp")?.Contributions.Count == 1,
+            "tool function names are unique across extensions while legacy schema-less MCP registrations remain readable");
+
         var hook = new ExtensionManifest("notify", "1.0.0", "1.0",
             [new("notify.hook", ExtensionContributionKind.Hook, "Run finished"), new("notify.cmd", ExtensionContributionKind.Command, "Ping")],
             RequiredPrivileges: [ExtensionPrivileges.Process], Executable: "run.cmd");

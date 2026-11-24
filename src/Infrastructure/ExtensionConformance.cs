@@ -90,9 +90,14 @@ public static class ExtensionConformance
             case ExtensionContributionKind.Hook:
                 return (await process.CallAsync("hook.run", new { contributionId = contribution.Id, eventName = "conformance" },
                     cancellationToken))["message"]?.GetValue<string>() is { Length: > 0 };
-            default:
-                _ = await process.CallAsync("tool.list", new { contributionId = contribution.Id }, cancellationToken);
+            case ExtensionContributionKind.Tool when ModelToolProtocol.IsValidName(contribution.ToolName) &&
+                contribution.ToolSchema is { ValueKind: System.Text.Json.JsonValueKind.Object } &&
+                !string.IsNullOrWhiteSpace(contribution.Description):
+                _ = ModelToolProtocol.DefinitionBytes([new ModelToolDefinition(contribution.ToolName!, contribution.Description!,
+                    contribution.ToolSchema.Value.Clone())]);
                 return true;
+            default:
+                return false;
         }
     }
 

@@ -1,7 +1,7 @@
 param(
     [ValidateSet('Focused','Quick','Milestone','Release','Package','Policy')][string] $Scope = 'Quick',
     [ValidateSet('M0','M1','M2','M3','M4','M5')][string] $Milestone = 'M0',
-    [ValidateSet('Policy','ProjectPlanning','ContextWindow','ProjectRecovery','ProviderSecrets','Zai')][string] $Check = 'Policy',
+    [ValidateSet('Policy','ProjectPlanning','ContextWindow','ProjectRecovery','ProviderSecrets','Zai','ExtensionTools')][string] $Check = 'Policy',
     [string] $EvidenceIndex,
     [string] $Worktree
 )
@@ -87,6 +87,7 @@ try {
                 'ProjectRecovery' { @('--project-recovery',$fixture,(Join-Path $evidence 'recovery')) }
                 'ProviderSecrets' { @('--provider-secrets',$journal) }
                 'Zai' { @('--zai-provider',$journal) }
+                'ExtensionTools' { @('--extension-tools',$journal) }
             }
             # Older contract runners fall through to their default suite for unknown options.
             $option = '"' + $focusedArgs[0] + '"'

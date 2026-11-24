@@ -71,7 +71,7 @@ internal sealed class TrackedModelTurns(ModelRouter router, FixtureJournal? jour
             try
             {
                 attempt = journal.BeginBoundAttempt(route, role, taskId, prepare: Prepare,
-                    fallbackRoute: configuredFallback, purpose: operation);
+                    fallbackRoute: configuredFallback, purpose: operation, tools: tools);
                 break;
             }
             catch (ModelCapabilityException error) when (error.Route != null && error.Capability != "context_window")

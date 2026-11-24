@@ -60,7 +60,7 @@ public sealed record ModelAttempt(Guid Id, Guid OperationId, Guid RunId, string 
     ModelRoute? RequestedRoute = null, DateTimeOffset? InvokedAt = null,
     ModelPriceRevision? PriceRevision = null, CostEstimate? EstimatedCost = null, ProviderCharge[]? ProviderCharges = null,
     ModelUsageEvent[]? StreamUsageEvents = null, string? Purpose = null, TimeSpan? TimeToFirstToken = null,
-    string? ProjectRoot = null, ModelToolCall[]? ToolCalls = null);
+    string? ProjectRoot = null, ModelToolCall[]? ToolCalls = null, ModelToolDefinition[]? ToolDefinitions = null);
 
 public sealed record UsageSummary(int Operations, int Attempts, int Retries, int UnknownUsage,
     int Unresolved, int RateLimited, long? Input, long? Output, string[] Sources, UsageTokenDetails? TokenDetails = null,
