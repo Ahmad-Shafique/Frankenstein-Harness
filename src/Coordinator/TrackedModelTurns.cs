@@ -45,6 +45,11 @@ internal sealed class TrackedModelTurns(ModelRouter router, FixtureJournal? jour
             catch (ModelContextWindowException) when (compactInput != null)
             {
                 var compactBody = compactInput(handoffInput);
+                if (journal != null)
+                {
+                    var artifact = journal.SaveArtifact("compacted-input", handoffInput, "full input preserved when the handoff exceeded the model context window");
+                    compactBody = $"[full input preserved as artifact {artifact.Id:D}]{Environment.NewLine}{compactBody}";
+                }
                 preparedInput = instruction == null ? compactBody : instruction + "\n\n" + compactBody;
                 required = Estimate(preparedInput);
                 dispatch = router.BindTracked(selected, bounds?.MaxOutputTokens, required, requiredCapabilities,

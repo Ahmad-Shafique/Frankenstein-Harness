@@ -14,7 +14,8 @@ public sealed class FixtureJournal
         bool WorkerLimitManual = false, ModelPriceRevision[]? PriceRevisions = null,
         int PlanRevision = 0, long? PlanPolicyRevision = null, PlanRevisionSnapshot[]? PlanHistory = null,
         ExtensionRecord[]? Extensions = null, Dictionary<string, string>? ExtensionPins = null,
-        string[]? ExtensionHookReceipts = null, PlanComment[]? Comments = null, PermissionRule[]? Permissions = null);
+        string[]? ExtensionHookReceipts = null, PlanComment[]? Comments = null, PermissionRule[]? Permissions = null,
+        Artifact[]? Artifacts = null);
 
     public sealed record WorkerCandidate(string Task, string Base, string Commit, string Worktree);
     public sealed record PlanRevisionSnapshot(int Revision, long PolicyRevision, string RequestId,
@@ -286,7 +287,7 @@ public sealed class FixtureJournal
             if (text == "/charge" || text.StartsWith("/charge ", StringComparison.Ordinal))
                 return ReconcileCharge(command.Id, text, run);
             if (text == "/help")
-                return new("/goal <text>, /run-csv, /run-csv-live, /plan-project <goal>, /execute-plan \"<absolute .exe>\" [args], /status, /tasks, /task <id>, /workers, /estimate task:<id> <remaining-minutes>, /estimate-review task:<id> <remaining-minutes>, /deadline, /planning, /usage, /price [list|history|set], /charge <attempt> <amount> <currency>, /report, /budget, /models, /model, /profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /app-profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /providers, /provider add-deepseek|add-deepseek-manual|add-zai <id> <credential-target>, /provider add|add-manual <factory> <id> <credential-target>, /provider set-models <id> [models], /provider capacity <id> <1..20|none>, /provider refresh <id>, /extension list|skills|skill load <contribution-id>|enable|disable|trust|untrust|deny|import|changes, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /undo <id>, /undo apply <id>, /comment <task:id|role> <text>, /comment resolve <id> <evidence>, /comments, /help, /steer planner|task:<id> <message>. Use none to clear a fallback; project fallbacks otherwise inherit application settings. Plain text adds direction." + Announced(), run);
+                return new("/goal <text>, /run-csv, /run-csv-live, /plan-project <goal>, /execute-plan \"<absolute .exe>\" [args], /status, /tasks, /task <id>, /workers, /estimate task:<id> <remaining-minutes>, /estimate-review task:<id> <remaining-minutes>, /deadline, /planning, /usage, /price [list|history|set], /charge <attempt> <amount> <currency>, /report, /budget, /models, /model, /profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /app-profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /providers, /provider add-deepseek|add-deepseek-manual|add-zai <id> <credential-target>, /provider add|add-manual <factory> <id> <credential-target>, /provider set-models <id> [models], /provider capacity <id> <1..20|none>, /provider refresh <id>, /extension list|skills|skill load <contribution-id>|enable|disable|trust|untrust|deny|import|changes, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /undo <id>, /undo apply <id>, /comment <task:id|role> <text>, /comment resolve <id> <evidence>, /comments, /artifacts, /help, /steer planner|task:<id> <message>. Use none to clear a fallback; project fallbacks otherwise inherit application settings. Plain text adds direction." + Announced(), run);
             if (text == "/task" || text.StartsWith("/task ", StringComparison.Ordinal))
                 return InspectTask(text, run);
             if (text == "/workers" || text.StartsWith("/workers ", StringComparison.Ordinal))
@@ -364,6 +365,8 @@ public sealed class FixtureJournal
                 return InspectComments(run);
             if (text.StartsWith("/comment ", StringComparison.Ordinal))
                 return CommentAction(command.Id, text, run);
+            if (text == "/artifacts")
+                return InspectArtifacts(run);
             if (text == "/goal")
                 return new(run?.Goal ?? "No active goal.", run);
             if ((coding || run is { ProjectCsv: true, Steps: < 20 } or { ProjectPlanning: true, Steps: < 20 }) &&
@@ -1661,6 +1664,16 @@ public sealed class FixtureJournal
         return new($"{walkthrough}{Environment.NewLine}{unresolved} unresolved of {comments.Length}.", run, Comments: comments);
     }
 
+    private Reply InspectArtifacts(FixtureRun? run)
+    {
+        var artifacts = (state.Artifacts ?? []).Where(item => item.RunId == run?.Id).ToArray();
+        if (artifacts.Length == 0) return new(run == null ? "No active run." : "No artifacts recorded.", run);
+        var walkthrough = string.Join(Environment.NewLine, artifacts.Select(item =>
+            $"{item.Id:D} {item.Name} · {item.Bytes} bytes · SHA-256 {item.Sha256}" +
+            (item.Note == null ? "" : $" · {item.Note}")));
+        return new(walkthrough, run, Artifacts: artifacts);
+    }
+
     public TaskPublication[] TaskPublications()
     {
         lock (gate) return (state.TaskPublications ?? []).ToArray();
@@ -2398,6 +2411,38 @@ public sealed class FixtureJournal
         return rules.FirstOrDefault(rule => rule.Scope == target && rule.Operation == operation)?.Decision
             ?? rules.FirstOrDefault(rule => rule.Scope == "run" && rule.Operation == operation)?.Decision;
     }
+
+    /// <summary>Persists complete content as a referenced artifact next to the journal and returns its descriptor.</summary>
+    public Artifact SaveArtifact(string name, string content, string? note = null)
+    {
+        lock (gate)
+        {
+            var run = state.Run ?? throw new InvalidOperationException("Artifacts require a coding run.");
+            var bytes = Encoding.UTF8.GetBytes(content);
+            var artifact = new Artifact(Guid.NewGuid(), run.Id, name, bytes.Length,
+                Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)), note);
+            File.WriteAllBytes(ArtifactPath(artifact.Id), bytes);
+            Save(state with
+            {
+                Run = Append(run, "Artifact saved", $"artifact {artifact.Id:D} {name} ({bytes.Length} bytes)"),
+                Artifacts = [.. (state.Artifacts ?? []), artifact]
+            });
+            return artifact;
+        }
+    }
+
+    /// <summary>Returns the complete stored content of one artifact, or null when it is unknown.</summary>
+    public string? LoadArtifact(Guid id)
+    {
+        lock (gate)
+        {
+            if ((state.Artifacts ?? []).Any(artifact => artifact.Id == id) && File.Exists(ArtifactPath(id)))
+                return File.ReadAllText(ArtifactPath(id));
+            return null;
+        }
+    }
+
+    private string ArtifactPath(Guid id) => path + ".artifact-" + id.ToString("N");
 
     public ToolAction BeginAction(string target, string requestId, string operation, string expectedSha256,
         string? workspacePath = null, bool requireApproval = false, string? proposedText = null,

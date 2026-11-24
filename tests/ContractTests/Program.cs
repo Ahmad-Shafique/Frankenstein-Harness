@@ -89,6 +89,12 @@ try
         return;
     }
 
+    if (args is ["--artifacts", var artifactDirectory])
+    {
+        await ArtifactContracts.RunAsync(artifactDirectory, Check);
+        return;
+    }
+
     if (args is ["--critical-policy", var journalDirectory])
     {
         QueueContracts.Run(Check);
@@ -184,6 +190,7 @@ try
         UsageContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "usage-contract"), Check);
         CommentContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "comment-contract"), Check);
         PermissionContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "permission-contract"), Check);
+        await ArtifactContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "artifact-contract"), Check);
         StaffingContracts.VerifyOwnership(Path.Combine(Path.GetDirectoryName(fixture)!, "staffing-contract"), Check);
         StaffingContracts.VerifyProgress(Path.Combine(Path.GetDirectoryName(fixture)!, "staffing-progress"), Check);
         await StaffingContracts.VerifyPlannerFenceAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "planner-fence"), Check);
