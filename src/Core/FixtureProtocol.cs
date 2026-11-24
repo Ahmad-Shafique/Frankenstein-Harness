@@ -53,6 +53,8 @@ public sealed record ToolAction(Guid Id, Guid RunId, string Target, long Generat
     string? ContributionId = null, string? ToolCallId = null, string? ToolName = null, string? ArgumentsJson = null,
     string? ReadSha256 = null);
 
+public sealed record UndoPreview(ToolAction? Action, string Status, string Message);
+
 public static class FixtureProtocol
 {
     public const string PipeName = "CustomHarness.Fixture.V1";

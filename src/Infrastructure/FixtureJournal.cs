@@ -286,7 +286,7 @@ public sealed class FixtureJournal
             if (text == "/charge" || text.StartsWith("/charge ", StringComparison.Ordinal))
                 return ReconcileCharge(command.Id, text, run);
             if (text == "/help")
-                return new("/goal <text>, /run-csv, /run-csv-live, /plan-project <goal>, /execute-plan \"<absolute .exe>\" [args], /status, /tasks, /task <id>, /workers, /estimate task:<id> <remaining-minutes>, /estimate-review task:<id> <remaining-minutes>, /deadline, /planning, /usage, /price [list|history|set], /charge <attempt> <amount> <currency>, /report, /budget, /models, /model, /profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /app-profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /providers, /provider add-deepseek|add-deepseek-manual|add-zai <id> <credential-target>, /provider add|add-manual <factory> <id> <credential-target>, /provider set-models <id> [models], /provider capacity <id> <1..20|none>, /provider refresh <id>, /extension list|skills|skill load <contribution-id>|enable|disable|trust|untrust|deny|import|changes, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /help, /steer planner|task:<id> <message>. Use none to clear a fallback; project fallbacks otherwise inherit application settings. Plain text adds direction." + Announced(), run);
+                return new("/goal <text>, /run-csv, /run-csv-live, /plan-project <goal>, /execute-plan \"<absolute .exe>\" [args], /status, /tasks, /task <id>, /workers, /estimate task:<id> <remaining-minutes>, /estimate-review task:<id> <remaining-minutes>, /deadline, /planning, /usage, /price [list|history|set], /charge <attempt> <amount> <currency>, /report, /budget, /models, /model, /profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /app-profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /providers, /provider add-deepseek|add-deepseek-manual|add-zai <id> <credential-target>, /provider add|add-manual <factory> <id> <credential-target>, /provider set-models <id> [models], /provider capacity <id> <1..20|none>, /provider refresh <id>, /extension list|skills|skill load <contribution-id>|enable|disable|trust|untrust|deny|import|changes, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /undo <id>, /undo apply <id>, /help, /steer planner|task:<id> <message>. Use none to clear a fallback; project fallbacks otherwise inherit application settings. Plain text adds direction." + Announced(), run);
             if (text == "/task" || text.StartsWith("/task ", StringComparison.Ordinal))
                 return InspectTask(text, run);
             if (text == "/workers" || text.StartsWith("/workers ", StringComparison.Ordinal))
@@ -332,6 +332,8 @@ public sealed class FixtureJournal
             }
             if (text.StartsWith("/approve ", StringComparison.Ordinal) || text.StartsWith("/deny ", StringComparison.Ordinal))
                 return DecideApproval(command.Id, text, run);
+            if (text == "/undo" || text.StartsWith("/undo ", StringComparison.Ordinal))
+                return UndoAction(command.Id, text, run);
             if (text is "/pause" or "/resume" or "/cancel" || text.StartsWith("/cancel ", StringComparison.Ordinal))
                 return ChangeLifecycle(command.Id, text, run);
             if (text == "/providers")
@@ -2331,11 +2333,96 @@ public sealed class FixtureJournal
         }
     }
 
-    private static bool MatchesFileSha256(string path, string expected)
+    private static bool MatchesFileSha256(string path, string expected) =>
+        SameHash(FileSha256(path), expected);
+
+    private static string? FileSha256(string? path) =>
+        path != null && File.Exists(path)
+            ? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path)))
+            : null;
+
+    private static bool SameHash(string? left, string? right) =>
+        string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Classifies a settled file action for an auditable scoped restore; it never changes the file.</summary>
+    public UndoPreview PreviewUndo(Guid actionId)
     {
-        if (!File.Exists(path)) return false;
-        var observed = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path)));
-        return string.Equals(observed, expected, StringComparison.OrdinalIgnoreCase);
+        lock (gate) return PreviewUndoCore(actionId);
+    }
+
+    private UndoPreview PreviewUndoCore(Guid actionId)
+    {
+        var action = (state.Actions ?? []).SingleOrDefault(item => item.Id == actionId && item.RunId == state.Run?.Id);
+        if (action == null) return new(null, "Unknown", "No matching action for the selected run.");
+        if (action.ToolCallId != null)
+            return new(action, "NotUndoable", "Extension tool intents have no file effect to restore.");
+        if (action.VerifiedSha256 == null)
+            return new(action, "NotUndoable", "The write has not settled; deny a pending approval instead.");
+        if (action.WorkspacePath == null || action.OriginalText == null || action.OriginalSha256 == null)
+            return new(action, "NotUndoable", "The action does not record the original content to restore.");
+        var current = FileSha256(action.WorkspacePath);
+        if (SameHash(current, action.OriginalSha256))
+            return new(action, "AlreadyOriginal", "The file already matches the recorded original; nothing to undo.");
+        if (SameHash(current, action.ExpectedSha256))
+            return new(action, "Restorable", $"/undo apply {action.Id:D} restores {action.WorkspacePath} to SHA-256 {action.OriginalSha256}.");
+        return new(action, "Conflict", current == null
+            ? $"The workspace file {action.WorkspacePath} is missing; restore it externally before undoing."
+            : $"The file changed after the write (SHA-256 {current} matches neither the recorded write nor the original); resolve the external edit before undoing.");
+    }
+
+    /// <summary>
+    /// Undoes one settled file action through a user-initiated journal path: a fresh read-hash check, a durable
+    /// reversal action, the restored content, and its settlement. BeginAction cannot be reused because a reversal
+    /// is not model-originated.
+    /// </summary>
+    private Reply UndoAction(Guid commandId, string text, FixtureRun? run)
+    {
+        var parts = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length is < 2 or > 3 || (parts.Length == 3 && parts[1] != "apply"))
+            return new("Use /undo <action-id> to preview, or /undo apply <action-id> to restore.", run);
+        var apply = parts.Length == 3;
+        if (!Guid.TryParse(parts[apply ? 2 : 1], out var id))
+            return new("Use /undo <action-id> to preview, or /undo apply <action-id> to restore.", run);
+        var preview = PreviewUndoCore(id);
+        if (preview.Action == null) return new(preview.Message, run);
+        if (!apply || preview.Status != "Restorable") return new(preview.Message, run);
+        if (run == null || run.Steps == 20 || run.Lifecycle is not (RunLifecycle.Running or RunLifecycle.Paused))
+            return new("Undo needs the selected active run.", run);
+        var undone = preview.Action;
+        if (undone.WorkspacePath == null || undone.OriginalText == null || undone.OriginalSha256 == null)
+            return new("The action does not record the original content to restore.", run);
+        var restoredBytes = Encoding.UTF8.GetBytes(undone.OriginalText);
+        var restoredHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(restoredBytes));
+        if (!SameHash(restoredHash, undone.OriginalSha256))
+            return new("The recorded original content does not match its hash; restore the file externally.", run);
+
+        var actions = (state.Actions ?? []).ToArray();
+        var generation = state.Bindings?.GetValueOrDefault(undone.BindingTarget ?? undone.Target)?.Generation
+            ?? undone.Generation;
+        var reversal = new ToolAction(Guid.NewGuid(), run.Id, undone.Target, generation, undone.AttemptId,
+            $"undo {undone.Id:D}", undone.OriginalSha256, Approval: ApprovalDecision.NotRequired,
+            WorkspacePath: undone.WorkspacePath, ProposedText: undone.OriginalText,
+            OriginalSha256: undone.ExpectedSha256, ReadSha256: undone.ExpectedSha256);
+        run = Append(run, "Undo reversal", undone.Operation, undone.BindingTarget ?? undone.Target, actionId: reversal.Id);
+        SaveWithStaffing(state with { Run = run, Actions = [.. actions, reversal] });
+        File.WriteAllBytes(undone.WorkspacePath, restoredBytes);
+        var observed = FileSha256(undone.WorkspacePath);
+        if (!SameHash(observed, undone.OriginalSha256))
+            throw new InvalidDataException("The restored file does not match its recorded original hash.");
+        reversal = reversal with { VerifiedSha256 = observed };
+        actions = (state.Actions ?? []).ToArray();
+        var settled = Array.FindIndex(actions, item => item.Id == reversal.Id);
+        if (settled < 0) throw new InvalidOperationException("The reversal action disappeared before settlement.");
+        actions[settled] = reversal;
+        run = Append(run, "Tool settled", undone.Operation, undone.BindingTarget ?? undone.Target, actionId: reversal.Id);
+        var reply = new Reply($"Restored {undone.WorkspacePath} to SHA-256 {undone.OriginalSha256} as {reversal.Id:D}.", run);
+        SaveWithStaffing(state with
+        {
+            Run = run,
+            Actions = actions,
+            Receipts = new(state.Receipts) { [commandId] = reply }
+        });
+        return reply;
     }
 
     /// <summary>Atomically records model tool calls as approval-gated extension actions; it never invokes an extension.</summary>

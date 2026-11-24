@@ -7,6 +7,7 @@ internal static class UsageContracts
     {
         VerifyApproval(Path.Combine(directory, "approvals"), check);
         VerifyStaleRead(Path.Combine(directory, "stale-read"), check);
+        VerifyUndo(Path.Combine(directory, "undo"), check);
         VerifyCosts(Path.Combine(directory, "costs"), check);
         VerifyStreamingReplay(Path.Combine(directory, "streaming"), check);
         VerifyHistoryFilters(Path.Combine(directory, "history"), check);
@@ -361,6 +362,76 @@ internal static class UsageContracts
         journal.MarkInvoked(attempt.Id);
         journal.FinishAttempt(attempt.Id, AttemptOutcome.Succeeded, new("fixture", $"request-{task}", null));
     }
+
+    private static void VerifyUndo(string directory, Action<bool, string> check)
+    {
+        var journal = new FixtureJournal(directory, coding: true);
+        journal.StartCoding();
+        var model = new ModelRoute("fixture", "model");
+        journal.SetCatalog([model]);
+        const string original = "id,name\n";
+        const string written = "id,name,note\n";
+
+        var target = Path.Combine(directory, "proposal.schema");
+        File.WriteAllText(target, original);
+        BeginSucceededAttempt(journal, model, "edit");
+        var action = journal.BeginAction("task:edit", "request-edit", "write proposal", Hash(written),
+            target, requireApproval: false, proposedText: written,
+            originalSha256: Hash(original), originalText: original);
+        File.WriteAllText(target, written);
+        journal.SettleAction(action.Id, Hash(written));
+
+        var unknown = journal.Execute(new(Guid.NewGuid(), $"/undo {Guid.NewGuid()}"));
+        var preview = journal.Execute(new(Guid.NewGuid(), $"/undo {action.Id:D}"));
+        check(unknown.Message.Contains("No matching action", StringComparison.Ordinal) &&
+            preview.Message.Contains("restores", StringComparison.Ordinal) &&
+            preview.Message.Contains("SHA-256", StringComparison.Ordinal) &&
+            File.ReadAllText(target) == written,
+            "an undo preview describes the scoped restore without changing the file");
+
+        var applyId = Guid.NewGuid();
+        var apply = journal.Execute(new(applyId, $"/undo apply {action.Id:D}"));
+        var replay = journal.Execute(new(applyId, $"/undo apply {action.Id:D}"));
+        var reversal = journal.ActionsFor("task:edit").Single(item => item.Operation == $"undo {action.Id:D}");
+        var resumed = false;
+        try { journal.BeginBoundAttempt(model, "worker", "edit"); resumed = true; }
+        catch (InvalidOperationException) { }
+        check(ReferenceEquals(apply, replay) && File.ReadAllText(target) == original &&
+            reversal.VerifiedSha256 == Hash(original) && reversal.OriginalSha256 == Hash(written) &&
+            resumed && apply.Message.Contains("Restored", StringComparison.Ordinal),
+            "a settled worker edit is restored as one auditable settled reversal and replays its receipt");
+
+        var already = journal.Execute(new(Guid.NewGuid(), $"/undo {action.Id:D}"));
+        var alreadyApply = journal.Execute(new(Guid.NewGuid(), $"/undo apply {action.Id:D}"));
+        check(already.Message.Contains("already matches", StringComparison.Ordinal) &&
+            alreadyApply.Message.Contains("already matches", StringComparison.Ordinal) &&
+            File.ReadAllText(target) == original,
+            "an already-restored file is refused without another reversal");
+
+        var conflictPath = Path.Combine(directory, "conflict.schema");
+        const string baseText = "a,b\n";
+        const string workerText = "a,b,c\n";
+        const string userText = "a,b,c,d\n";
+        File.WriteAllText(conflictPath, baseText);
+        BeginSucceededAttempt(journal, model, "conflict");
+        var second = journal.BeginAction("task:conflict", "request-conflict", "write proposal", Hash(workerText),
+            conflictPath, requireApproval: false, proposedText: workerText,
+            originalSha256: Hash(baseText), originalText: baseText);
+        File.WriteAllText(conflictPath, workerText);
+        journal.SettleAction(second.Id, Hash(workerText));
+        File.WriteAllText(conflictPath, userText);
+
+        var conflictPreview = journal.Execute(new(Guid.NewGuid(), $"/undo {second.Id:D}"));
+        var conflictApply = journal.Execute(new(Guid.NewGuid(), $"/undo apply {second.Id:D}"));
+        check(conflictPreview.Message.Contains("changed after the write", StringComparison.Ordinal) &&
+            conflictApply.Message.Contains("resolve the external edit", StringComparison.Ordinal) &&
+            File.ReadAllText(conflictPath) == userText &&
+            journal.ActionsFor("task:conflict").Length == 1,
+            "an external edit after the worker write is shown as a conflict and the user's edit survives a refused undo");
+    }
+
+    private static string Hash(string value) => Convert.ToHexString(
+        System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(value)));
 
     private static void Throws(Action action, string message)
     {
