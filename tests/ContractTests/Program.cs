@@ -1,141 +1,157 @@
 using Harness.Core;
 using Harness.Providers;
 
-if (args is ["--provider-crash-server", var state, var pipe])
-{
-    await DeepSeekContracts.RunCrashServerAsync(state, pipe);
-    return;
-}
-
-if (args is ["--candidate-repair", var candidateRepairFixture])
-{
-    await CodingRunContracts.RunAsync(candidateRepairFixture, Check);
-    return;
-}
-
-if (args is ["--project-candidate-repair", var projectRepairFixture])
-{
-    await ProjectCandidateRepairContracts.RunAsync(projectRepairFixture, Check);
-    return;
-}
-
-if (args is ["--task-publication-crash", var recoveryState, var recoveryPipe, var recoveryBoundary])
-{
-    await ProjectRecoveryContracts.ServePublicationFixtureAsync(recoveryState, recoveryPipe, recoveryBoundary, default);
-    return;
-}
-
-if (args is ["--context-window-rejection", var contextRepository])
-{
-    await DeepSeekContracts.VerifyContextWindowRejectionAsync(contextRepository, Check);
-    return;
-}
-
-if (args is ["--provider-secrets", var providerConfigurationDirectory])
-{
-    await DeepSeekContracts.VerifyConfigurationAsync(providerConfigurationDirectory, Check);
-    return;
-}
-
-if (args is ["--zai-provider", var zaiProviderDirectory])
-{
-    await ZaiContracts.RunAsync(zaiProviderDirectory, Check);
-    return;
-}
-
-if (args is ["--critical-policy", var journalDirectory])
-{
-    QueueContracts.Run(Check);
-    StaffingContracts.Run(Check);
-    StaffingContracts.VerifyOwnership(Path.Combine(journalDirectory, "staffing"), Check);
-    UsageContracts.Run(journalDirectory, Check);
-    return;
-}
-
-if (args is ["--project-planning", var projectJournalDirectory, var projectRepository])
-{
-    await StaffingContracts.VerifyProjectPlanningAsync(projectJournalDirectory, projectRepository, Check);
-    return;
-}
-
-if (args is ["--task-effort", var effortJournalDirectory])
-{
-    StaffingContracts.VerifyRemainingEffortUpdates(effortJournalDirectory, Check);
-    return;
-}
-
-if (args is ["--policy-publication-recovery", var policyRecoveryDirectory])
-{
-    await ProjectRecoveryContracts.VerifyPolicyChangeDuringPublicationAsync(policyRecoveryDirectory, Check);
-    return;
-}
-
-if (args is ["--project-recovery", var recoveryRepository, var recoveryDirectory])
-{
-    await ProjectRecoveryContracts.VerifyFinalCheckPathAsync(recoveryRepository, recoveryDirectory, Check);
-    return;
-}
-
-if (args is ["--publication-interruption", var repository, var directory])
-{
-    await ProjectRecoveryContracts.VerifyPublicationInterruptionAsync(repository, directory, Check);
-    return;
-}
-
-var catalog = new ModelCatalog();
-var left = new FixtureConnection("left");
-var right = new FixtureConnection("right");
-var snapshots = await Task.WhenAll(catalog.RefreshAsync(left), catalog.RefreshAsync(right));
-Check(snapshots.All(snapshot => snapshot.Models.Count == 2), "pagination");
-var shared = snapshots.Select(snapshot => snapshot.Models.Single(entry => entry.DisplayName == "Shared")).ToArray();
-Check(shared.Select(entry => entry.Route).Distinct().Count() == 2, "connection-scoped identity");
-var route = shared[1].Route;
-IModelConnection routedConnection = new[] { left, right }.Single(connection => connection.Id == route.ConnectionId);
-var turn = await routedConnection.TurnAsync(route.ModelId, "hello", default);
-Check(turn.Text == "right/standard: hello", "exact fixture turn");
-right.FailSecondPage = true;
+// An unhandled exception prints only the first line of its message, which hid the
+// cause of multi-line Git failures. Report the complete failure and fail through the exit code.
 try
 {
-    await catalog.RefreshAsync(right);
-    throw new Exception("Expected the second page to fail.");
-}
-catch (IOException)
-{
-    Check(ReferenceEquals(snapshots[1], catalog.Get(right.Id)), "failed refresh preserves snapshot");
-}
+    if (args is ["--provider-crash-server", var state, var pipe])
+    {
+        await DeepSeekContracts.RunCrashServerAsync(state, pipe);
+        return;
+    }
 
-await DeepSeekContracts.RunAsync(Check);
-await ZaiContracts.RunAsync(Path.Combine(Path.GetTempPath(), $"harness-zai-contract-{Guid.NewGuid():N}"), Check);
-await ModelContextContracts.RunAsync(Path.Combine(Path.GetTempPath(), "harness-context-contract"), Check);
-await ModelCapabilityContracts.RunAsync(Path.Combine(Path.GetTempPath(), $"harness-capability-contract-{Guid.NewGuid():N}"), Check);
-ModelProfileContracts.Run(Path.Combine(Path.GetTempPath(), $"harness-profile-contract-{Guid.NewGuid():N}"), Check);
-ExtensionCommandContracts.Run(Path.Combine(Path.GetTempPath(), $"harness-extension-contract-{Guid.NewGuid():N}"), Check);
-QueueContracts.Run(Check);
-StaffingContracts.Run(Check);
-await StaffingContracts.VerifyProviderConcurrencyAsync(Check);
-StaffingContracts.VerifyPreRunWorkerControls(
-    Path.Combine(Path.GetTempPath(), $"harness-pre-run-workers-{Guid.NewGuid():N}"), Check);
-StaffingContracts.VerifyRemainingEffortUpdates(
-    Path.Combine(Path.GetTempPath(), $"harness-task-effort-{Guid.NewGuid():N}"), Check);
-if (args is [var fixture])
+    if (args is ["--candidate-repair", var candidateRepairFixture])
+    {
+        await CodingRunContracts.RunAsync(candidateRepairFixture, Check);
+        return;
+    }
+
+    if (args is ["--project-candidate-repair", var projectRepairFixture])
+    {
+        await ProjectCandidateRepairContracts.RunAsync(projectRepairFixture, Check);
+        return;
+    }
+
+    if (args is ["--task-publication-crash", var recoveryState, var recoveryPipe, var recoveryBoundary])
+    {
+        await ProjectRecoveryContracts.ServePublicationFixtureAsync(recoveryState, recoveryPipe, recoveryBoundary, default);
+        return;
+    }
+
+    if (args is ["--context-window-rejection", var contextRepository])
+    {
+        await DeepSeekContracts.VerifyContextWindowRejectionAsync(contextRepository, Check);
+        return;
+    }
+
+    if (args is ["--provider-secrets", var providerConfigurationDirectory])
+    {
+        await DeepSeekContracts.VerifyConfigurationAsync(providerConfigurationDirectory, Check);
+        return;
+    }
+
+    if (args is ["--provider-run", var providerRepository])
+    {
+        await DeepSeekContracts.VerifyRunAsync(providerRepository, Check);
+        return;
+    }
+
+    if (args is ["--zai-provider", var zaiProviderDirectory])
+    {
+        await ZaiContracts.RunAsync(zaiProviderDirectory, Check);
+        return;
+    }
+
+    if (args is ["--critical-policy", var journalDirectory])
+    {
+        QueueContracts.Run(Check);
+        StaffingContracts.Run(Check);
+        StaffingContracts.VerifyOwnership(Path.Combine(journalDirectory, "staffing"), Check);
+        UsageContracts.Run(journalDirectory, Check);
+        return;
+    }
+
+    if (args is ["--project-planning", var projectJournalDirectory, var projectRepository])
+    {
+        await StaffingContracts.VerifyProjectPlanningAsync(projectJournalDirectory, projectRepository, Check);
+        return;
+    }
+
+    if (args is ["--task-effort", var effortJournalDirectory])
+    {
+        StaffingContracts.VerifyRemainingEffortUpdates(effortJournalDirectory, Check);
+        return;
+    }
+
+    if (args is ["--policy-publication-recovery", var policyRecoveryDirectory])
+    {
+        await ProjectRecoveryContracts.VerifyPolicyChangeDuringPublicationAsync(policyRecoveryDirectory, Check);
+        return;
+    }
+
+    if (args is ["--project-recovery", var recoveryRepository, var recoveryDirectory])
+    {
+        await ProjectRecoveryContracts.VerifyFinalCheckPathAsync(recoveryRepository, recoveryDirectory, Check);
+        return;
+    }
+
+    if (args is ["--publication-interruption", var repository, var directory])
+    {
+        await ProjectRecoveryContracts.VerifyPublicationInterruptionAsync(repository, directory, Check);
+        return;
+    }
+
+    var catalog = new ModelCatalog();
+    var left = new FixtureConnection("left");
+    var right = new FixtureConnection("right");
+    var snapshots = await Task.WhenAll(catalog.RefreshAsync(left), catalog.RefreshAsync(right));
+    Check(snapshots.All(snapshot => snapshot.Models.Count == 2), "pagination");
+    var shared = snapshots.Select(snapshot => snapshot.Models.Single(entry => entry.DisplayName == "Shared")).ToArray();
+    Check(shared.Select(entry => entry.Route).Distinct().Count() == 2, "connection-scoped identity");
+    var route = shared[1].Route;
+    IModelConnection routedConnection = new[] { left, right }.Single(connection => connection.Id == route.ConnectionId);
+    var turn = await routedConnection.TurnAsync(route.ModelId, "hello", default);
+    Check(turn.Text == "right/standard: hello", "exact fixture turn");
+    right.FailSecondPage = true;
+    try
+    {
+        await catalog.RefreshAsync(right);
+        throw new Exception("Expected the second page to fail.");
+    }
+    catch (IOException)
+    {
+        Check(ReferenceEquals(snapshots[1], catalog.Get(right.Id)), "failed refresh preserves snapshot");
+    }
+
+    await DeepSeekContracts.RunAsync(Check);
+    await ZaiContracts.RunAsync(Path.Combine(Path.GetTempPath(), $"harness-zai-contract-{Guid.NewGuid():N}"), Check);
+    await ModelContextContracts.RunAsync(Path.Combine(Path.GetTempPath(), "harness-context-contract"), Check);
+    await ModelCapabilityContracts.RunAsync(Path.Combine(Path.GetTempPath(), $"harness-capability-contract-{Guid.NewGuid():N}"), Check);
+    ModelProfileContracts.Run(Path.Combine(Path.GetTempPath(), $"harness-profile-contract-{Guid.NewGuid():N}"), Check);
+    ExtensionCommandContracts.Run(Path.Combine(Path.GetTempPath(), $"harness-extension-contract-{Guid.NewGuid():N}"), Check);
+    QueueContracts.Run(Check);
+    StaffingContracts.Run(Check);
+    await StaffingContracts.VerifyProviderConcurrencyAsync(Check);
+    StaffingContracts.VerifyPreRunWorkerControls(
+        Path.Combine(Path.GetTempPath(), $"harness-pre-run-workers-{Guid.NewGuid():N}"), Check);
+    StaffingContracts.VerifyRemainingEffortUpdates(
+        Path.Combine(Path.GetTempPath(), $"harness-task-effort-{Guid.NewGuid():N}"), Check);
+    if (args is [var fixture])
+    {
+        await GitContracts.RunAsync(fixture, Check);
+        await CodingRunContracts.RunAsync(fixture, Check);
+        await ProjectRecoveryContracts.RunAsync(fixture, Check);
+        await DeepSeekContracts.VerifyRunAsync(fixture, Check);
+        await DeepSeekContracts.VerifyRunAsync(fixture, Check, manual: true);
+        await DeepSeekContracts.VerifyContextWindowRejectionAsync(fixture, Check);
+        await DeepSeekContracts.VerifyCancellationAsync(fixture, Check);
+        await DeepSeekContracts.VerifyDispatchCrashAsync(fixture, Check);
+        await DeepSeekContracts.VerifyProposalAsync(Path.GetDirectoryName(fixture)!, Check);
+        await DeepSeekContracts.VerifyConfigurationAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "provider-contract"), Check);
+        await DeepSeekContracts.VerifyStartupDiscoveryAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "provider-startup"), Check);
+        UsageContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "usage-contract"), Check);
+        StaffingContracts.VerifyOwnership(Path.Combine(Path.GetDirectoryName(fixture)!, "staffing-contract"), Check);
+        StaffingContracts.VerifyProgress(Path.Combine(Path.GetDirectoryName(fixture)!, "staffing-progress"), Check);
+        await StaffingContracts.VerifyPlannerFenceAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "planner-fence"), Check);
+        await StaffingContracts.VerifyProjectPlanningAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "project-planning"), fixture, Check);
+        await ProjectCandidateRepairContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "project-candidate-repair"), Check);
+    }
+}
+catch (Exception error)
 {
-    await GitContracts.RunAsync(fixture, Check);
-    await CodingRunContracts.RunAsync(fixture, Check);
-    await ProjectRecoveryContracts.RunAsync(fixture, Check);
-    await DeepSeekContracts.VerifyRunAsync(fixture, Check);
-    await DeepSeekContracts.VerifyRunAsync(fixture, Check, manual: true);
-    await DeepSeekContracts.VerifyContextWindowRejectionAsync(fixture, Check);
-    await DeepSeekContracts.VerifyCancellationAsync(fixture, Check);
-    await DeepSeekContracts.VerifyDispatchCrashAsync(fixture, Check);
-    await DeepSeekContracts.VerifyProposalAsync(Path.GetDirectoryName(fixture)!, Check);
-    await DeepSeekContracts.VerifyConfigurationAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "provider-contract"), Check);
-    await DeepSeekContracts.VerifyStartupDiscoveryAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "provider-startup"), Check);
-    UsageContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "usage-contract"), Check);
-    StaffingContracts.VerifyOwnership(Path.Combine(Path.GetDirectoryName(fixture)!, "staffing-contract"), Check);
-    StaffingContracts.VerifyProgress(Path.Combine(Path.GetDirectoryName(fixture)!, "staffing-progress"), Check);
-    await StaffingContracts.VerifyPlannerFenceAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "planner-fence"), Check);
-    await StaffingContracts.VerifyProjectPlanningAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "project-planning"), fixture, Check);
-    await ProjectCandidateRepairContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "project-candidate-repair"), Check);
+    Console.Error.WriteLine(error);
+    Environment.ExitCode = 1;
 }
 
 static void Check(bool passed, string name)
