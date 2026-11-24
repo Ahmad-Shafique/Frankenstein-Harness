@@ -73,6 +73,9 @@ public enum IsolationRequirement { None, Optional, Required }
 
 public sealed record SandboxBackend(string Id, bool Available, string[] MissingPrerequisites);
 
+public sealed record AssistanceSession(Guid Id, Guid RunId, string Tool, string Scope, long Generation,
+    string Owner, string[] KnownReferences, DateTimeOffset CreatedAt, DateTimeOffset? ClosedAt = null);
+
 public static class FixtureProtocol
 {
     public const string PipeName = "CustomHarness.Fixture.V1";

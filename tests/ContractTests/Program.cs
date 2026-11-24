@@ -131,6 +131,12 @@ try
         return;
     }
 
+    if (args is ["--assistance", var assistanceDirectory])
+    {
+        AssistanceContracts.Run(assistanceDirectory, Check);
+        return;
+    }
+
     if (args is ["--critical-policy", var journalDirectory])
     {
         QueueContracts.Run(Check);
@@ -233,6 +239,7 @@ try
         IsolationContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "isolation-contract"), Check);
         await GoalJudgeContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "goal-judge-contract"), Check);
         await ToolResultContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "tool-result-contract"), Check);
+        AssistanceContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "assistance-contract"), Check);
         StaffingContracts.VerifyOwnership(Path.Combine(Path.GetDirectoryName(fixture)!, "staffing-contract"), Check);
         StaffingContracts.VerifyProgress(Path.Combine(Path.GetDirectoryName(fixture)!, "staffing-progress"), Check);
         await StaffingContracts.VerifyPlannerFenceAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "planner-fence"), Check);

@@ -17,7 +17,7 @@ public sealed class FixtureJournal
         string[]? ExtensionHookReceipts = null, PlanComment[]? Comments = null, PermissionRule[]? Permissions = null,
         Artifact[]? Artifacts = null, GoalVerdict[]? Verdicts = null, WorkflowDefinition[]? Workflows = null,
         Dictionary<string, IsolationRequirement>? IsolationRequirements = null, SandboxBackend[]? SandboxBackends = null,
-        bool GoalReviewRequired = false);
+        bool GoalReviewRequired = false, AssistanceSession[]? AssistanceSessions = null);
 
     public sealed record WorkerCandidate(string Task, string Base, string Commit, string Worktree);
     public sealed record PlanRevisionSnapshot(int Revision, long PolicyRevision, string RequestId,
@@ -3021,6 +3021,122 @@ public sealed class FixtureJournal
             string.Join("; ", backends.Select(backend =>
                 $"{backend.Id} (missing: {string.Join(", ", backend.MissingPrerequisites)})"));
         return $"isolation is required for {target} but no sandbox backend is available ({missing})";
+    }
+
+    /// <summary>
+    /// Assistance sessions: opt-in per-run browser/desktop tool sessions with scoped references,
+    /// navigation generations, and user takeover of interactive control.
+    /// </summary>
+    public AssistanceSession StartAssistanceSession(string tool, string scope)
+    {
+        lock (gate)
+        {
+            var run = state.Run ?? throw new InvalidOperationException("No coding run.");
+            if ((state.AssistanceSessions ?? []).Any(session =>
+                session.RunId == run.Id && session.ClosedAt == null))
+                throw new InvalidOperationException("An assistance session is already active for this run.");
+            var session = new AssistanceSession(Guid.NewGuid(), run.Id, tool, scope, 1,
+                run.Id.ToString(), ["node-1", "node-2"], DateTimeOffset.UtcNow);
+            Save(state with
+            {
+                AssistanceSessions = [.. (state.AssistanceSessions ?? []), session],
+                Run = Append(run, "Assistance session", $"{tool} · scope {scope} · generation 1")
+            });
+            return session;
+        }
+    }
+
+    private (AssistanceSession Session, AssistanceSession[] All) ActiveAssistanceSession(Guid sessionId)
+    {
+        var run = state.Run ?? throw new InvalidOperationException("No coding run.");
+        var sessions = (state.AssistanceSessions ?? []).ToArray();
+        var index = Array.FindIndex(sessions, session =>
+            session.Id == sessionId && session.RunId == run.Id && session.ClosedAt == null);
+        if (index < 0) throw new InvalidOperationException("No matching active assistance session.");
+        return (sessions[index], sessions);
+    }
+
+    /// <summary>Acts on one accessibility reference; stale references after navigation and user takeover are refused.</summary>
+    public AssistanceSession ActOnReference(Guid sessionId, string reference, string operation)
+    {
+        lock (gate)
+        {
+            var (session, sessions) = ActiveAssistanceSession(sessionId);
+            var run = state.Run!;
+            if (session.Owner == "user")
+                throw new InvalidOperationException("The user has control of this session; wait for release before acting.");
+            if (!session.KnownReferences.Contains(reference, StringComparer.Ordinal))
+                throw new InvalidOperationException(
+                    $"Stale or unknown reference '{reference}'; re-observe the session (generation {session.Generation}) before acting.");
+            var runAfter = Append(run, "Assistance action",
+                $"{operation} on {reference} (generation {session.Generation})", sessionId.ToString());
+            Save(state with { Run = runAfter, AssistanceSessions = sessions });
+            return session;
+        }
+    }
+
+    /// <summary>
+    /// Navigates the session: bumps its generation, invalidates every known reference, and adopts the
+    /// fresh observation of the new page's references reported by the tool.
+    /// </summary>
+    public AssistanceSession NavigateAssistanceSession(Guid sessionId, string to, string[] observedReferences)
+    {
+        lock (gate)
+        {
+            var (session, sessions) = ActiveAssistanceSession(sessionId);
+            var run = state.Run!;
+            var navigated = session with
+            {
+                Generation = session.Generation + 1,
+                KnownReferences = [.. observedReferences]
+            };
+            sessions[Array.IndexOf(sessions, session)] = navigated;
+            Save(state with
+            {
+                AssistanceSessions = sessions,
+                Run = Append(run, "Assistance navigated",
+                    $"{to} (generation {navigated.Generation}, {observedReferences.Length} references)",
+                    sessionId.ToString())
+            });
+            return navigated;
+        }
+    }
+
+    /// <summary>Transfers interactive control: the user takes over, or the run regains it on release.</summary>
+    public AssistanceSession SetAssistanceOwner(Guid sessionId, string owner)
+    {
+        lock (gate)
+        {
+            var (session, sessions) = ActiveAssistanceSession(sessionId);
+            var run = state.Run!;
+            if (session.Owner == owner) return session;
+            var updated = session with { Owner = owner };
+            sessions[Array.IndexOf(sessions, session)] = updated;
+            Save(state with
+            {
+                AssistanceSessions = sessions,
+                Run = Append(run, "Assistance ownership", $"{session.Owner} -> {owner}", sessionId.ToString())
+            });
+            return updated;
+        }
+    }
+
+    /// <summary>Closes one session (the tray stop action); its slot frees for a new session.</summary>
+    public AssistanceSession CloseAssistanceSession(Guid sessionId)
+    {
+        lock (gate)
+        {
+            var (session, sessions) = ActiveAssistanceSession(sessionId);
+            var run = state.Run!;
+            var closed = session with { ClosedAt = DateTimeOffset.UtcNow };
+            sessions[Array.IndexOf(sessions, session)] = closed;
+            Save(state with
+            {
+                AssistanceSessions = sessions,
+                Run = Append(run, "Assistance closed", session.Tool, sessionId.ToString())
+            });
+            return closed;
+        }
     }
 
     /// <summary>

@@ -104,6 +104,11 @@ $mutations = @(
        new = 'input = string.Concat(string.Empty, input);';
        expected = 'the next turn for the binding target carries the resolved tool results to the model';
        suite = 'tool-results' },
+    @{ id = 'stale-reference-guard'; path = 'src/Infrastructure/FixtureJournal.cs';
+       old = 'if (!session.KnownReferences.Contains(reference, StringComparer.Ordinal))';
+       new = 'if (false && !session.KnownReferences.Contains(reference, StringComparer.Ordinal))';
+       expected = 'a reference selected before navigation is rejected as stale';
+       suite = 'assistance' },
     @{ id = 'usage-replay'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'if (next == attempts[index]) return;';
        new = 'if (next == attempts[index]) { Save(state with { Attempts = [.. attempts, next] }); return; }';
@@ -173,6 +178,8 @@ foreach ($case in @(@{ id = 'baseline' }) + $selectedMutations) {
             @('"' + $dll + '"','--goal-judge', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } elseif ($case.suite -eq 'tool-results') {
             @('"' + $dll + '"','--tool-results', '"' + (Join-Path $directory.FullName 'fixture') + '"')
+        } elseif ($case.suite -eq 'assistance') {
+            @('"' + $dll + '"','--assistance', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } else {
             @('"' + $dll + '"','--critical-policy', '"' + $journal + '"')
         }
