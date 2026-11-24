@@ -1,3 +1,11 @@
+## Active slice · F09-ISOLATION-HOLD
+
+- **Identity:** branch `feature/f04-stale-edit` (rolling expansion branch). F09 slice 1 verified code is `ff76b8d380fabf6d7f3b63538e921c017ccdfba8` (`Hold isolated tasks until a sandbox backend is discovered`).
+- **Acceptance (slice 1 of the F09 row):** per-target sandbox-isolation requirements (None/Optional/Required) and explicitly discovered `SandboxBackend` records (ID, availability, missing prerequisites) persist in the journal. `BeginBoundAttempt` holds a Required task before dispatch with a durable `Task held` event and a stated reason naming what is missing; a discovered backend with missing prerequisites keeps the hold; an available backend releases the task; Optional tasks and cleared requirements proceed without a backend; requirements and backends survive journal reopen. Git worktrees remain the ownership and integration mechanism.
+- **Verification:** focused isolation suite 6/6 on the first attempt; dirty fixture-path suite green on a fresh fixture (380 PASS, exit 0; `artifacts/evidence/M0/f09-isolation-fixture-green.log`); clean Quick/M1 passed at exactly `ff76b8d` in `f08a` on the first attempt (34/34, `dirty: false`, zero warnings/errors, 380 contract PASS lines, zero failures; receipt `../f08a/artifacts/evidence/M1/7a541fd4793c4860bd51be92bdf92e84/manifest.json`); `isolation-hold` mutant killed with passing baseline at the same SHA (`../f08a/artifacts/evidence/M1/f09-mut-isolation-hold/policy-mutations.json`).
+- **Current limitation:** the backend is an offer, not yet an execution wrapper — no per-task filesystem/network/process/credential scopes at execution, no Docker qualification on Windows, no in-sandbox process-tree cancellation or checkout-integrity check; only `BeginBoundAttempt` gates (the plain `BeginAttempt` path is not gated).
+- **Next action:** continue Wave 2/3 — the F05 judge turn + publication-gate wiring, the F08 result-to-model turn, then F10–F12. Keep the two unsigned original-release Windows rows with the user.
+
 ## Active slice · F07-SESSION-SEARCH
 
 - **Identity:** branch `feature/f04-stale-edit` (rolling expansion branch). F07 slice 1 verified code is `6e8f794f80ebf160f1e3ee3687ec4afe291d134f` (`Search project history with provenance`).
