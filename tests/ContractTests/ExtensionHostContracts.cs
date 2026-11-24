@@ -44,6 +44,7 @@ internal static class ExtensionHostContracts
                 "skill.list" => new[] { new { id = "planning-tools.plan", name = "CSV planning",
                     description = "Choose bounded, verifiable tasks." } },
                 "skill.read" => new { markdown = contributionId == "planning-tools.plan" ? ExtensionSkillMarkdown : "" },
+                "tool.invoke" => new { result = new { value = "alpha" } },
                 "hook.run" => new { message = "hook ran" },
                 _ => throw new InvalidOperationException("Unsupported method " + request.Method + ".")
             };

@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Text;
 using Harness.Core;
 
@@ -1825,7 +1825,7 @@ public sealed class FixtureJournal
                 !(state.Actions ?? []).Any(action => action.RunId == state.Run?.Id &&
                     (action.BindingTarget ?? action.Target).StartsWith("task:", StringComparison.Ordinal) &&
                     unfinished.Contains((action.BindingTarget ?? action.Target)[5..]) &&
-                    (action.ToolCallId == null ? action.VerifiedSha256 == null : action.Approval != ApprovalDecision.Denied));
+                    (UnresolvedToolAction(action)));
         }
     }
 
@@ -1839,7 +1839,7 @@ public sealed class FixtureJournal
                 .Select(candidate => candidate.Task)
                 .Concat((state.Actions ?? []).Where(action => action.RunId == state.Run?.Id &&
                         (action.BindingTarget ?? action.Target).StartsWith("task:", StringComparison.Ordinal) &&
-                        (action.ToolCallId == null ? action.VerifiedSha256 == null : action.Approval != ApprovalDecision.Denied))
+                        (UnresolvedToolAction(action)))
                     .Select(action => (action.BindingTarget ?? action.Target)[5..]));
             return recoverable.Distinct(StringComparer.Ordinal).ToArray();
         }
@@ -2319,10 +2319,7 @@ public sealed class FixtureJournal
                 throw new InvalidOperationException("The previous model turn is unresolved.");
 
             if ((state.Actions ?? []).Any(action => action.RunId == run.Id &&
-                (action.BindingTarget ?? action.Target) == target &&
-                (action.ToolCallId == null
-                    ? action.VerifiedSha256 == null
-                    : action.Approval is ApprovalDecision.Pending or ApprovalDecision.Allowed)))
+                (action.BindingTarget ?? action.Target) == target && UnresolvedToolAction(action)))
                 throw new InvalidOperationException("The previous tool action is unresolved.");
 
             var requested = binding.Pending ?? binding.Effective ?? defaultRoute;
@@ -2683,6 +2680,63 @@ public sealed class FixtureJournal
         lock (gate)
             return (state.Actions ?? []).Where(action => action.RunId == state.Run?.Id && action.Target == target).ToArray();
     }
+
+    /// <summary>Returns one action of the active run, or null when it is unknown.</summary>
+    public ToolAction? FindAction(Guid id)
+    {
+        lock (gate)
+            return (state.Actions ?? []).SingleOrDefault(action => action.Id == id && action.RunId == state.Run?.Id);
+    }
+
+    /// <summary>Records one approved extension tool intent's durable result or error; an identical replay is a no-op.</summary>
+    public ToolAction RecordToolActionResult(Guid actionId, string? resultJson, string? toolError)
+    {
+        lock (gate)
+        {
+            var run = state.Run ?? throw new InvalidOperationException("No coding run.");
+            var actions = (state.Actions ?? []).ToArray();
+            var index = Array.FindIndex(actions, action => action.Id == actionId && action.RunId == run.Id);
+            if (index < 0) throw new InvalidOperationException("Unknown tool action.");
+            var action = actions[index];
+            if (action.ToolCallId == null)
+                throw new InvalidOperationException("Only extension tool intents record tool results.");
+            if (action.Approval != ApprovalDecision.Allowed)
+                throw new InvalidOperationException("Tool action was not approved.");
+            if (action.ToolResultJson != null || action.ToolError != null)
+            {
+                if (action.ToolResultJson == resultJson && action.ToolError == toolError) return action;
+                throw new InvalidOperationException("The tool action already recorded a different result.");
+            }
+            actions[index] = action with { ToolResultJson = resultJson, ToolError = toolError };
+            Save(state with
+            {
+                Run = Append(run, "Tool resolved", $"{action.ToolName} · call {action.ToolCallId}",
+                    action.BindingTarget ?? action.Target, actionId: action.Id),
+                Actions = actions
+            });
+            return actions[index];
+        }
+    }
+
+    /// <summary>Returns the resolved extension tool results recorded for one binding target, in action order.</summary>
+    public ToolAction[] ToolResultsFor(string target)
+    {
+        lock (gate)
+            return (state.Actions ?? []).Where(action => action.RunId == state.Run?.Id &&
+                (action.BindingTarget ?? action.Target) == target && action.ToolCallId != null &&
+                (action.ToolResultJson != null || action.ToolError != null)).ToArray();
+    }
+
+    /// <summary>
+    /// A file action is unresolved until its verified effect; an extension tool intent is unresolved while
+    /// pending, or approved without a recorded result or error. A denied intent never blocks.
+    /// </summary>
+    private static bool UnresolvedToolAction(ToolAction action) =>
+        action.ToolCallId == null ? action.VerifiedSha256 == null
+        : action.Approval == ApprovalDecision.Pending ||
+          (action.Approval == ApprovalDecision.Allowed && !ResolvedToolOutcome(action));
+
+    private static bool ResolvedToolOutcome(ToolAction action) => action.ToolResultJson != null || action.ToolError != null;
 
     public Guid BeginAttempt(Guid operationId, ModelRoute route, string role, string? taskId, string? purpose = null)
     {

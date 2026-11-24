@@ -284,6 +284,33 @@ public sealed class ExtensionRuntime : IDisposable
         return journal.StageExtensionToolCalls(attemptId, bindings);
     }
 
+    /// <summary>
+    /// Dispatches one approved extension tool intent to its pinned extension exactly once over
+    /// HarnessExtension/1 and records its durable result or error. An already-resolved action replays
+    /// its recorded outcome without another call; a failed dispatch leaves the action retryable.
+    /// </summary>
+    public async Task<ToolAction> ResolveToolActionAsync(Guid actionId, CancellationToken cancellationToken = default)
+    {
+        var action = journal.FindAction(actionId) ?? throw new InvalidOperationException("Unknown tool action.");
+        if (action.ToolCallId == null)
+            throw new InvalidOperationException("Only extension tool intents dispatch to their extension.");
+        if (action.Approval == ApprovalDecision.Pending)
+            throw new InvalidOperationException("The tool action awaits an explicit approval.");
+        if (action.Approval != ApprovalDecision.Allowed)
+            throw new InvalidOperationException("The tool action was denied; its refusal is its resolution.");
+        if (action.ToolResultJson != null || action.ToolError != null) return action;
+        var arguments = System.Text.Json.JsonDocument.Parse(action.ArgumentsJson ?? "{}").RootElement.Clone();
+        var response = await ProcessFor(action.ExtensionId!).CallAsync("tool.invoke",
+            new { contributionId = action.ContributionId, callId = action.ToolCallId, name = action.ToolName, arguments },
+            cancellationToken);
+        string? resultJson = null;
+        string? toolError = null;
+        if (response["error"] is { } error) toolError = error.ToJsonString();
+        else if (response["result"] is { } result) resultJson = result.ToJsonString();
+        else resultJson = response.ToJsonString();
+        return journal.RecordToolActionResult(actionId, resultJson, toolError);
+    }
+
     public ExtensionProcess ProcessFor(string id)
     {
         ObjectDisposedException.ThrowIf(disposed, this);

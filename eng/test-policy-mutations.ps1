@@ -69,6 +69,11 @@ $mutations = @(
        new = 'var artifact = journal.SaveArtifact("compacted-input", "", "saved empty instead of the complete input");';
        expected = 'a compacted handoff keeps the complete input as one referenced artifact and sends only the excerpt plus its reference';
        suite = 'artifacts' },
+    @{ id = 'resolved-tool-unblock'; path = 'src/Infrastructure/FixtureJournal.cs';
+       old = '(action.Approval == ApprovalDecision.Allowed && !ResolvedToolOutcome(action))';
+       new = '(action.Approval == ApprovalDecision.Allowed)';
+       expected = 'an approved tool intent dispatches once, records its result durably, and unblocks the binding target';
+       suite = 'extension-tools' },
     @{ id = 'usage-replay'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'if (next == attempts[index]) return;';
        new = 'if (next == attempts[index]) { Save(state with { Attempts = [.. attempts, next] }); return; }';

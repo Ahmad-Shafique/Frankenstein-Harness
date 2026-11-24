@@ -106,6 +106,35 @@ internal static class ExtensionToolContracts
         var conformanceCalls = File.ReadAllLines(log);
         check(ExtensionConformance.ExitCode(conformance) == 0 && conformanceCalls.SequenceEqual(["initialize"]),
             "tool conformance validates the declared schema without listing or executing the extension tool");
+
+        _ = await reopenedRuntime.ExecuteAsync(new(Guid.NewGuid(), "/extension enable fixture-tools"), default);
+        var deniedAttempt = reopenedJournal.BeginBoundAttempt(route, "reviewer", null, tools: definitions);
+        reopenedJournal.MarkInvoked(deniedAttempt.Id);
+        reopenedJournal.FinishAttempt(deniedAttempt.Id, AttemptOutcome.Succeeded,
+            new ModelTurn("", "request-denied", ToolCalls: [new("call-denied", "lookup_value", "{}")]));
+        var stagedDenied = reopenedRuntime.RecordModelToolCalls(deniedAttempt.Id);
+        reopenedJournal.Execute(new(Guid.NewGuid(), $"/deny {stagedDenied[0].Id:D}"));
+        var reviewerUnblocked = reopenedJournal.BeginBoundAttempt(route, "reviewer", null, tools: definitions);
+        check(reviewerUnblocked.BindingGeneration >= 0 && !File.ReadAllLines(log).Contains("tool.invoke"),
+            "a denied tool intent unblocks its target without dispatching the extension");
+
+        var resolutionUnblocked = false;
+        ToolAction resolved, replayedResolution;
+        try
+        {
+            resolved = await reopenedRuntime.ResolveToolActionAsync(staged[0].Id);
+            replayedResolution = await reopenedRuntime.ResolveToolActionAsync(staged[0].Id);
+            resolutionUnblocked = reopenedJournal.BeginBoundAttempt(route, "worker", null, tools: definitions).BindingGeneration >= 0;
+        }
+        catch (InvalidOperationException)
+        {
+            resolved = replayedResolution = reopenedJournal.FindAction(staged[0].Id)!;
+        }
+        var results = reopenedJournal.ToolResultsFor("worker");
+        check(resolved == replayedResolution && resolved.ToolResultJson == "{\"value\":\"alpha\"}" &&
+            resolutionUnblocked && results.Length == 1 && results[0].ToolResultJson == resolved.ToolResultJson &&
+            File.ReadAllLines(log).Count(line => line == "tool.invoke") == 1,
+            "an approved tool intent dispatches once, records its result durably, and unblocks the binding target");
     }
 
     private static void InstallTool(string extensionDirectory, string log)
