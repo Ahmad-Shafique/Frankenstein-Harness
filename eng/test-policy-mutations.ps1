@@ -99,6 +99,11 @@ $mutations = @(
        new = 'if (false && state.GoalReviewRequired && !(state.Verdicts ?? []).Any(item =>';
        expected = 'final publication is refused before an accepted judge verdict';
        suite = 'goal-judge' },
+    @{ id = 'tool-result-delivery'; path = 'src/Coordinator/TrackedModelTurns.cs';
+       old = 'input = BuildToolResultTranscript(pendingResults) + "\n\n" + input;';
+       new = 'input = string.Concat(string.Empty, input);';
+       expected = 'the next turn for the binding target carries the resolved tool results to the model';
+       suite = 'tool-results' },
     @{ id = 'usage-replay'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'if (next == attempts[index]) return;';
        new = 'if (next == attempts[index]) { Save(state with { Attempts = [.. attempts, next] }); return; }';
@@ -166,6 +171,8 @@ foreach ($case in @(@{ id = 'baseline' }) + $selectedMutations) {
             @('"' + $dll + '"','--isolation', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } elseif ($case.suite -eq 'goal-judge') {
             @('"' + $dll + '"','--goal-judge', '"' + (Join-Path $directory.FullName 'fixture') + '"')
+        } elseif ($case.suite -eq 'tool-results') {
+            @('"' + $dll + '"','--tool-results', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } else {
             @('"' + $dll + '"','--critical-policy', '"' + $journal + '"')
         }

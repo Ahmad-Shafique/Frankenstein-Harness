@@ -10,6 +10,10 @@ internal sealed class TrackedModelTurns(ModelRouter router, FixtureJournal? jour
         IReadOnlyList<ModelToolDefinition>? tools = null)
     {
         var handoffInput = input;
+        var toolTarget = taskId == null ? role : $"task:{taskId}";
+        ToolAction[] pendingResults = journal?.PendingToolResults(toolTarget) ?? [];
+        if (pendingResults.Length > 0)
+            input = BuildToolResultTranscript(pendingResults) + "\n\n" + input;
         string? instruction = null;
         if (bounds != null)
         {
@@ -132,9 +136,16 @@ internal sealed class TrackedModelTurns(ModelRouter router, FixtureJournal? jour
             throw;
         }
         journal.FinishAttempt(id, AttemptOutcome.Succeeded, result);
+        if (pendingResults.Length > 0) journal.MarkToolResultsDelivered(toolTarget, id);
         return (attempt.Route, result);
 
         long Estimate(string value) => checked((long)System.Text.Encoding.UTF8.GetByteCount(value) + 256 +
             (bounds?.MaxOutputTokens ?? 0) + ModelToolProtocol.DefinitionBytes(tools));
     }
+
+    private static string BuildToolResultTranscript(IReadOnlyList<ToolAction> results) =>
+        "[resolved tool results]\n" + string.Join("\n", results.Select(result =>
+            result.ToolError != null
+                ? $"call {result.ToolCallId} ({result.ToolName}) failed: {result.ToolError}"
+                : $"call {result.ToolCallId} ({result.ToolName}): {result.ToolResultJson}"));
 }

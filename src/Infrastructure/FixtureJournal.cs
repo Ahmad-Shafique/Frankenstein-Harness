@@ -2940,6 +2940,41 @@ public sealed class FixtureJournal
                 (action.ToolResultJson != null || action.ToolError != null)).ToArray();
     }
 
+    /// <summary>Returns resolved tool results for one target that no model turn has received yet.</summary>
+    public ToolAction[] PendingToolResults(string target)
+    {
+        lock (gate)
+            return (state.Actions ?? []).Where(action => action.RunId == state.Run?.Id &&
+                (action.BindingTarget ?? action.Target) == target && action.ToolCallId != null &&
+                (action.ToolResultJson != null || action.ToolError != null) && action.DeliveredTo == null).ToArray();
+    }
+
+    /// <summary>Marks every resolved tool result for one target as delivered to a model attempt.</summary>
+    public void MarkToolResultsDelivered(string target, Guid attemptId)
+    {
+        lock (gate)
+        {
+            var run = state.Run ?? throw new InvalidOperationException("No coding run.");
+            var actions = (state.Actions ?? []).ToArray();
+            var changed = false;
+            for (var index = 0; index < actions.Length; index++)
+            {
+                var action = actions[index];
+                if (action.RunId != run.Id || (action.BindingTarget ?? action.Target) != target ||
+                    action.ToolCallId == null || action.DeliveredTo != null ||
+                    (action.ToolResultJson == null && action.ToolError == null)) continue;
+                actions[index] = action with { DeliveredTo = attemptId };
+                changed = true;
+            }
+            if (!changed) return;
+            Save(state with
+            {
+                Run = Append(run, "Tool results delivered", $"{target} · attempt {attemptId:D}", target),
+                Actions = actions
+            });
+        }
+    }
+
     /// <summary>Sets one target's sandbox-isolation requirement; Required holds dispatch until a backend is available.</summary>
     public void SetTaskIsolation(string target, IsolationRequirement requirement)
     {
