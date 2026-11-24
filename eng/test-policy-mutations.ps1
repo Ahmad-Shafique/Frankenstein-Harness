@@ -44,7 +44,7 @@ $mutations = @(
        old = 'SummarizeBudget()!.Remaining < reserve'; new = 'SummarizeBudget()!.Remaining < 0';
        expected = 'concurrent workers cannot double-reserve budget' },
     @{ id = 'stale-tool-settlement'; path = 'src/Infrastructure/FixtureJournal.cs';
-       old = 'if (action.Generation != state.Bindings?.GetValueOrDefault(action.Target)?.Generation)';
+       old = 'if (action.Generation != state.Bindings?.GetValueOrDefault(action.BindingTarget ?? action.Target)?.Generation)';
        new = 'if (action.Generation < 0)'; expected = 'Expected Stale tool action.' },
     @{ id = 'usage-replay'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'if (next == attempts[index]) return;';
