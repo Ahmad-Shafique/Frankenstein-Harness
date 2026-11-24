@@ -2303,11 +2303,13 @@ public sealed class FixtureJournal
 
     public ToolAction BeginAction(string target, string requestId, string operation, string expectedSha256,
         string? workspacePath = null, bool requireApproval = false, string? proposedText = null,
-        string? originalSha256 = null, string? originalText = null)
+        string? originalSha256 = null, string? originalText = null, string? readSha256 = null)
     {
         lock (gate)
         {
             var run = state.Run ?? throw new InvalidOperationException("No coding run.");
+            if (readSha256 != null && workspacePath != null && !MatchesFileSha256(workspacePath, readSha256))
+                throw new InvalidOperationException("The file changed after the model read it; read it again before writing.");
             var generation = state.Bindings?.GetValueOrDefault(target)?.Generation;
             var attempt = (state.Attempts ?? []).SingleOrDefault(candidate => candidate.RunId == run.Id &&
                 candidate.BindingTarget == target && candidate.BindingGeneration == generation &&
@@ -2318,7 +2320,8 @@ public sealed class FixtureJournal
                 throw new InvalidOperationException("Tool action was already recorded.");
             var entry = new ToolAction(Guid.NewGuid(), run.Id, target, attempt.BindingGeneration,
                 attempt.Id, operation, expectedSha256, Approval: requireApproval ? ApprovalDecision.Pending : ApprovalDecision.NotRequired,
-                WorkspacePath: workspacePath, ProposedText: proposedText, OriginalSha256: originalSha256, OriginalText: originalText);
+                WorkspacePath: workspacePath, ProposedText: proposedText, OriginalSha256: originalSha256, OriginalText: originalText,
+                ReadSha256: readSha256);
             SaveWithStaffing(state with
             {
                 Run = Append(run, "Tool intent", operation, target, requestId: requestId, actionId: entry.Id),
@@ -2326,6 +2329,13 @@ public sealed class FixtureJournal
             });
             return entry;
         }
+    }
+
+    private static bool MatchesFileSha256(string path, string expected)
+    {
+        if (!File.Exists(path)) return false;
+        var observed = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path)));
+        return string.Equals(observed, expected, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Atomically records model tool calls as approval-gated extension actions; it never invokes an extension.</summary>

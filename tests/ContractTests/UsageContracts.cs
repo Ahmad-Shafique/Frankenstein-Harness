@@ -6,6 +6,7 @@ internal static class UsageContracts
     public static void Run(string directory, Action<bool, string> check)
     {
         VerifyApproval(Path.Combine(directory, "approvals"), check);
+        VerifyStaleRead(Path.Combine(directory, "stale-read"), check);
         VerifyCosts(Path.Combine(directory, "costs"), check);
         VerifyStreamingReplay(Path.Combine(directory, "streaming"), check);
         VerifyHistoryFilters(Path.Combine(directory, "history"), check);
@@ -312,6 +313,53 @@ internal static class UsageContracts
         check(actions.Single(action => action.Id == first.Id) is { Approval: ApprovalDecision.Denied, VerifiedSha256: null } &&
             actions.Single(action => action.Id == second.Id) is { Approval: ApprovalDecision.Allowed, VerifiedSha256: not null },
             "only the approved action can settle after restart");
+    }
+
+    private static void VerifyStaleRead(string directory, Action<bool, string> check)
+    {
+        var journal = new FixtureJournal(directory, coding: true);
+        journal.StartCoding();
+        var model = new ModelRoute("fixture", "model");
+        journal.SetCatalog([model]);
+        var target = Path.Combine(directory, "proposal.schema");
+        const string original = "id,name\n";
+        File.WriteAllText(target, original);
+        var readHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(original)));
+
+        BeginSucceededAttempt(journal, model, "one");
+        var recorded = journal.BeginAction("task:one", "request-one", "write proposal", new string('B', 64),
+            target, requireApproval: true, readSha256: readHash);
+        check(recorded.ReadSha256 == readHash,
+            "a write action records the hash of the content the model read");
+
+        File.WriteAllText(target, "id,name,extra\n");
+        BeginSucceededAttempt(journal, model, "two");
+        var staleRejected = false;
+        try
+        {
+            journal.BeginAction("task:two", "request-two", "write proposal", new string('B', 64),
+                target, requireApproval: true, readSha256: readHash);
+        }
+        catch (InvalidOperationException error) when (error.Message.Contains("read it again", StringComparison.Ordinal))
+        { staleRejected = true; }
+        check(staleRejected && journal.ActionsFor("task:two").Length == 0,
+            "an external edit between the model read and the write is refused until the file is read again");
+
+        var currentHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(File.ReadAllText(target))));
+        BeginSucceededAttempt(journal, model, "three");
+        journal.BeginAction("task:three", "request-three", "write proposal", new string('B', 64),
+            target, requireApproval: true, readSha256: currentHash);
+        check(journal.ActionsFor("task:three").Length == 1,
+            "a fresh read of the changed file admits the write action");
+    }
+
+    private static void BeginSucceededAttempt(FixtureJournal journal, ModelRoute model, string task)
+    {
+        var attempt = journal.BeginBoundAttempt(model, "worker", task);
+        journal.MarkInvoked(attempt.Id);
+        journal.FinishAttempt(attempt.Id, AttemptOutcome.Succeeded, new("fixture", $"request-{task}", null));
     }
 
     private static void Throws(Action action, string message)

@@ -162,7 +162,8 @@ internal static class ProjectTextWorkflow
                 {
                     var expectedHash = Hash(expected);
                     action = journal.BeginAction("task:edit", requestId, "apply proposed replacement", expectedHash,
-                        target, requireApproval: true, proposedText: replacement, originalSha256: Hash(bytes));
+                        target, requireApproval: true, proposedText: replacement, originalSha256: Hash(bytes),
+                        readSha256: Hash(bytes));
                     await waitWithoutSlot(() => journal.WaitForApprovalAsync(action.Id, cancellationToken));
                 }
                 await VerifyScopeAsync(tree);
