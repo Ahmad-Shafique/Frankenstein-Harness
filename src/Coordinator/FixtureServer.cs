@@ -14,6 +14,12 @@ internal static class FixtureServer
         using var singleton = new FileStream(
             Path.Combine(directory, "coordinator.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         var journal = new FixtureJournal(directory, csvRepository != null);
+        journal.Register(JournalTextCommands.Tasks(journal));
+        var informationalVersion = (System.Reflection.CustomAttributeExtensions.GetCustomAttribute(
+                typeof(FixtureServer).Assembly, typeof(System.Reflection.AssemblyInformationalVersionAttribute))
+                as System.Reflection.AssemblyInformationalVersionAttribute)?.InformationalVersion
+            ?? typeof(FixtureServer).Assembly.GetName().Version?.ToString() ?? "unknown";
+        journal.Register(JournalTextCommands.Version(informationalVersion));
         journal.RecoverInterruptedProviderDispatch();
         journal.SetCatalog(CsvCodingFixture.AvailableRoutes(projectLaunch: csvRepository == null));
         using var handler = new HttpClientHandler { AllowAutoRedirect = false };

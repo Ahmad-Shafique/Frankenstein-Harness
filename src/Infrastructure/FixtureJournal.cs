@@ -58,6 +58,18 @@ public sealed class FixtureJournal
     private ModelRoute[] Routes() => [.. fixtureRoutes,
         .. (state.ProviderCatalogs ?? []).SelectMany(entry => entry.Snapshot?.Models ?? []).Select(model => model.Route),
         .. (state.Providers ?? []).SelectMany(provider => (provider.ManualModelIds ?? []).Select(id => new ModelRoute(provider.Id, id)))];
+    private readonly List<RegisteredTextCommand> registeredCommands = [];
+
+    public void Register(RegisteredTextCommand command)
+    {
+        lock (gate)
+        {
+            if (registeredCommands.Any(existing => existing.Name == command.Name))
+                throw new InvalidOperationException($"Command '{command.Name}' is already registered.");
+            registeredCommands.Add(command);
+        }
+    }
+
     public FixtureJournal(string directory, bool coding = false)
     {
         this.coding = coding;
@@ -161,6 +173,10 @@ public sealed class FixtureJournal
                 });
                 return launch;
             }
+            if (registeredCommands.FirstOrDefault(registered => registered.Matches(text)) is { } registeredCommand)
+                return registeredCommand.Handle(text, run);
+            if (text == "/tasks")
+                return InspectTasks(run);
             if (text is "/run-csv" or "/run-csv-live" || text.StartsWith("/run-csv-live ", StringComparison.Ordinal))
             {
                 if (coding || activeProjectCancellation != null || run is { Steps: < 20 }) return new("Finish the active run before launching CSV.", run);
@@ -269,8 +285,6 @@ public sealed class FixtureJournal
                 return ReconcileCharge(command.Id, text, run);
             if (text == "/help")
                 return new("/goal <text>, /run-csv, /run-csv-live, /plan-project <goal>, /execute-plan \"<absolute .exe>\" [args], /status, /tasks, /task <id>, /workers, /estimate task:<id> <remaining-minutes>, /estimate-review task:<id> <remaining-minutes>, /deadline, /planning, /usage, /price [list|history|set], /charge <attempt> <amount> <currency>, /report, /budget, /models, /model, /profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /app-profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /providers, /provider add-deepseek|add-deepseek-manual|add-zai <id> <credential-target>, /provider set-models <id> [models], /provider capacity <id> <1..20|none>, /provider refresh <id>, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /help, /steer planner|task:<id> <message>. Use none to clear a fallback; project fallbacks otherwise inherit application settings. Plain text adds direction.", run);
-            if (text == "/tasks")
-                return InspectTasks(run);
             if (text == "/task" || text.StartsWith("/task ", StringComparison.Ordinal))
                 return InspectTask(text, run);
             if (text == "/workers" || text.StartsWith("/workers ", StringComparison.Ordinal))
@@ -1297,7 +1311,7 @@ public sealed class FixtureJournal
         return completed;
     }
 
-    private Reply InspectTasks(FixtureRun? run)
+    internal Reply InspectTasks(FixtureRun? run)
     {
         if (state.Plan is not { Length: > 0 }) return new("No saved task plan.", run);
         var plan = PlanWithRemainingEffort(state, DateTimeOffset.UtcNow);

@@ -109,6 +109,7 @@ await ZaiContracts.RunAsync(Path.Combine(Path.GetTempPath(), $"harness-zai-contr
 await ModelContextContracts.RunAsync(Path.Combine(Path.GetTempPath(), "harness-context-contract"), Check);
 await ModelCapabilityContracts.RunAsync(Path.Combine(Path.GetTempPath(), $"harness-capability-contract-{Guid.NewGuid():N}"), Check);
 ModelProfileContracts.Run(Path.Combine(Path.GetTempPath(), $"harness-profile-contract-{Guid.NewGuid():N}"), Check);
+ExtensionCommandContracts.Run(Path.Combine(Path.GetTempPath(), $"harness-extension-contract-{Guid.NewGuid():N}"), Check);
 QueueContracts.Run(Check);
 StaffingContracts.Run(Check);
 await StaffingContracts.VerifyProviderConcurrencyAsync(Check);
