@@ -52,7 +52,7 @@ $mutations = @(
        expected = 'an external edit between the model read and the write is refused until the file is read again' },
     @{ id = 'undo-conflict-guard'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'if (!apply || preview.Status != "Restorable") return new(preview.Message, run);';
-       new = 'if (!apply || preview.Status == "Restorable") return new(preview.Message, run);';
+       new = 'if (!apply || preview.Status == "Never") return new(preview.Message, run);';
        expected = 'an external edit after the worker write is shown as a conflict and the user''s edit survives a refused undo' },
     @{ id = 'usage-replay'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'if (next == attempts[index]) return;';
