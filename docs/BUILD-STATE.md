@@ -1,5 +1,9 @@
 # Build state
 
+## Expansion slice · F08 command registration seam (slice 1)
+
+Branch `feature/f08-command-registry` (tested commit above it in the branch log): a Core `RegisteredTextCommand` contract is registered through `FixtureJournal.Register` at the coordinator composition root; registered commands are consulted before built-in text branches and override their built-in fallback (built-in `/tasks` retained so bare-journal constructions and saved runs keep behavior). `/version` was added through registration alone. Read-only handlers only in this slice (no receipt storage, matching built-in replay). Evidence: contract suite 132 passed / 0 failed including 7 new checks in `tests/ContractTests/ExtensionCommandContracts.cs`; Quick scope 34/34 commands passed (`artifacts/evidence/M1/816ebcb868064aa8a613672c456199ea/manifest.json`). Checkpoint with the limitation/proposal/trade-off record and the next resume action: `docs/checkpoints/F08.md`. The original 14-row acceptance register is unchanged by this expansion slice.
+
 ## DeepSeek API testing in the custom harness
 
 The user supplied the Windows Generic Credential target `DeepSeek` (username `ds`) for testing the qualified package. The coordinator reads the password by target name. **Live discovery, completion, and role checks are complete** (23 November 2026) on the exact `edf6341` package (`1A9BB820…`):
