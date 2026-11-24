@@ -50,10 +50,10 @@ $mutations = @(
        old = 'if (readSha256 != null && workspacePath != null && !MatchesFileSha256(workspacePath, readSha256))';
        new = 'if (readSha256 == "never" && workspacePath != null && !MatchesFileSha256(workspacePath, readSha256))';
        expected = 'an external edit between the model read and the write is refused until the file is read again' },
-    @{ id = 'undo-conflict-guard'; path = 'src/Infrastructure/FixtureJournal.cs';
+    @{ id = 'undo-apply-gate'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'if (!apply || preview.Status != "Restorable") return new(preview.Message, run);';
        new = 'if (!apply || preview.Status == "Never") return new(preview.Message, run);';
-       expected = 'an external edit after the worker write is shown as a conflict and the user''s edit survives a refused undo' },
+       expected = 'an already-restored file is refused without another reversal' },
     @{ id = 'usage-replay'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'if (next == attempts[index]) return;';
        new = 'if (next == attempts[index]) { Save(state with { Attempts = [.. attempts, next] }); return; }';
