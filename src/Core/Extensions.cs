@@ -163,3 +163,45 @@ public sealed class ExtensionRegistry
     private static bool ValidId(string? id) => id is { Length: > 0 and <= 128 } &&
         id.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_' or '.');
 }
+
+/// <summary>What the coordinator hands a provider factory. Credentials arrive only for factories that declare the privilege.</summary>
+public sealed class ProviderFactoryContext(HttpClient http, Func<string, string>? readCredential)
+{
+    public HttpClient Http { get; } = http;
+    public Func<string, string>? ReadCredential { get; } = readCredential;
+}
+
+public interface IProviderFactory
+{
+    string Id { get; }
+    IReadOnlyList<string> RequiredPrivileges { get; }
+    IModelConnection Create(ProviderConnection configuration, ProviderFactoryContext context);
+}
+
+/// <summary>
+/// Provider construction by registration. A saved connection names a factory ID; connections saved before
+/// factories existed resolve from their kind, so existing journals keep their provider.
+/// </summary>
+public sealed class ProviderFactories
+{
+    private readonly Dictionary<string, IProviderFactory> factories = new(StringComparer.Ordinal);
+
+    public static string DefaultFactory(ProviderKind kind) => kind == ProviderKind.Zai ? "zai" : "deepseek";
+
+    public bool Contains(string id) => factories.ContainsKey(id);
+
+    public void Register(IProviderFactory factory)
+    {
+        if (!factories.TryAdd(factory.Id, factory))
+            throw new InvalidOperationException($"Provider factory '{factory.Id}' is already registered.");
+    }
+
+    public IModelConnection Create(ProviderConnection configuration, ProviderFactoryContext context)
+    {
+        var id = configuration.Factory ?? DefaultFactory(configuration.Kind);
+        if (!factories.TryGetValue(id, out var factory))
+            throw new IOException($"No provider factory '{id}' is registered for connection '{configuration.Id}'.");
+        return factory.Create(configuration, factory.RequiredPrivileges.Contains(ExtensionPrivileges.Credentials)
+            ? context : new ProviderFactoryContext(context.Http, null));
+    }
+}

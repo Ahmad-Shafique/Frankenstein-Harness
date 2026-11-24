@@ -27,19 +27,15 @@ internal static class FixtureServer
         journal.SetCatalog(CsvCodingFixture.AvailableRoutes(projectLaunch: csvRepository == null));
         using var handler = new HttpClientHandler { AllowAutoRedirect = false };
         using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(45) };
+        // Providers are constructed through registered factories; the switch on provider kind is gone.
+        var providerFactories = BuiltInProviderFactories.Registry();
         IModelConnection Connect(ProviderConnection configuration)
         {
             if (providerFactory != null) return providerFactory(configuration);
             if (!OperatingSystem.IsWindows()) throw new IOException("Windows Credential Manager is unavailable.");
-            var password = WindowsCredential.ReadGenericPassword(configuration.CredentialTarget);
-            return configuration.Kind switch
-            {
-                ProviderKind.DeepSeek => new DeepSeekConnection(configuration.Id, http, () => password),
-                ProviderKind.Zai => new ZaiConnection(configuration.Id, http, () => password),
-                _ => throw new IOException("Unsupported provider type.")
-            };
+            return providerFactories.Create(configuration, new ProviderFactoryContext(http, WindowsCredential.ReadGenericPassword));
         }
-        var providers = new ProviderCommands(journal, Connect);
+        var providers = new ProviderCommands(journal, Connect, providerFactories.Contains);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(serverToken);
         await providers.RefreshConfiguredAsync(stop.Token);
         using var runStop = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);

@@ -121,6 +121,7 @@ try
     ModelProfileContracts.Run(Path.Combine(Path.GetTempPath(), $"harness-profile-contract-{Guid.NewGuid():N}"), Check);
     ExtensionCommandContracts.Run(Path.Combine(Path.GetTempPath(), $"harness-extension-contract-{Guid.NewGuid():N}"), Check);
     ExtensionRegistryContracts.Run(Check);
+    await ProviderFactoryContracts.RunAsync(Path.Combine(Path.GetTempPath(), $"harness-provider-factory-{Guid.NewGuid():N}"), Check);
     QueueContracts.Run(Check);
     StaffingContracts.Run(Check);
     await StaffingContracts.VerifyProviderConcurrencyAsync(Check);

@@ -1304,7 +1304,7 @@ public sealed class FixtureJournal
     {
         var summaries = (state.Providers ?? []).Select(provider =>
         {
-            var providerName = provider.Kind == ProviderKind.Zai ? "Z.ai" : "DeepSeek";
+            var providerName = provider.Factory ?? (provider.Kind == ProviderKind.Zai ? "Z.ai" : "DeepSeek");
             var capacity = provider.MaxConcurrentTurns is { } maximum
                 ? $" · max {maximum} concurrent turns" : " · concurrency unspecified";
             if (provider.ManualModelIds is { } manual)
@@ -1948,7 +1948,7 @@ public sealed class FixtureJournal
                 return new("Choose a connection ID distinct from fixture connections.", run);
             var previous = (state.Providers ?? []).FirstOrDefault(provider => provider.Id == connection.Id);
             var catalog = state.ProviderCatalogs ?? [];
-            if (previous != null && (previous.CredentialTarget != connection.CredentialTarget || previous.Kind != connection.Kind ||
+            if (previous != null && (previous.CredentialTarget != connection.CredentialTarget || previous.Kind != connection.Kind || previous.Factory != connection.Factory ||
                 (previous.ManualModelIds == null) != (connection.ManualModelIds == null)))
                 catalog = catalog.Where(item => item.Id != connection.Id).ToArray();
             if (previous != null && connection.MaxConcurrentTurns == null)

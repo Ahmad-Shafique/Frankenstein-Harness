@@ -2,8 +2,25 @@ using Harness.Core;
 
 namespace Harness.Infrastructure;
 
-public sealed class ProviderCommands(FixtureJournal journal, Func<ProviderConnection, IModelConnection> connect)
+public sealed class ProviderCommands(FixtureJournal journal, Func<ProviderConnection, IModelConnection> connect,
+    Func<string, bool>? factoryExists = null)
 {
+    private bool FactoryExists(string id) => factoryExists?.Invoke(id) ?? ProviderFactories.DefaultFactory(ProviderKind.DeepSeek) == id ||
+        ProviderFactories.DefaultFactory(ProviderKind.Zai) == id;
+
+    private static bool ValidId(string id) => id.Length is > 0 and <= 64 &&
+        id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
+
+    private async Task<Reply> SaveNewProviderAsync(Guid commandId, ProviderConnection configuration,
+        CancellationToken cancellationToken)
+    {
+        var saved = journal.SaveProvider(commandId, configuration);
+        if (configuration.ManualModelIds == null && journal.Provider(configuration.Id) is { ManualModelIds: null } stored &&
+            stored.CredentialTarget == configuration.CredentialTarget)
+            await RefreshAsync(stored, null, cancellationToken);
+        return saved;
+    }
+
     public Task RefreshConfiguredAsync(CancellationToken cancellationToken) =>
         Task.WhenAll(journal.DiscoveryConnections().Select(connection => RefreshAsync(connection, null, cancellationToken)));
 
@@ -11,19 +28,22 @@ public sealed class ProviderCommands(FixtureJournal journal, Func<ProviderConnec
     {
         if (journal.FindReceipt(command.Id) is { } replay) return replay;
         var parts = command.Text.Trim().Split(' ', 4, StringSplitOptions.RemoveEmptyEntries);
+        if (parts is ["/provider", "add" or "add-manual", var factory, var factoryId, var factoryTarget] &&
+            ValidId(factoryId) && factory.Length is > 0 and <= 64 && !string.IsNullOrWhiteSpace(factoryTarget))
+        {
+            if (!FactoryExists(factory))
+                return new($"No provider factory '{factory}' is available. Enable its extension first.", journal.Snapshot());
+            return await SaveNewProviderAsync(command.Id, new ProviderConnection(factoryId, factoryTarget,
+                parts[1] == "add-manual" ? [] : null, Factory: factory), cancellationToken);
+        }
+
         if (parts is ["/provider", "add-deepseek" or "add-deepseek-manual" or "add-zai", var id, var credentialTarget] &&
-            id.Length is > 0 and <= 64 && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') &&
-            !string.IsNullOrWhiteSpace(credentialTarget))
+            ValidId(id) && !string.IsNullOrWhiteSpace(credentialTarget))
         {
             var isZai = parts[1] == "add-zai";
             string[]? manualModels = parts[1] == "add-deepseek-manual" ? [] : isZai ? [ProviderModelIds.ZaiGlm53Flash] : null;
-            var configuration = new ProviderConnection(id, credentialTarget, manualModels,
-                Kind: isZai ? ProviderKind.Zai : ProviderKind.DeepSeek);
-            var saved = journal.SaveProvider(command.Id, configuration);
-            if (configuration.ManualModelIds == null && journal.Provider(id) is { ManualModelIds: null } stored &&
-                stored.CredentialTarget == configuration.CredentialTarget)
-                await RefreshAsync(stored, null, cancellationToken);
-            return saved;
+            return await SaveNewProviderAsync(command.Id, new ProviderConnection(id, credentialTarget, manualModels,
+                Kind: isZai ? ProviderKind.Zai : ProviderKind.DeepSeek), cancellationToken);
         }
 
         if (parts is ["/provider", "capacity", var capacityId, var value])
@@ -46,7 +66,7 @@ public sealed class ProviderCommands(FixtureJournal journal, Func<ProviderConnec
         }
 
         if (parts is not ["/provider", "refresh", var connectionId])
-            return new("Use /provider add-deepseek|add-deepseek-manual|add-zai <id> <credential-target>, /provider set-models <id> [models], /provider capacity <id> <1..20|none>, or /provider refresh <id>.", journal.Snapshot());
+            return new("Use /provider add-deepseek|add-deepseek-manual|add-zai <id> <credential-target>, /provider add|add-manual <factory> <id> <credential-target>, /provider set-models <id> [models], /provider capacity <id> <1..20|none>, or /provider refresh <id>.", journal.Snapshot());
 
         var connection = journal.Provider(connectionId);
         if (connection == null) return new("Provider connection not configured.", journal.Snapshot());

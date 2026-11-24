@@ -26,7 +26,7 @@ public sealed record ModelProfileRevision(string Scope, long Revision, DateTimeO
 public sealed record ProviderRunBounds(long TokenLimit, int MaxOutputTokens);
 public enum ProviderKind { DeepSeek, Zai }
 public sealed record ProviderConnection(string Id, string CredentialTarget, string[]? ManualModelIds = null,
-    int? MaxConcurrentTurns = null, ProviderKind Kind = ProviderKind.DeepSeek);
+    int? MaxConcurrentTurns = null, ProviderKind Kind = ProviderKind.DeepSeek, string? Factory = null);
 public sealed record ProviderCatalogStatus(string Id, CatalogSnapshot? Snapshot, string? Failure);
 
 public sealed record ProjectTextEdit(string Path, string Before, string After, string? Instruction = null, string? RequiredText = null, ProjectCheck? Check = null);
