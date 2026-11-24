@@ -12,7 +12,9 @@ public sealed class FixtureJournal
         ProviderCatalogStatus[]? ProviderCatalogs = null, VerifiedIntegration? FormatIntegration = null, bool FormatPublished = false, TaskPublication[]? TaskPublications = null, WorkerCandidate[]? WorkerCandidates = null,
         ProjectModelProfile? ApplicationProfile = null, ModelProfileRevision[]? ProfileHistory = null,
         bool WorkerLimitManual = false, ModelPriceRevision[]? PriceRevisions = null,
-        int PlanRevision = 0, long? PlanPolicyRevision = null, PlanRevisionSnapshot[]? PlanHistory = null);
+        int PlanRevision = 0, long? PlanPolicyRevision = null, PlanRevisionSnapshot[]? PlanHistory = null,
+        ExtensionRecord[]? Extensions = null, Dictionary<string, string>? ExtensionPins = null,
+        string[]? ExtensionHookReceipts = null);
 
     public sealed record WorkerCandidate(string Task, string Base, string Commit, string Worktree);
     public sealed record PlanRevisionSnapshot(int Revision, long PolicyRevision, string RequestId,
@@ -284,7 +286,7 @@ public sealed class FixtureJournal
             if (text == "/charge" || text.StartsWith("/charge ", StringComparison.Ordinal))
                 return ReconcileCharge(command.Id, text, run);
             if (text == "/help")
-                return new("/goal <text>, /run-csv, /run-csv-live, /plan-project <goal>, /execute-plan \"<absolute .exe>\" [args], /status, /tasks, /task <id>, /workers, /estimate task:<id> <remaining-minutes>, /estimate-review task:<id> <remaining-minutes>, /deadline, /planning, /usage, /price [list|history|set], /charge <attempt> <amount> <currency>, /report, /budget, /models, /model, /profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /app-profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /providers, /provider add-deepseek|add-deepseek-manual|add-zai <id> <credential-target>, /provider set-models <id> [models], /provider capacity <id> <1..20|none>, /provider refresh <id>, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /help, /steer planner|task:<id> <message>. Use none to clear a fallback; project fallbacks otherwise inherit application settings. Plain text adds direction.", run);
+                return new("/goal <text>, /run-csv, /run-csv-live, /plan-project <goal>, /execute-plan \"<absolute .exe>\" [args], /status, /tasks, /task <id>, /workers, /estimate task:<id> <remaining-minutes>, /estimate-review task:<id> <remaining-minutes>, /deadline, /planning, /usage, /price [list|history|set], /charge <attempt> <amount> <currency>, /report, /budget, /models, /model, /profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /app-profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /providers, /provider add-deepseek|add-deepseek-manual|add-zai <id> <credential-target>, /provider add|add-manual <factory> <id> <credential-target>, /provider set-models <id> [models], /provider capacity <id> <1..20|none>, /provider refresh <id>, /extension list|enable|disable|trust|untrust|deny|import|changes, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /help, /steer planner|task:<id> <message>. Use none to clear a fallback; project fallbacks otherwise inherit application settings. Plain text adds direction." + Announced(), run);
             if (text == "/task" || text.StartsWith("/task ", StringComparison.Ordinal))
                 return InspectTask(text, run);
             if (text == "/workers" || text.StartsWith("/workers ", StringComparison.Ordinal))
@@ -1925,6 +1927,84 @@ public sealed class FixtureJournal
         {
             var run = state.Run ?? throw new InvalidOperationException("No coding run.");
             Save(state with { Run = AppendDeliveries(run, messages, requestId) });
+        }
+    }
+
+    private readonly List<(string Name, string Description)> announcedCommands = [];
+
+    private string Announced() => announcedCommands.Count == 0 ? "" : " Extension commands: " +
+        string.Join(", ", announcedCommands.Select(item => $"/{item.Name} ({item.Description})")) + ".";
+
+    public void SetExtensionCommands(IEnumerable<ExtensionContribution> commands)
+    {
+        static string Clean(string value) => string.Concat(value.Where(character => !char.IsControl(character)).Take(256)).Trim();
+        lock (gate)
+        {
+            announcedCommands.Clear();
+            announcedCommands.AddRange(commands.Select(command =>
+                (Clean(command.Name), Clean(command.Description ?? $"extension command {command.Name}"))));
+        }
+    }
+
+    public ExtensionRecord[] Extensions()
+    {
+        lock (gate) return state.Extensions ?? [];
+    }
+
+    public void SaveExtensions(IReadOnlyList<ExtensionRecord> records)
+    {
+        lock (gate) Save(state with { Extensions = records.ToArray() });
+    }
+
+    public void NoteExtension(string note)
+    {
+        lock (gate)
+        {
+            var run = state.Run;
+            Save(run == null ? state : state with { Run = Append(run, "Extensions changed", note) });
+        }
+    }
+
+    /// <summary>Stores an extension command's reply as a durable receipt, so a replayed command ID returns the same reply.</summary>
+    public Reply SaveExtensionReceipt(Guid commandId, Reply reply, string? note)
+    {
+        lock (gate)
+        {
+            var run = state.Run;
+            if (run != null && note != null) run = Append(run, "Extension command", note);
+            reply = reply with { Run = run };
+            Save(state with { Run = run, Receipts = new(state.Receipts) { [commandId] = reply } });
+            return reply;
+        }
+    }
+
+    /// <summary>Records which enabled extension versions a run started with. An existing record is returned unchanged.</summary>
+    public IReadOnlyDictionary<string, Version> PinExtensions(Guid runId)
+    {
+        lock (gate)
+        {
+            var pins = new Dictionary<string, string>(state.ExtensionPins ?? [], StringComparer.Ordinal);
+            static IReadOnlyDictionary<string, Version> Parse(string saved) => saved.Split(';', StringSplitOptions.RemoveEmptyEntries)
+                .Select(item => item.Split('=')).ToDictionary(item => item[0], item => Version.Parse(item[1]), StringComparer.Ordinal);
+            if (pins.TryGetValue(runId.ToString("N"), out var existing)) return Parse(existing);
+            var enabled = Parse(string.Join(';', (state.Extensions ?? []).Where(record => record.Enabled)
+                .Select(record => $"{record.Manifest.Id}={record.Manifest.Version}")));
+            pins[runId.ToString("N")] = string.Join(';', enabled.Select(item => $"{item.Key}={item.Value}"));
+            Save(state with { ExtensionPins = pins });
+            return enabled;
+        }
+    }
+
+    /// <summary>Claims one trusted hook delivery before dispatch, preventing a restart from replaying its side effect.</summary>
+    public bool TryClaimExtensionHook(Guid runId, string extensionId, string contributionId, string eventName)
+    {
+        lock (gate)
+        {
+            var key = $"{runId:N}:{extensionId}:{contributionId}:{eventName}";
+            var receipts = new HashSet<string>(state.ExtensionHookReceipts ?? [], StringComparer.Ordinal);
+            if (!receipts.Add(key)) return false;
+            Save(state with { ExtensionHookReceipts = [.. receipts.Order(StringComparer.Ordinal)] });
+            return true;
         }
     }
 

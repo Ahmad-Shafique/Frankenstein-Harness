@@ -5,6 +5,18 @@ using Harness.Providers;
 // cause of multi-line Git failures. Report the complete failure and fail through the exit code.
 try
 {
+    if (args is ["--extension-endpoint", var endpointMode, var endpointLog])
+    {
+        await ExtensionHostContracts.ServeAsync(endpointMode, endpointLog);
+        return;
+    }
+
+    if (args is ["--extension-host", var extensionDirectory])
+    {
+        await ExtensionHostContracts.RunAsync(extensionDirectory, Check);
+        return;
+    }
+
     if (args is ["--provider-crash-server", var state, var pipe])
     {
         await DeepSeekContracts.RunCrashServerAsync(state, pipe);
@@ -122,6 +134,7 @@ try
     ExtensionCommandContracts.Run(Path.Combine(Path.GetTempPath(), $"harness-extension-contract-{Guid.NewGuid():N}"), Check);
     ExtensionRegistryContracts.Run(Check);
     await ProviderFactoryContracts.RunAsync(Path.Combine(Path.GetTempPath(), $"harness-provider-factory-{Guid.NewGuid():N}"), Check);
+    await ExtensionHostContracts.RunAsync(Path.Combine(Path.GetTempPath(), $"harness-extension-host-{Guid.NewGuid():N}"), Check);
     QueueContracts.Run(Check);
     StaffingContracts.Run(Check);
     await StaffingContracts.VerifyProviderConcurrencyAsync(Check);

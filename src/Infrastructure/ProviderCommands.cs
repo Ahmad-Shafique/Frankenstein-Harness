@@ -27,7 +27,7 @@ public sealed class ProviderCommands(FixtureJournal journal, Func<ProviderConnec
     public async Task<Reply> ExecuteAsync(Command command, CancellationToken cancellationToken)
     {
         if (journal.FindReceipt(command.Id) is { } replay) return replay;
-        var parts = command.Text.Trim().Split(' ', 4, StringSplitOptions.RemoveEmptyEntries);
+        var parts = command.Text.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (parts is ["/provider", "add" or "add-manual", var factory, var factoryId, var factoryTarget] &&
             ValidId(factoryId) && factory.Length is > 0 and <= 64 && !string.IsNullOrWhiteSpace(factoryTarget))
         {
@@ -59,7 +59,7 @@ public sealed class ProviderCommands(FixtureJournal journal, Func<ProviderConnec
 
         if (parts is ["/provider", "set-models", var manualId, ..])
         {
-            var models = parts.Length == 4 ? parts[3].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries) : [];
+            var models = parts.Length >= 4 ? parts.Skip(3).ToArray() : [];
             if (models.Any(model => model.Any(char.IsControl)) || models.Distinct(StringComparer.Ordinal).Count() != models.Length)
                 return new("Supply distinct exact model IDs.", journal.Snapshot());
             return journal.SaveManualModels(command.Id, manualId, models);

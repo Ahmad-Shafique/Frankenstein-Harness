@@ -13,6 +13,10 @@ The Windows named pipe requires a regular process running as the same user. The 
 
 The prototype stores its active run and mutation receipts in an atomic JSON snapshot. See docs/BUILD-STATE.md and docs/checkpoints for acceptance status.
 
+## Extension author drill
+
+The current extension host supports out-of-process provider and command contributions, trusted lifecycle hooks, and local manifest conformance checks. See the [extension author guide](docs/extensions.md) for the manifest format, example server, and coordinator commands. MCP configuration import records a disabled server and previews its requested privileges; tool execution and OS sandbox enforcement are still open work.
+
 ## DeepSeek connection probe
 
 Use Windows Credential Manager to create a Generic Credential with a target name of your choice and the DeepSeek API key as its password. The coordinator reads the password by that target name and keeps it out of configuration and probe output.

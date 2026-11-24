@@ -9,7 +9,6 @@ public static class ExtensionContract
         Version.TryParse(hostApiVersion, out var declared) && Version.TryParse(HostApiVersion, out var host) &&
         declared.Major == host.Major && declared.Minor <= host.Minor;
 }
-
 public enum ExtensionContributionKind { Provider, Tool, Command, Skill, Hook, Panel }
 
 /// <summary>Privileges an extension may request. "process" is required by any manifest that names an executable.</summary>
@@ -22,7 +21,6 @@ public static class ExtensionPrivileges
 
     public static bool IsKnown(string? privilege) => privilege is Process or Network or Credentials or FileSystem;
 }
-
 public sealed record ExtensionContribution(string Id, ExtensionContributionKind Kind, string Name, string? Description = null);
 
 public sealed record ExtensionManifest(string Id, string Version, string HostApiVersion,
@@ -73,6 +71,23 @@ public sealed class ExtensionRegistry
 
     public ExtensionRegistration Upgrade(ExtensionManifest manifest) => Add(manifest, upgrade: true);
 
+    public ExtensionRegistration DenyPrivilege(string id, string privilege)
+    {
+        if (!entries.TryGetValue(id, out var entry)) return new(false, $"Extension {id} is not registered.");
+        if (!(entry.Manifest.RequiredPrivileges ?? []).Contains(privilege, StringComparer.Ordinal))
+            return new(false, $"Extension {id} does not hold the '{privilege}' privilege.");
+        if (privilege == ExtensionPrivileges.Process && entry.Manifest.Executable != null)
+            return new(false, $"The '{privilege}' privilege is required to run extension {id}.");
+        entries[id] = entry with
+        {
+            Manifest = entry.Manifest with
+            {
+                RequiredPrivileges = [.. (entry.Manifest.RequiredPrivileges ?? []).Where(item => item != privilege)]
+            }
+        };
+        return new(true, null);
+    }
+
     private ExtensionRegistration Add(ExtensionManifest manifest, bool upgrade)
     {
         if (string.IsNullOrWhiteSpace(manifest.Id) || manifest.Id.Length > 64 ||
@@ -94,19 +109,32 @@ public sealed class ExtensionRegistry
         var contributions = manifest.Contributions ?? [];
         if (contributions.Count == 0)
             return new(false, $"Extension {manifest.Id} declares no contributions.");
-        if (contributions.Any(item => item == null || !ValidId(item.Id) || string.IsNullOrWhiteSpace(item.Name)) ||
+        if (contributions.Any(item => item == null || !ValidId(item.Id) || string.IsNullOrWhiteSpace(item.Name) ||
+                item.Name.Length > 128 || item.Name.Any(char.IsControl) ||
+                item.Kind == ExtensionContributionKind.Command && !ValidCommandName(item.Name)) ||
             contributions.Select(item => item.Id).Distinct(StringComparer.Ordinal).Count() != contributions.Count)
             return new(false, $"Extension {manifest.Id} needs uniquely identified, named contributions.");
         var privileges = manifest.RequiredPrivileges ?? [];
         if (privileges.Any(privilege => !ExtensionPrivileges.IsKnown(privilege)))
             return new(false, $"Extension {manifest.Id} requests unsupported privileges: " +
                 string.Join(", ", privileges.Where(privilege => !ExtensionPrivileges.IsKnown(privilege))) + ".");
+        if (manifest.Executable == null && contributions.Any(item => item.Kind != ExtensionContributionKind.Panel))
+            return new(false, $"Extension {manifest.Id} needs an executable to serve its declared contributions.");
         if (manifest.Executable != null && !privileges.Contains(ExtensionPrivileges.Process))
             return new(false, $"Extension {manifest.Id} names an executable and must request the '{ExtensionPrivileges.Process}' privilege.");
         var collisions = contributions.Where(item => owners.TryGetValue(item.Id, out var owner) && owner != manifest.Id)
             .Select(item => item.Id).ToArray();
         if (collisions.Length > 0)
             return new(false, $"Contribution IDs are already registered by another extension: {string.Join(", ", collisions)}.");
+        var commands = contributions.Where(item => item.Kind == ExtensionContributionKind.Command).ToArray();
+        if (commands.Select(item => item.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != commands.Length)
+            return new(false, $"Extension {manifest.Id} declares command names that collide.");
+        var commandCollision = entries.Where(item => item.Key != manifest.Id)
+            .SelectMany(item => item.Value.Manifest.Contributions.Where(contribution => contribution.Kind == ExtensionContributionKind.Command))
+            .Join(commands, existing => existing.Name, command => command.Name, (existing, _) => existing.Name,
+                StringComparer.OrdinalIgnoreCase).FirstOrDefault();
+        if (commandCollision != null)
+            return new(false, $"Command name '{commandCollision}' is already registered by another extension.");
 
         entries[manifest.Id] = new(manifest, registered?.Enabled ?? true, registered?.Trusted ?? false);
         foreach (var owned in owners.Where(item => item.Value == manifest.Id).Select(item => item.Key).ToArray()) owners.Remove(owned);
@@ -152,18 +180,28 @@ public sealed class ExtensionRegistry
     }
 
     /// <summary>Compares a run's pinned versions with the registry to describe any migration the run must account for.</summary>
-    public IReadOnlyList<ExtensionChange> Reconcile(string runId) => pins.TryGetValue(runId, out var pinned) ? pinned
-        .Select(item => !entries.TryGetValue(item.Key, out var entry)
+    public IReadOnlyList<ExtensionChange> Reconcile(string runId) => pins.TryGetValue(runId, out var pinned)
+        ? Compare(pinned, Snapshot()) : [];
+
+    /// <summary>The same comparison against saved registry state, for a coordinator that reopened a run's pins.</summary>
+    public static IReadOnlyList<ExtensionChange> Compare(IEnumerable<KeyValuePair<string, Version>> pinned,
+        IEnumerable<ExtensionRecord> current)
+    {
+        var records = current.ToDictionary(record => record.Manifest.Id, StringComparer.Ordinal);
+        return pinned.Select(item => !records.TryGetValue(item.Key, out var record)
             ? new ExtensionChange(item.Key, item.Value, null, ExtensionChangeKind.Removed)
-            : !entry.Enabled ? new ExtensionChange(item.Key, item.Value, null, ExtensionChangeKind.Disabled)
-            : Version.Parse(entry.Manifest.Version) != item.Value
-                ? new ExtensionChange(item.Key, item.Value, Version.Parse(entry.Manifest.Version), ExtensionChangeKind.Upgraded)
-                : null).OfType<ExtensionChange>().OrderBy(item => item.Id, StringComparer.Ordinal).ToArray() : [];
+            : !record.Enabled ? new ExtensionChange(item.Key, item.Value, null, ExtensionChangeKind.Disabled)
+            : Version.Parse(record.Manifest.Version) != item.Value
+                ? new ExtensionChange(item.Key, item.Value, Version.Parse(record.Manifest.Version), ExtensionChangeKind.Upgraded)
+                : null).OfType<ExtensionChange>().OrderBy(item => item.Id, StringComparer.Ordinal).ToArray();
+    }
 
     private static bool ValidId(string? id) => id is { Length: > 0 and <= 128 } &&
         id.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_' or '.');
-}
 
+    private static bool ValidCommandName(string? name) => name is { Length: > 0 and <= 64 } &&
+        name.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_' or '.');
+}
 /// <summary>What the coordinator hands a provider factory. Credentials arrive only for factories that declare the privilege.</summary>
 public sealed class ProviderFactoryContext(HttpClient http, Func<string, string>? readCredential)
 {

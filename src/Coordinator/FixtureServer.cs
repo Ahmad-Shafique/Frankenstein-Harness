@@ -29,6 +29,15 @@ internal static class FixtureServer
         using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(45) };
         // Providers are constructed through registered factories; the switch on provider kind is gone.
         var providerFactories = BuiltInProviderFactories.Registry();
+        using var extensions = new ExtensionRuntime(journal, providerFactories, Path.Combine(directory, "extensions"));
+        await extensions.LoadAsync(Console.Error.WriteLine);
+        if (journal.Snapshot() is { Lifecycle: RunLifecycle.Running } recoveredRun)
+        {
+            journal.PinExtensions(recoveredRun.Id);
+            await extensions.RunHooksAsync("run.started", recoveredRun, CancellationToken.None);
+        }
+        else if (journal.Snapshot() is { Lifecycle: RunLifecycle.Completed or RunLifecycle.Rejected or RunLifecycle.Cancelled } recoveredFinished)
+            await extensions.RunHooksAsync("run.finished", recoveredFinished, CancellationToken.None);
         IModelConnection Connect(ProviderConnection configuration)
         {
             if (providerFactory != null) return providerFactory(configuration);
@@ -40,8 +49,8 @@ internal static class FixtureServer
         await providers.RefreshConfiguredAsync(stop.Token);
         using var runStop = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
         var progress = csvRepository == null
-            ? TickAsync(journal, directory, Connect, hold, steeringTest, stop.Token)
-            : RunCodingAsync(journal, csvRepository, scratch!, hold, steeringTest, runStop.Token, stop.Token);
+            ? TickAsync(journal, directory, Connect, extensions, hold, steeringTest, stop.Token)
+            : RunCodingAsync(journal, csvRepository, scratch!, hold, steeringTest, extensions, runStop.Token, stop.Token);
         try
         {
             while (true)
@@ -64,9 +73,7 @@ internal static class FixtureServer
                     var line = await reader.ReadLineAsync(iteration.Token);
                     if (line != null && JsonSerializer.Deserialize<Command>(line) is { } command)
                     {
-                        var reply = command.SelectProject == null && command.Text.TrimStart().StartsWith("/provider ", StringComparison.Ordinal)
-                            ? await providers.ExecuteAsync(command, iteration.Token)
-                            : await ProjectIntake.ExecuteAsync(journal, command);
+                        var reply = await DispatchCommandAsync(journal, extensions, providers, command, iteration.Token);
                         if (reply.Run is { Lifecycle: RunLifecycle.Cancelled } cancelled)
                         {
                             if (csvRepository != null) await runStop.CancelAsync();
@@ -89,14 +96,39 @@ internal static class FixtureServer
         }
     }
 
+    internal static async Task<Reply> DispatchCommandAsync(FixtureJournal journal, ExtensionRuntime extensions,
+        ProviderCommands providers, Command command, CancellationToken cancellationToken)
+    {
+        if (command.SelectProject == null && command.Text.TrimStart().StartsWith("/provider ", StringComparison.Ordinal))
+            return await providers.ExecuteAsync(command, cancellationToken);
+        var text = command.Text.TrimStart();
+        if (command.SelectProject == null && (text == "/extension" || text.StartsWith("/extension ", StringComparison.Ordinal)))
+            return await extensions.ExecuteAsync(command, cancellationToken);
+        var priorRunId = journal.Snapshot()?.Id;
+        var extensionCommand = command.SelectProject == null
+            ? await extensions.TryExecuteCommandAsync(command, cancellationToken) : null;
+        var reply = extensionCommand ?? await ProjectIntake.ExecuteAsync(journal, command);
+        if (journal.Snapshot() is { } run)
+        {
+            journal.PinExtensions(run.Id);
+            if (run.Id != priorRunId) await extensions.RunHooksAsync("run.started", run, cancellationToken);
+        }
+        return reply;
+    }
+
     private static async Task RunCodingAsync(FixtureJournal journal, string repository, string scratch, string? hold, bool steeringTest,
-        CancellationToken cancellationToken, CancellationToken serverToken)
+        ExtensionRuntime extensions, CancellationToken cancellationToken, CancellationToken serverToken)
     {
         var existing = journal.Snapshot();
         if (existing is null)
         {
             journal.StartCoding();
             if (hold == "--budget-fixture") journal.ConfigureBudget(new TokenBudget(37, 10));
+        }
+        if (journal.Snapshot() is { Lifecycle: RunLifecycle.Running } activeRun)
+        {
+            journal.PinExtensions(activeRun.Id);
+            await extensions.RunHooksAsync("run.started", activeRun, CancellationToken.None);
         }
         if (existing?.Steps != 20)
         {
@@ -118,12 +150,14 @@ internal static class FixtureServer
             {
                 journal.RecordCodingEvent("cancel settled");
             }
+            await NotifyFinishedAsync(journal, extensions);
         }
         await Task.Delay(Timeout.Infinite, serverToken);
     }
 
     private static async Task TickAsync(FixtureJournal journal, string directory,
-        Func<ProviderConnection, IModelConnection> connect, string? hold, bool steeringTest, CancellationToken cancellationToken)
+        Func<ProviderConnection, IModelConnection> connect, ExtensionRuntime extensions,
+        string? hold, bool steeringTest, CancellationToken cancellationToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
         while (await timer.WaitForNextTickAsync(cancellationToken))
@@ -132,6 +166,8 @@ internal static class FixtureServer
                 (run.ProjectCsv || run.TextEdit != null || run.ProjectPlanning &&
                     (journal.SavedPlan() == null || run.ProjectExecution)))
             {
+                journal.PinExtensions(run.Id);
+                await extensions.RunHooksAsync("run.started", run, CancellationToken.None);
                 using var execution = journal.StartProjectExecution(run.Id, cancellationToken);
                 if (execution == null) continue;
                 try
@@ -176,12 +212,23 @@ internal static class FixtureServer
                 {
                     journal.RecordCodingEvent($"Project run stopped ({error.GetType().Name})", terminal: true);
                 }
-                finally { journal.FinishProjectExecution(execution); }
+                finally
+                {
+                    journal.FinishProjectExecution(execution);
+                    await NotifyFinishedAsync(journal, extensions);
+                }
             }
             else
             {
                 journal.Advance();
+                await NotifyFinishedAsync(journal, extensions);
             }
         }
+    }
+
+    private static async Task NotifyFinishedAsync(FixtureJournal journal, ExtensionRuntime extensions)
+    {
+        if (journal.Snapshot() is { Lifecycle: RunLifecycle.Completed or RunLifecycle.Rejected or RunLifecycle.Cancelled } finished)
+            await extensions.RunHooksAsync("run.finished", finished, CancellationToken.None);
     }
 }

@@ -1,0 +1,434 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using Harness.Core;
+
+namespace Harness.Infrastructure;
+
+/// <summary>A provider connection served by an extension process. It never holds a credential.</summary>
+public sealed class ExtensionModelConnection(string id, ExtensionProcess process) : IBoundedModelConnection
+{
+    private sealed record ListedModel(string Id, string DisplayName, long? ContextWindow, long? MaxOutputTokens);
+
+    public string Id => id;
+
+    public async Task<ModelPage> ListAsync(string? cursor, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (cursor != null) return new([], null);
+        var models = (await process.CallAsync("provider.list", new { connectionId = id }, cancellationToken))["models"]
+            ?.Deserialize<List<ListedModel>>(ExtensionWire.Json) ?? [];
+        if (models.Count == 0) throw new InvalidDataException($"Extension provider '{id}' advertised no models.");
+        return new(models.Select(model => new ModelEntry(new ModelRoute(id, model.Id), model.DisplayName,
+            model.ContextWindow, model.MaxOutputTokens)).ToArray(), null);
+    }
+
+    public Task<ModelTurn> TurnAsync(string modelId, string input, CancellationToken cancellationToken) =>
+        TurnBoundedAsync(modelId, input, 1, cancellationToken);
+
+    public async Task<ModelTurn> TurnBoundedAsync(string modelId, string input, int maxOutputTokens, CancellationToken cancellationToken)
+    {
+        if (maxOutputTokens <= 0) throw new ArgumentOutOfRangeException(nameof(maxOutputTokens));
+        var turn = await process.CallAsync("provider.turn", new { modelId, input, maxOutputTokens }, cancellationToken);
+        return new(turn["text"]?.GetValue<string>() ?? "", turn["requestId"]?.GetValue<string>() ?? Guid.NewGuid().ToString("N"));
+    }
+}
+
+internal sealed class ExtensionProviderFactory(string extensionId, Func<ExtensionProcess> connect) : IProviderFactory
+{
+    public string Id => extensionId;
+    public IReadOnlyList<string> RequiredPrivileges => [];
+
+    public IModelConnection Create(ProviderConnection configuration, ProviderFactoryContext context) =>
+        new ExtensionModelConnection(configuration.Id, connect());
+}
+
+/// <summary>What an external manifest asks for before anything is registered.</summary>
+public sealed record ExtensionImportPreview(ExtensionManifest Manifest, IReadOnlyList<string> UnsupportedFields,
+    IReadOnlyList<string> RedactedKeys);
+
+/// <summary>
+/// Explicit adapter for MCP server configuration files. Each stdio server becomes one disabled tool contribution
+/// with a privilege preview. It stays disabled until coordinator tool dispatch uses the action and approval boundary.
+/// Fields the harness cannot honor are reported, and environment values are never copied into the preview or journal.
+/// </summary>
+public static class ExtensionImport
+{
+    private static readonly string[] Honored = ["command", "args", "env", "type"];
+
+    public static IReadOnlyList<ExtensionImportPreview> FromMcpConfiguration(string json, string sourceName)
+    {
+        JsonObject servers;
+        try
+        {
+            servers = JsonNode.Parse(json)?["mcpServers"] as JsonObject ??
+                throw new JsonException("The file has no 'mcpServers' object.");
+        }
+        catch (JsonException error)
+        {
+            throw new InvalidDataException($"'{sourceName}' is not MCP server configuration: {error.Message}", error);
+        }
+        var previews = new List<ExtensionImportPreview>();
+        foreach (var (name, value) in servers)
+        {
+            var server = value as JsonObject ?? throw new InvalidDataException($"MCP server '{name}' is not an object.");
+            var command = server["command"]?.GetValue<string>();
+            if (string.IsNullOrWhiteSpace(command))
+                throw new InvalidDataException($"MCP server '{name}' has no command. Remote and in-process servers are not supported.");
+            var id = new StringBuilder();
+            foreach (var character in name)
+                id.Append(char.IsAsciiLetterOrDigit(character) || character is '-' or '_' ? character : '-');
+            var environment = server["env"] as JsonObject;
+            var privileges = new List<string> { ExtensionPrivileges.Process };
+            if (environment is { Count: > 0 }) privileges.Add(ExtensionPrivileges.Credentials);
+            var redacted = environment?.Select(item => item.Key).Order(StringComparer.Ordinal).ToArray() ?? [];
+            List<string> unsupported = [.. server.Select(item => item.Key).Where(key => !Honored.Contains(key, StringComparer.Ordinal))
+                .Order(StringComparer.Ordinal)];
+            if (server["type"] is { } type && type.GetValue<string>() != "stdio")
+                unsupported.Add("type=" + type.GetValue<string>());
+            var manifest = new ExtensionManifest(id.ToString(), "1.0.0", ExtensionContract.HostApiVersion,
+                [new(id + ".tools", ExtensionContributionKind.Tool, $"MCP server {name}")], privileges,
+                command, server["args"]?.Deserialize<string[]>(ExtensionWire.Json) ?? [],
+                new Dictionary<string, string> { ["source"] = "mcp", ["server"] = name });
+            previews.Add(new(manifest, unsupported, redacted));
+        }
+        if (previews.Count == 0) throw new InvalidDataException($"'{sourceName}' declares no MCP servers.");
+        return previews;
+    }
+}
+
+/// <summary>
+/// Coordinator-side extensions: loads manifests, registers their providers and commands, keeps registry state in
+/// the journal, and exposes the /extension commands. Policy, receipts, event order and secrets stay with the coordinator.
+/// </summary>
+public sealed class ExtensionRuntime : IDisposable
+{
+    private static readonly HashSet<ExtensionContributionKind> DispatchedKinds =
+        [ExtensionContributionKind.Provider, ExtensionContributionKind.Command, ExtensionContributionKind.Hook];
+    private readonly FixtureJournal journal;
+    private readonly ProviderFactories factories;
+    private readonly string extensionDirectory;
+    private readonly TimeSpan timeout;
+    private readonly Dictionary<string, ExtensionProcess> processes = new(StringComparer.Ordinal);
+    private string loadStatus = "";
+    private ExtensionRegistry registry;
+
+    private bool disposed;
+
+    public ExtensionRuntime(FixtureJournal journal, ProviderFactories factories, string extensionDirectory, TimeSpan? timeout = null)
+    {
+        this.journal = journal;
+        this.factories = factories;
+        this.extensionDirectory = extensionDirectory;
+        this.timeout = timeout ?? TimeSpan.FromSeconds(15);
+        registry = new ExtensionRegistry(journal.Extensions());
+    }
+
+    public static readonly JsonSerializerOptions ManifestJson = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase, PropertyNameCaseInsensitive = true,
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false) },
+        ReadCommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true
+    };
+
+    public static IReadOnlyList<ExtensionContributionKind> UnsupportedContributions(ExtensionManifest manifest) =>
+        manifest.Contributions.Select(item => item.Kind).Where(kind => !DispatchedKinds.Contains(kind))
+            .Distinct().Order().ToArray();
+
+    public static ExtensionManifest ReadManifest(string path)
+    {
+        var directory = Path.GetDirectoryName(Path.GetFullPath(path))!;
+        var manifest = JsonSerializer.Deserialize<ExtensionManifest>(File.ReadAllText(path), ManifestJson) ??
+            throw new InvalidDataException($"'{path}' is empty.");
+        return manifest with
+        {
+            Contributions = [.. manifest.Contributions ?? []],
+            RequiredPrivileges = manifest.RequiredPrivileges == null ? null : [.. manifest.RequiredPrivileges],
+            Arguments = manifest.Arguments == null ? null : [.. manifest.Arguments],
+            Executable = ResolveExecutable(manifest.Executable, directory)
+        };
+    }
+
+    public static string? ResolveExecutable(string? executable, string directory) =>
+        executable == null ? null : Path.IsPathFullyQualified(executable) || executable.Contains(Path.DirectorySeparatorChar)
+            ? Path.GetFullPath(executable, directory) : executable;
+
+    /// <summary>Installs every manifest found under the extension directory and reconciles it with saved registry state.</summary>
+    public async Task LoadAsync(Action<string>? report = null)
+    {
+        var notes = new List<string>();
+        foreach (var path in Directory.Exists(extensionDirectory)
+                     ? Directory.EnumerateDirectories(extensionDirectory).Select(dir => Path.Combine(dir, "manifest.json"))
+                         .Where(File.Exists).Order(StringComparer.Ordinal).ToArray() : [])
+        {
+            ExtensionManifest manifest;
+            try { manifest = ReadManifest(path); }
+            catch (Exception error) when (error is JsonException or InvalidDataException or IOException)
+            {
+                notes.Add($"{Path.GetFileName(Path.GetDirectoryName(path))} rejected: {error.Message}");
+                continue;
+            }
+            manifest = manifest with { Arguments = manifest.Arguments?.Select(argument => argument.Replace("{extensionDirectory}",
+                Path.GetDirectoryName(path)!, StringComparison.Ordinal)).ToArray() };
+            var existing = registry.Manifest(manifest.Id);
+            var unchanged = existing != null && existing.Version == manifest.Version;
+            var result = unchanged ? new ExtensionRegistration(true, null) : existing == null
+                ? registry.Register(manifest) : registry.Upgrade(manifest);
+            if (result.Accepted) RegisterContributions(manifest);
+            else if (existing != null) RegisterContributions(existing);
+            notes.Add(result.Accepted ? $"{manifest.Id} {manifest.Version} installed" : $"{manifest.Id} rejected: {result.Message}");
+        }
+        foreach (var saved in registry.Snapshot())
+        {
+            var unsupported = UnsupportedContributions(saved.Manifest);
+            if (saved.Enabled && unsupported.Count > 0)
+            {
+                registry.SetEnabled(saved.Manifest.Id, false);
+                notes.Add($"{saved.Manifest.Id} disabled: coordinator does not dispatch {string.Join(", ", unsupported)} contributions yet");
+            }
+            RegisterContributions(registry.Manifest(saved.Manifest.Id)!);
+        }
+        AnnounceCommands();
+        loadStatus = string.Join("; ", notes);
+        if (loadStatus.Length > 0) report?.Invoke(loadStatus);
+        Save(null, loadStatus);
+        await Task.CompletedTask;
+    }
+
+    private void RegisterContributions(ExtensionManifest manifest)
+    {
+        if (manifest.Contributions.Any(item => item.Kind == ExtensionContributionKind.Provider) &&
+            !factories.Contains(manifest.Id))
+            factories.Register(new ExtensionProviderFactory(manifest.Id, () => ProcessFor(manifest.Id)));
+    }
+
+    private void AnnounceCommands() => journal.SetExtensionCommands(registry.Active(ExtensionContributionKind.Command));
+
+    public ExtensionRegistry Registry => registry;
+
+    public ExtensionProcess ProcessFor(string id)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        var status = registry.Status(id);
+        var manifest = registry.Manifest(id);
+        if (status == null || manifest == null) throw new IOException($"Extension '{id}' is not installed.");
+        if (status.State != ExtensionState.Active)
+            throw new IOException($"Extension '{id}' is disabled, so its provider connections cannot be used. " +
+                $"Use /extension enable {id} to restore it.");
+        if (manifest.Executable == null) throw new IOException($"Extension '{id}' declares no executable.");
+        if (journal.Snapshot() is { Lifecycle: RunLifecycle.Running or RunLifecycle.Paused } run)
+        {
+            var pinned = journal.PinExtensions(run.Id);
+            if (!pinned.TryGetValue(id, out var version))
+                throw new IOException($"Extension '{id}' was not enabled when run {run.Id:D} started; its calls are held until the next run.");
+            var current = Version.Parse(manifest.Version);
+            if (version != current)
+                throw new IOException($"Run {run.Id:D} pinned extension '{id}' at {version}, but the installed version is {current}. " +
+                    "Its provider, command and hook calls are held because the pinned extension version is not installed.");
+        }
+        lock (processes)
+        {
+            if (processes.TryGetValue(id, out var running))
+            {
+                if (running.IsRunning) return running;
+                running.Dispose();
+            }
+            var directory = Path.Combine(extensionDirectory, id);
+            return processes[id] = new ExtensionProcess(id, manifest.Executable, manifest.Arguments ?? [],
+                Directory.Exists(directory) ? directory : null, timeout);
+        }
+    }
+
+    public IReadOnlyList<ExtensionContribution> Commands => registry.Active(ExtensionContributionKind.Command);
+
+    /// <summary>Runs a command contributed by an enabled extension. Returns null when no extension owns the text.</summary>
+    public async Task<Reply?> TryExecuteCommandAsync(Command command, CancellationToken cancellationToken)
+    {
+        if (journal.FindReceipt(command.Id) is { } replay) return replay;
+        var name = command.Text.TrimStart().Split(' ', 2)[0];
+        var contribution = Commands.FirstOrDefault(item => "/" + item.Name == name);
+        if (contribution == null) return null;
+        var owner = registry.Snapshot().Single(record => record.Manifest.Contributions.Contains(contribution)).Manifest.Id;
+        string message;
+        try
+        {
+            var arguments = command.Text.Trim()[name.Length..].Trim();
+            message = (await ProcessFor(owner).CallAsync("command.execute", new { contributionId = contribution.Id,
+                text = arguments }, cancellationToken))["message"]?.GetValue<string>() ??
+                throw new InvalidDataException("The extension returned no message.");
+        }
+        catch (Exception error) when (error is ExtensionProcessException or IOException or InvalidDataException or JsonException)
+        {
+            message = $"{error.Message} The run is unaffected. Use /extension disable {owner} to stop using it, or repair the extension.";
+        }
+        return journal.SaveExtensionReceipt(command.Id, new(message, journal.Snapshot()),
+            $"{owner} {contribution.Name} · {(message.Contains("The run is unaffected.", StringComparison.Ordinal) ? "failed" : "completed")}");
+    }
+
+    /// <summary>Runs trusted hooks for an event. An untrusted hook is skipped; a failing hook is recorded and isolated.</summary>
+    public async Task RunHooksAsync(string eventName, FixtureRun? run, CancellationToken cancellationToken)
+    {
+        foreach (var hook in registry.Active(ExtensionContributionKind.Hook))
+        {
+            var owner = registry.Snapshot().Single(record => record.Manifest.Contributions.Contains(hook)).Manifest.Id;
+            if (run != null && !journal.TryClaimExtensionHook(run.Id, owner, hook.Id, eventName)) continue;
+            try
+            {
+                await ProcessFor(owner).CallAsync("hook.run", new { contributionId = hook.Id, eventName, runId = run?.Id,
+                    goal = run?.Goal, lifecycle = run?.Lifecycle.ToString() }, cancellationToken);
+            }
+            catch (Exception error) when (error is ExtensionProcessException or IOException or InvalidOperationException)
+            {
+                journal.NoteExtension($"Extension hook {hook.Name} failed for {eventName}: {error.Message}");
+            }
+        }
+    }
+
+    public async Task<Reply> ExecuteAsync(Command command, CancellationToken cancellationToken)
+    {
+        if (journal.FindReceipt(command.Id) is { } replay) return replay;
+        var run = journal.Snapshot();
+        if (TryParseImportPath(command.Text, out var importPath))
+            return importPath == null
+                ? journal.SaveExtensionReceipt(command.Id, new("Use /extension import <mcp-config.json>.", run), null)
+                : await ImportAsync(command, run, importPath, cancellationToken);
+        var parts = command.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        string usage = "Use /extension list, /extension enable|disable|trust|untrust <id>, /extension deny <id> <privilege>, " +
+            "/extension import <mcp-config.json>, or /extension changes.";
+        if (parts.Length is < 2 or > 4) return journal.SaveExtensionReceipt(command.Id, new(usage, run), null);
+        var id = parts.Length >= 3 ? parts[2] : parts[1];
+        var target = registry.Status(id);
+        switch (parts[1])
+        {
+            case "list":
+                return journal.SaveExtensionReceipt(command.Id, new(List(run), run), null);
+            case "changes":
+                return journal.SaveExtensionReceipt(command.Id, new(Changes(run), run), null);
+            case "enable" or "disable" or "trust" or "untrust" when target != null && parts.Length == 3:
+                if (parts[1] == "enable" && UnsupportedContributions(registry.Manifest(id)!) is { Count: > 0 } unsupported)
+                    return journal.SaveExtensionReceipt(command.Id, new(
+                        $"Extension {id} cannot be enabled: coordinator does not dispatch {string.Join(", ", unsupported)} contributions yet.", run), null);
+                if (parts[1] is "enable" or "disable") registry.SetEnabled(id, parts[1] == "enable");
+                else registry.SetTrust(id, parts[1] == "trust");
+                AnnounceCommands();
+                if (parts[1] == "disable") Stop(id);
+                Save(command.Id, $"{id} {parts[1]}");
+                return journal.SaveExtensionReceipt(command.Id, new(List(run), run), $"{id} {parts[1]}");
+            case "deny" when parts.Length == 4 && target != null:
+                var privilege = parts[3];
+                var denied = registry.DenyPrivilege(id, privilege);
+                Save(command.Id, denied.Accepted ? $"{id} denied {privilege}" : $"deny {id} {privilege} refused");
+                return journal.SaveExtensionReceipt(command.Id, new((denied.Accepted
+                    ? $"Extension {id} no longer holds the '{privilege}' privilege." : $"The privilege was not withdrawn: {denied.Message}") +
+                    Environment.NewLine + List(run), run), denied.Accepted ? $"{id} denied {privilege}" : null);
+        }
+        return journal.SaveExtensionReceipt(command.Id, new(usage, run), null);
+    }
+
+    private static bool TryParseImportPath(string commandText, out string? path)
+    {
+        const string prefix = "/extension import";
+        var text = commandText.Trim();
+        path = null;
+        if (!text.StartsWith(prefix, StringComparison.Ordinal) ||
+            text.Length > prefix.Length && !char.IsWhiteSpace(text[prefix.Length])) return false;
+        var argument = text[prefix.Length..].Trim();
+        if (argument.Length == 0) return true;
+        if (argument[0] != '"') { path = argument; return true; }
+        var closing = argument.IndexOf('"', 1);
+        if (closing < 0 || argument[(closing + 1)..].Trim().Length != 0) return true;
+        path = argument[1..closing];
+        return true;
+    }
+
+    private async Task<Reply> ImportAsync(Command command, FixtureRun? run, string path, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<ExtensionImportPreview> previews;
+        try { previews = ExtensionImport.FromMcpConfiguration(await File.ReadAllTextAsync(path, cancellationToken), path); }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or InvalidOperationException)
+        { return journal.SaveExtensionReceipt(command.Id, new(error.Message, run), null); }
+        var lines = new List<string>();
+        foreach (var preview in previews)
+        {
+            var manifest = preview.Manifest;
+            var registered = registry.Register(manifest with { Arguments = [.. manifest.Arguments ?? []] });
+            if (!registered.Accepted) { lines.Add(registered.Message ?? "The extension was rejected."); continue; }
+            registry.SetEnabled(manifest.Id, false);
+            RegisterContributions(manifest);
+            lines.Add($"{manifest.Id} imported disabled · privileges requested: {string.Join(", ", manifest.RequiredPrivileges ?? [])}" +
+                (preview.UnsupportedFields.Count == 0 ? "" : $" · unsupported fields ignored: {string.Join(", ", preview.UnsupportedFields)}") +
+                (preview.RedactedKeys.Count == 0 ? "" : $" · environment keys kept out of records: {string.Join(", ", preview.RedactedKeys)}") +
+                $" · executable {manifest.Executable}" + $" · review, then use /extension enable {manifest.Id}");
+        }
+        AnnounceCommands();
+        Save(command.Id, string.Join("; ", lines));
+        return journal.SaveExtensionReceipt(command.Id, new(string.Join(Environment.NewLine, lines), run), "imported");
+    }
+
+    private string List(FixtureRun? run)
+    {
+        var records = registry.Snapshot();
+        var lines = records.Select(record =>
+        {
+            var status = registry.Status(record.Manifest.Id)!;
+            var path = record.Manifest.Executable;
+            return $"{record.Manifest.Id} · {record.Manifest.Version} · {status.State} · {(record.Trusted ? "trusted" : "untrusted")}" +
+                $" · privileges {(record.Manifest.RequiredPrivileges is { Count: > 0 } privileges ? string.Join(",", privileges) : "none")}" +
+                $" · offers {string.Join(", ", record.Manifest.Contributions.Select(item => $"{item.Kind} {item.Name}"))}" +
+                (UnsupportedContributions(record.Manifest) is { Count: > 0 } unsupported
+                    ? $" · unavailable: {string.Join(", ", unsupported)} contributions are not dispatched yet" : "") +
+                (path == null ? "" : " · executable " + (Path.IsPathFullyQualified(path)
+                    ? File.Exists(path) ? "found" : "not found at " + path : "resolved on PATH"));
+        }).ToList();
+        if (loadStatus.Length > 0) lines.Add("Load: " + loadStatus);
+        lines.Add("Operations: list, enable, disable, trust, untrust, deny, import, changes.");
+        var changes = Changes(run);
+        if (changes.Length > 0) lines.Add(changes);
+        return records.Count == 0 ? "No extensions installed." +
+            (loadStatus.Length == 0 ? " " : " Load: " + loadStatus + " ") + lines[^1] : string.Join(Environment.NewLine, lines);
+    }
+
+    private string Changes(FixtureRun? run)
+    {
+        if (run == null) return "";
+        var pinned = journal.PinExtensions(run.Id);
+        var current = registry.Snapshot();
+        var changes = ExtensionRegistry.Compare(pinned, current);
+        var added = current.Where(record => record.Enabled && !pinned.ContainsKey(record.Manifest.Id)).ToArray();
+        if (changes.Count == 0 && added.Length == 0) return "";
+        var messages = changes.Select(change => change.Kind switch
+        {
+            ExtensionChangeKind.Disabled => $"{change.Id} {change.PinnedVersion} is now disabled: its provider turns and commands are unavailable until /extension enable {change.Id}.",
+            ExtensionChangeKind.Removed => $"{change.Id} {change.PinnedVersion} was removed: its provider turns and commands are unavailable.",
+            _ => $"{change.Id} moved from {change.PinnedVersion} to {change.CurrentVersion}; this run's calls are held because the pinned version is not installed."
+        }).Concat(added.Select(record =>
+            $"{record.Manifest.Id} {record.Manifest.Version} was enabled after this run started and is unavailable to this run."));
+        return $"Run {run.Id:D} keeps its recorded extension configuration. " + string.Join(" ", messages);
+    }
+
+    private void Stop(string id)
+    {
+        lock (processes)
+        {
+            if (processes.Remove(id, out var process)) process.Dispose();
+        }
+    }
+
+    private void Save(Guid? commandId, string? note)
+    {
+        if (note != null) journal.NoteExtension(note);
+        journal.SaveExtensions(registry.Snapshot());
+    }
+
+    public void Dispose()
+    {
+        lock (processes)
+        {
+            if (disposed) return;
+            disposed = true;
+            foreach (var process in processes.Values) process.Dispose();
+            processes.Clear();
+        }
+    }
+}

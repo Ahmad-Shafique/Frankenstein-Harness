@@ -23,7 +23,8 @@ internal static class ExtensionRegistryContracts
         var incompatible = registry.Register(Echo with { Id = "future", HostApiVersion = "2.0" });
         var newerMinor = registry.Register(Echo with { Id = "newer-minor", HostApiVersion = "1.1" });
         var olderMinor = registry.Register(Echo with { Id = "older-minor", HostApiVersion = "1.0",
-            Contributions = [new("older-minor.command", ExtensionContributionKind.Command, "Older")] });
+            Contributions = [new("older-minor.command", ExtensionContributionKind.Command, "Older")],
+            RequiredPrivileges = [ExtensionPrivileges.Process], Executable = "run.cmd" });
         registry.SetEnabled("older-minor", false);
         check(!incompatible.Accepted && incompatible.Message?.Contains("host API 2.0", StringComparison.Ordinal) == true &&
             incompatible.Message.Contains(ExtensionContract.HostApiVersion, StringComparison.Ordinal) &&
@@ -32,13 +33,24 @@ internal static class ExtensionRegistryContracts
 
         var missing = registry.Register(new("missing", "1.0.0", "1.0",
             [new("missing.hook", ExtensionContributionKind.Hook, "Notify")], Executable: "run.cmd"));
+        var missingExecutable = registry.Register(new("no-executable", "1.0.0", "1.0",
+            [new("no-executable.command", ExtensionContributionKind.Command, "Command")]));
         check(!missing.Accepted && missing.Message?.Contains(ExtensionPrivileges.Process, StringComparison.Ordinal) == true &&
-            registry.Status("missing") == null,
-            "a manifest that runs an executable without the process privilege is rejected");
+            registry.Status("missing") == null && !missingExecutable.Accepted &&
+            missingExecutable.Message?.Contains("needs an executable", StringComparison.Ordinal) == true,
+            "a manifest is rejected when its executable privilege or contribution host is missing");
 
         var collision = registry.Register(Echo with { Id = "other" });
         check(!collision.Accepted && collision.Message?.Contains("echo.command", StringComparison.Ordinal) == true,
             "a contribution ID already owned by another extension is rejected");
+
+        var duplicateCommand = registry.Register(Echo with { Id = "duplicate-command",
+            Contributions = [new("duplicate-command.cmd", ExtensionContributionKind.Command, "eChO")] });
+        var malformedCommand = registry.Register(Echo with { Id = "malformed-command",
+            Contributions = [new("malformed-command.cmd", ExtensionContributionKind.Command, "bad command")] });
+        check(!duplicateCommand.Accepted && duplicateCommand.Message?.Contains("already registered", StringComparison.Ordinal) == true &&
+            !malformedCommand.Accepted,
+            "extension command names are unique and safe to publish in /help");
 
         var malformed = registry.Register(Echo with { Id = "bad id!" });
         var unnamed = registry.Register(Echo with { Contributions = [new("x.tool", ExtensionContributionKind.Tool, " ")] });
