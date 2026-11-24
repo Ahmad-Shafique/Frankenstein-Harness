@@ -15,7 +15,8 @@ public sealed class FixtureJournal
         int PlanRevision = 0, long? PlanPolicyRevision = null, PlanRevisionSnapshot[]? PlanHistory = null,
         ExtensionRecord[]? Extensions = null, Dictionary<string, string>? ExtensionPins = null,
         string[]? ExtensionHookReceipts = null, PlanComment[]? Comments = null, PermissionRule[]? Permissions = null,
-        Artifact[]? Artifacts = null, GoalVerdict[]? Verdicts = null, WorkflowDefinition[]? Workflows = null);
+        Artifact[]? Artifacts = null, GoalVerdict[]? Verdicts = null, WorkflowDefinition[]? Workflows = null,
+        Dictionary<string, IsolationRequirement>? IsolationRequirements = null, SandboxBackend[]? SandboxBackends = null);
 
     public sealed record WorkerCandidate(string Task, string Base, string Commit, string Worktree);
     public sealed record PlanRevisionSnapshot(int Revision, long PolicyRevision, string RequestId,
@@ -2318,6 +2319,12 @@ public sealed class FixtureJournal
         {
             var target = taskId == null ? role : $"task:{taskId}";
             var run = state.Run ?? throw new InvalidOperationException("No coding run.");
+            if (IsolationHoldReason(target) is { } hold)
+            {
+                run = Append(run, "Task held", hold, target);
+                Save(state with { Run = run });
+                throw new InvalidOperationException("Task held: " + hold + ".");
+            }
             var bindings = new Dictionary<string, ModelBinding>(state.Bindings ?? [], StringComparer.Ordinal);
             var binding = bindings.GetValueOrDefault(target) ?? new(null, null, 0);
             if ((state.Attempts ?? []).Any(attempt => attempt.RunId == run.Id && attempt.BindingTarget == target &&
@@ -2914,6 +2921,54 @@ public sealed class FixtureJournal
             return (state.Actions ?? []).Where(action => action.RunId == state.Run?.Id &&
                 (action.BindingTarget ?? action.Target) == target && action.ToolCallId != null &&
                 (action.ToolResultJson != null || action.ToolError != null)).ToArray();
+    }
+
+    /// <summary>Sets one target's sandbox-isolation requirement; Required holds dispatch until a backend is available.</summary>
+    public void SetTaskIsolation(string target, IsolationRequirement requirement)
+    {
+        lock (gate)
+        {
+            var requirements = new Dictionary<string, IsolationRequirement>(
+                state.IsolationRequirements ?? [], StringComparer.Ordinal);
+            if (requirement == IsolationRequirement.None) requirements.Remove(target);
+            else requirements[target] = requirement;
+            Save(state with { IsolationRequirements = requirements });
+        }
+    }
+
+    /// <summary>Records one explicitly discovered sandbox backend and its missing prerequisites.</summary>
+    public void RecordSandboxBackend(SandboxBackend backend)
+    {
+        lock (gate)
+        {
+            var backends = (state.SandboxBackends ?? []).ToList();
+            backends.RemoveAll(item => item.Id == backend.Id);
+            backends.Add(backend);
+            Save(state with { SandboxBackends = [.. backends] });
+        }
+    }
+
+    public SandboxBackend[] SandboxBackends()
+    {
+        lock (gate) return (state.SandboxBackends ?? []).ToArray();
+    }
+
+    public Dictionary<string, IsolationRequirement> IsolationRequirements()
+    {
+        lock (gate) return new(state.IsolationRequirements ?? [], StringComparer.Ordinal);
+    }
+
+    /// <summary>Returns the hold reason when a target requires isolation and no discovered backend is available.</summary>
+    private string? IsolationHoldReason(string target)
+    {
+        var requirement = (state.IsolationRequirements ?? []).GetValueOrDefault(target, IsolationRequirement.None);
+        if (requirement != IsolationRequirement.Required) return null;
+        var backends = (state.SandboxBackends ?? []).ToArray();
+        if (backends.Any(backend => backend.Available)) return null;
+        var missing = backends.Length == 0 ? "none discovered" :
+            string.Join("; ", backends.Select(backend =>
+                $"{backend.Id} (missing: {string.Join(", ", backend.MissingPrerequisites)})"));
+        return $"isolation is required for {target} but no sandbox backend is available ({missing})";
     }
 
     /// <summary>

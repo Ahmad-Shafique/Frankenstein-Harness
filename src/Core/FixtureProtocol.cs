@@ -69,6 +69,10 @@ public sealed record Artifact(Guid Id, Guid RunId, string Name, long Bytes, stri
 public sealed record WorkflowDefinition(string Name, int Version, PlannedTask[] Tasks, TokenBudget Budget,
     string ContentHash, ModelRoute? Planner = null, ModelRoute? Worker = null, ModelRoute? Reviewer = null);
 
+public enum IsolationRequirement { None, Optional, Required }
+
+public sealed record SandboxBackend(string Id, bool Available, string[] MissingPrerequisites);
+
 public static class FixtureProtocol
 {
     public const string PipeName = "CustomHarness.Fixture.V1";

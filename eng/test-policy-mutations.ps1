@@ -89,6 +89,11 @@ $mutations = @(
        new = 'matches.Add(item.Text +';
        expected = 'search finds earlier review findings with their provenance';
        suite = 'session-search' },
+    @{ id = 'isolation-hold'; path = 'src/Infrastructure/FixtureJournal.cs';
+       old = 'if (IsolationHoldReason(target) is { } hold)';
+       new = 'if (false && IsolationHoldReason(target) is { } hold)';
+       expected = 'a required-isolation task is held with a stated reason before any backend is discovered';
+       suite = 'isolation' },
     @{ id = 'usage-replay'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'if (next == attempts[index]) return;';
        new = 'if (next == attempts[index]) { Save(state with { Attempts = [.. attempts, next] }); return; }';
@@ -152,6 +157,8 @@ foreach ($case in @(@{ id = 'baseline' }) + $selectedMutations) {
             @('"' + $dll + '"','--workflows', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } elseif ($case.suite -eq 'session-search') {
             @('"' + $dll + '"','--session-search', '"' + (Join-Path $directory.FullName 'fixture') + '"')
+        } elseif ($case.suite -eq 'isolation') {
+            @('"' + $dll + '"','--isolation', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } else {
             @('"' + $dll + '"','--critical-policy', '"' + $journal + '"')
         }
