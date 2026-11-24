@@ -77,6 +77,12 @@ try
         return;
     }
 
+    if (args is ["--comments", var commentDirectory])
+    {
+        CommentContracts.Run(commentDirectory, Check);
+        return;
+    }
+
     if (args is ["--critical-policy", var journalDirectory])
     {
         QueueContracts.Run(Check);

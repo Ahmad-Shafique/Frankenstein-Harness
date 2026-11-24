@@ -57,7 +57,8 @@ $mutations = @(
     @{ id = 'comment-delivery'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'var recorded = comment with { DeliveredEvent = delivered.Events.Length };';
        new = 'var recorded = comment;';
-       expected = 'the comments walkthrough shows each anchored comment''s delivery event and resolution state' },
+       expected = 'the comments walkthrough shows each anchored comment''s delivery event and resolution state';
+       suite = 'comments' },
     @{ id = 'usage-replay'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'if (next == attempts[index]) return;';
        new = 'if (next == attempts[index]) { Save(state with { Attempts = [.. attempts, next] }); return; }';
@@ -109,6 +110,8 @@ foreach ($case in @(@{ id = 'baseline' }) + $selectedMutations) {
         $journal = Join-Path $directory.FullName 'journal'
         $arguments = if ($case.suite -eq 'extension-tools') {
             @('"' + $dll + '"','--extension-tools', '"' + (Join-Path $directory.FullName 'fixture') + '"')
+        } elseif ($case.suite -eq 'comments') {
+            @('"' + $dll + '"','--comments', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } else {
             @('"' + $dll + '"','--critical-policy', '"' + $journal + '"')
         }
