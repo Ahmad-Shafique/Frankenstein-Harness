@@ -82,7 +82,7 @@ $mutations = @(
     @{ id = 'workflow-budget-replay'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'TokenBudget = definition.Budget,';
        new = 'TokenBudget = state.TokenBudget,';
-       expected = 'a workflow replay starts a fresh run with its own updated budget and scoped attempts';
+       expected = 'starting a workflow begins a fresh run with its plan and its own budget';
        suite = 'workflows' },
     @{ id = 'usage-replay'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'if (next == attempts[index]) return;';
