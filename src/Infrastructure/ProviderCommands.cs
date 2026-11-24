@@ -27,21 +27,24 @@ public sealed class ProviderCommands(FixtureJournal journal, Func<ProviderConnec
     public async Task<Reply> ExecuteAsync(Command command, CancellationToken cancellationToken)
     {
         if (journal.FindReceipt(command.Id) is { } replay) return replay;
-        var parts = command.Text.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (parts is ["/provider", "add" or "add-manual", var factory, var factoryId, var factoryTarget] &&
+        var text = command.Text.Trim();
+        var parts = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var addParts = text.Split(' ', 5, StringSplitOptions.RemoveEmptyEntries);
+        if (addParts is ["/provider", "add" or "add-manual", var factory, var factoryId, var factoryTarget] &&
             ValidId(factoryId) && factory.Length is > 0 and <= 64 && !string.IsNullOrWhiteSpace(factoryTarget))
         {
             if (!FactoryExists(factory))
                 return new($"No provider factory '{factory}' is available. Enable its extension first.", journal.Snapshot());
             return await SaveNewProviderAsync(command.Id, new ProviderConnection(factoryId, factoryTarget,
-                parts[1] == "add-manual" ? [] : null, Factory: factory), cancellationToken);
+                addParts[1] == "add-manual" ? [] : null, Factory: factory), cancellationToken);
         }
 
-        if (parts is ["/provider", "add-deepseek" or "add-deepseek-manual" or "add-zai", var id, var credentialTarget] &&
+        var builtInParts = text.Split(' ', 4, StringSplitOptions.RemoveEmptyEntries);
+        if (builtInParts is ["/provider", "add-deepseek" or "add-deepseek-manual" or "add-zai", var id, var credentialTarget] &&
             ValidId(id) && !string.IsNullOrWhiteSpace(credentialTarget))
         {
-            var isZai = parts[1] == "add-zai";
-            string[]? manualModels = parts[1] == "add-deepseek-manual" ? [] : isZai ? [ProviderModelIds.ZaiGlm53Flash] : null;
+            var isZai = builtInParts[1] == "add-zai";
+            string[]? manualModels = builtInParts[1] == "add-deepseek-manual" ? [] : isZai ? [ProviderModelIds.ZaiGlm53Flash] : null;
             return await SaveNewProviderAsync(command.Id, new ProviderConnection(id, credentialTarget, manualModels,
                 Kind: isZai ? ProviderKind.Zai : ProviderKind.DeepSeek), cancellationToken);
         }

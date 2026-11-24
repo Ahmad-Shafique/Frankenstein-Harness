@@ -54,6 +54,16 @@ internal static class ProviderFactoryContracts
             restarted.Id == "second" && reopened.Provider("second")?.Factory == "echo",
             "a factory-based connection survives a journal reopen and still resolves");
 
+        var commandDirectory = Path.Combine(directory, "provider-command-parser");
+        var commandJournal = new FixtureJournal(commandDirectory);
+        var providerCommands = new ProviderCommands(commandJournal,
+            configuration => factories.Create(configuration, context), factoryExists: id => id == "echo");
+        var commandAdded = await providerCommands.ExecuteAsync(new(Guid.NewGuid(),
+            "/provider add echo command-provider Generic Credential Target"), default);
+        check(commandAdded.Message.StartsWith("Provider connection saved", StringComparison.Ordinal) &&
+            commandJournal.Provider("command-provider")?.CredentialTarget == "Generic Credential Target",
+            "factory provider commands preserve a multiword credential target");
+
         var pipe = "HarnessProviderFactory." + Guid.NewGuid().ToString("N");
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var server = FixtureServer.RunAsync(directory, pipe, providerFactory: configuration =>
