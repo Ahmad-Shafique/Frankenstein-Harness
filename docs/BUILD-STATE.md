@@ -1,3 +1,11 @@
+## Active slice · F08-TOOL-DISPATCH-RESULTS
+
+- **Identity:** branch `feature/f04-stale-edit` (rolling expansion branch). F08 slice 7 verified code is `a2a94e68ddfded0a12cd047593fa6885eccf762f` (`Dispatch approved extension tools and record their results`).
+- **Acceptance (slice 7 of the F08 row):** `ExtensionRuntime.ResolveToolActionAsync` dispatches an approved extension tool intent to its pinned extension exactly once over `tool.invoke` on HarnessExtension/1, records its durable result JSON or error (`Tool resolved` event), replays a resolved action without re-dispatch, leaves failed dispatches retryable, unblocks the binding target once resolved, never dispatches denied intents, and exposes results through `ToolResultsFor(target)`. The blocking rule and both plan-revision predicates share `UnresolvedToolAction`, so resolved intents count as finished everywhere.
+- **Verification:** focused extension-tools suite 8/8; full fixture-path suite green after repairing an encoding corruption introduced by a `Set-Content` rewrite (353 PASS, exit 0; `artifacts/evidence/M0/f08-dispatch-fixture-green.log`; process note in `docs/checkpoints/F08.md`); clean Quick/M1 passed at exactly `a2a94e6` in `f08a` on the first attempt (34/34, `dirty: false`, zero warnings/errors, 353 contract PASS lines, zero failures; receipt `../f08a/artifacts/evidence/M1/ac3e207bfa92476f931070cb26ca90a0/manifest.json`); `resolved-tool-unblock` mutant killed with passing baseline at the same SHA (`../f08a/artifacts/evidence/M1/f08-mut-resolved-tool-unblock/policy-mutations.json`).
+- **Current limitation:** the result is not yet fed into the next provider prompt automatically (callers can read `ToolResultsFor` today); no tool-error-to-model retry policy; extension panels and OS sandbox enforcement remain open.
+- **Next action:** continue Wave 2: F05 independent goal review, F06 saved workflows, F07 searchable sessions, F09 execution isolation; F08 continues later with the automatic result-to-model turn. Keep the two unsigned original-release Windows rows with the user.
+
 ## Active slice · F03-COMPACTED-INPUT-ARTIFACTS
 
 - **Identity:** branch `feature/f04-stale-edit` (rolling expansion branch). F03 slice 1 verified code is `d3165f1a4f62cb0df2950e7c8b704f3389d1462d` (`Preserve compacted handoff inputs as referenced artifacts`).
