@@ -1,3 +1,11 @@
+## Active slice · F05-GOAL-REVIEW-VERDICTS
+
+- **Identity:** branch `feature/f04-stale-edit` (rolling expansion branch). F05 slice 1 verified code is `1031e8e0f0c253531a7cb06a35f682c9e4963183` (`Review the goal against criterion evidence before completing`).
+- **Acceptance (slice 1 of the F05 row):** the goal-review acceptance boundary. A `complete` verdict must cite evidence for every plan acceptance criterion on the reviewed commit; a refusal downgrades to `continue`, names the unmet criteria, and reopens their tasks (`ReopenedTasks`). Unchanged reviews count toward a bounded no-progress limit (`GoalReview.NoProgressLimit` = 3); at the limit the verdict becomes `blocked` with a hold reason. An accepted complete verdict, the refusal reasons, and next actions are durable; `/verdicts` walks the history and it survives journal reopen. When a final integration exists the judge must review that exact commit.
+- **Verification:** focused goal-review suite 7/7 on the first attempt; dirty fixture-path suite green (360 PASS, exit 0; `artifacts/evidence/M0/f05-goal-review-fixture-green.log`); clean Quick/M1 passed at exactly `1031e8e` in `f08a` on the first attempt (34/34, `dirty: false`, zero warnings/errors, 360 contract PASS lines, zero failures; receipt `../f08a/artifacts/evidence/M1/40e85f22e25145eeabf053e57f15eceb/manifest.json`); `verdict-coverage` mutant killed with passing baseline at the same SHA (`../f08a/artifacts/evidence/M1/f05-mut-verdict-coverage/policy-mutations.json`).
+- **Current limitation:** the judge is not a model turn yet — callers record verdicts through the journal API; coverage is exact-string matching between citations and plan acceptance text; the verdict gate is not wired into final publication; isolated exploration and resumable worker sessions are later slices.
+- **Next action:** continue Wave 2 — F05 judge turn + publication-gate wiring, F06 saved workflows, F07 searchable sessions, F09 execution isolation. Keep the two unsigned original-release Windows rows with the user.
+
 ## Active slice · F08-TOOL-DISPATCH-RESULTS
 
 - **Identity:** branch `feature/f04-stale-edit` (rolling expansion branch). F08 slice 7 verified code is `a2a94e68ddfded0a12cd047593fa6885eccf762f` (`Dispatch approved extension tools and record their results`).
