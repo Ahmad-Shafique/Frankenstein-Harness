@@ -1,3 +1,11 @@
+## Active slice · F11-REMOTE-CLIENTS
+
+- **Identity:** branch `feature/f04-stale-edit` (rolling expansion branch). F11 slice 1 verified code is `3bfb8594a1df03810affd22b60ca2c8fa5e0409c` (`Register remote clients with cursor replay and revocation`).
+- **Acceptance (slice 1 of the F11 row):** durable `ClientSession` records (device, 128-bit bearer token, revoked flag) under protocol `CoordinatorClients/1`. `ClientEvents(token, cursor)` replays events after the saved cursor (reconnect by run replays exactly the missed events); `ExecuteForClient(token, command)` runs any versioned command (steering, approvals, status) under the journal's receipt machinery, so a client retry replays the saved approval receipt and cannot approve twice; revocation cuts command and event access at once while other devices keep access; registrations survive reopen.
+- **Verification:** focused client suite 8/8 (after three contract-setup corrections); dirty fixture-path suite green on a fresh fixture (404 PASS, exit 0; `artifacts/evidence/M0/f11-clients-fixture-green.log`); clean Quick/M1 passed at exactly `3bfb859` in `f08a` on the first attempt (34/34, `dirty: false`, zero warnings/errors, 404 contract PASS lines, zero failures; receipt `../f08a/artifacts/evidence/M1/2f625298d8f749828a89ede7e1c0e749/manifest.json`); `client-token-guard` mutant killed with passing baseline at the same SHA (`../f08a/artifacts/evidence/M1/f11-mut-client-token/policy-mutations.json`).
+- **Current limitation:** bearer tokens (no challenge/response), cursor is an event-count integer scoped to the single-run journal, no wire transport for remote hosts, no WSL/SSH execution adapters, and job/credential ownership records are unchanged.
+- **Next action:** continue Wave 3 — F12 larger tool catalogs + opt-in redacted telemetry export. Keep the two unsigned original-release Windows rows with the user.
+
 ## Active slice · F10-ASSISTANCE-SESSIONS
 
 - **Identity:** branch `feature/f04-stale-edit` (rolling expansion branch). F10 slice 1 verified code is `3511c51bdc71815e0456c6ae1b69102da06ff930` (`Track assistance sessions with references and ownership`).
