@@ -17,7 +17,8 @@ public sealed class FixtureJournal
         string[]? ExtensionHookReceipts = null, PlanComment[]? Comments = null, PermissionRule[]? Permissions = null,
         Artifact[]? Artifacts = null, GoalVerdict[]? Verdicts = null, WorkflowDefinition[]? Workflows = null,
         Dictionary<string, IsolationRequirement>? IsolationRequirements = null, SandboxBackend[]? SandboxBackends = null,
-        bool GoalReviewRequired = false, AssistanceSession[]? AssistanceSessions = null);
+        bool GoalReviewRequired = false, AssistanceSession[]? AssistanceSessions = null,
+        ClientSession[]? Clients = null);
 
     public sealed record WorkerCandidate(string Task, string Base, string Commit, string Worktree);
     public sealed record PlanRevisionSnapshot(int Revision, long PolicyRevision, string RequestId,
@@ -3136,6 +3137,79 @@ public sealed class FixtureJournal
                 Run = Append(run, "Assistance closed", session.Tool, sessionId.ToString())
             });
             return closed;
+        }
+    }
+
+    /// <summary>
+    /// Headless and remote clients: registered devices carry tokens; revocation cuts all client access;
+    /// event pages replay from a saved cursor; commands run under the same receipts as local ones, so a
+    /// client retry cannot approve the same action twice.
+    /// </summary>
+    public ClientSession RegisterClient(string device)
+    {
+        lock (gate)
+        {
+            if ((state.Clients ?? []).Any(client => client.Device == device && !client.Revoked))
+                throw new InvalidOperationException($"Client '{device}' is already registered.");
+            var session = new ClientSession(Guid.NewGuid(), device,
+                Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)),
+                false, DateTimeOffset.UtcNow);
+            Save(state with
+            {
+                Clients = [.. (state.Clients ?? []), session],
+                Run = state.Run == null ? null : Append(state.Run, "Client registered",
+                    $"{session.Device} on {FixtureProtocol.ClientProtocol}", messageId: session.Id)
+            });
+            return session;
+        }
+    }
+
+    public ClientSession RevokeClient(Guid clientId)
+    {
+        lock (gate)
+        {
+            var clients = (state.Clients ?? []).ToArray();
+            var index = Array.FindIndex(clients, client => client.Id == clientId);
+            if (index < 0) throw new InvalidOperationException("Unknown client.");
+            if (clients[index].Revoked) return clients[index];
+            clients[index] = clients[index] with { Revoked = true };
+            Save(state with
+            {
+                Clients = clients,
+                Run = state.Run == null ? null : Append(state.Run, "Client revoked", clients[index].Device)
+            });
+            return clients[index];
+        }
+    }
+
+    private ClientSession ClientForToken(string token)
+    {
+        var session = (state.Clients ?? []).SingleOrDefault(client => client.Token == token)
+            ?? throw new InvalidOperationException("Unknown client token.");
+        if (session.Revoked) throw new InvalidOperationException("This device's access was revoked.");
+        return session;
+    }
+
+    /// <summary>Replays run events after a client's saved cursor; the new cursor is the run's event count.</summary>
+    public ClientEventPage ClientEvents(string token, int cursor)
+    {
+        lock (gate)
+        {
+            ClientForToken(token);
+            var run = state.Run ?? throw new InvalidOperationException("No coding run.");
+            if (cursor < 0 || cursor > run.Events.Length)
+                throw new InvalidOperationException("Cursor does not match this run's event history.");
+            return new ClientEventPage(run.Events.Skip(cursor).ToArray(), run.Events.Length);
+        }
+    }
+
+    /// <summary>Executes one command on behalf of a client; the command receipt makes retries idempotent.</summary>
+    public Reply ExecuteForClient(string token, Command command)
+    {
+        lock (gate)
+        {
+            ClientForToken(token);
+            return Execute(command);
         }
     }
 

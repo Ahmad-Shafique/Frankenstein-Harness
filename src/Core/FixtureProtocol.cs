@@ -76,7 +76,12 @@ public sealed record SandboxBackend(string Id, bool Available, string[] MissingP
 public sealed record AssistanceSession(Guid Id, Guid RunId, string Tool, string Scope, long Generation,
     string Owner, string[] KnownReferences, DateTimeOffset CreatedAt, DateTimeOffset? ClosedAt = null);
 
+public sealed record ClientSession(Guid Id, string Device, string Token, bool Revoked, DateTimeOffset RegisteredAt);
+
+public sealed record ClientEventPage(RunEvent[] Events, int Cursor);
+
 public static class FixtureProtocol
 {
     public const string PipeName = "CustomHarness.Fixture.V1";
+    public const string ClientProtocol = "CoordinatorClients/1";
 }

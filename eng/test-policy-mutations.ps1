@@ -109,6 +109,11 @@ $mutations = @(
        new = 'if (false && !session.KnownReferences.Contains(reference, StringComparer.Ordinal))';
        expected = 'a reference selected before navigation is rejected as stale';
        suite = 'assistance' },
+    @{ id = 'client-token-guard'; path = 'src/Infrastructure/FixtureJournal.cs';
+       old = 'if (session.Revoked) throw new InvalidOperationException("This device''s access was revoked.");';
+       new = 'if (false && session.Revoked) throw new InvalidOperationException("This device''s access was revoked.");';
+       expected = 'a revoked device loses command and event access';
+       suite = 'clients' },
     @{ id = 'usage-replay'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'if (next == attempts[index]) return;';
        new = 'if (next == attempts[index]) { Save(state with { Attempts = [.. attempts, next] }); return; }';
@@ -180,6 +185,8 @@ foreach ($case in @(@{ id = 'baseline' }) + $selectedMutations) {
             @('"' + $dll + '"','--tool-results', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } elseif ($case.suite -eq 'assistance') {
             @('"' + $dll + '"','--assistance', '"' + (Join-Path $directory.FullName 'fixture') + '"')
+        } elseif ($case.suite -eq 'clients') {
+            @('"' + $dll + '"','--clients', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } else {
             @('"' + $dll + '"','--critical-policy', '"' + $journal + '"')
         }
