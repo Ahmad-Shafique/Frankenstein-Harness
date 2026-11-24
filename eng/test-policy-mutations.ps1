@@ -48,7 +48,7 @@ $mutations = @(
        new = 'if (action.Generation < 0)'; expected = 'Expected Stale tool action.' },
     @{ id = 'stale-read-guard'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'if (readSha256 != null && workspacePath != null && !MatchesFileSha256(workspacePath, readSha256))';
-       new = 'if (readSha256 == null && workspacePath != null && !MatchesFileSha256(workspacePath, readSha256))';
+       new = 'if (readSha256 == "never" && workspacePath != null && !MatchesFileSha256(workspacePath, readSha256))';
        expected = 'an external edit between the model read and the write is refused until the file is read again' },
     @{ id = 'usage-replay'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'if (next == attempts[index]) return;';
