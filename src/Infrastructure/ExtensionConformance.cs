@@ -85,8 +85,8 @@ public static class ExtensionConformance
                 return (await process.CallAsync("provider.list", new { connectionId = "conformance" }, cancellationToken))
                     ["models"]?.AsArray() is { Count: > 0 };
             case ExtensionContributionKind.Skill:
-                return (await process.CallAsync("skill.list", new { contributionId = contribution.Id }, cancellationToken))
-                    ?.AsArray() is { Count: > 0 };
+                return (await process.CallAsync("skill.read", new { contributionId = contribution.Id }, cancellationToken))
+                    ["markdown"]?.GetValue<string>() is { Length: > 0 };
             case ExtensionContributionKind.Hook:
                 return (await process.CallAsync("hook.run", new { contributionId = contribution.Id, eventName = "conformance" },
                     cancellationToken))["message"]?.GetValue<string>() is { Length: > 0 };

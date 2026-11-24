@@ -5,6 +5,7 @@ using Harness.Providers;
 
 internal static class ExtensionHostContracts
 {
+    private const string ExtensionSkillMarkdown = "# CSV planning\nPrefer bounded, independently verifiable tasks.";
     private static string ProcessPath => Environment.ProcessPath ?? throw new IOException("No test process path.");
     private static string AssemblyPath => typeof(ExtensionHostContracts).Assembly.Location;
     private static bool HostedByDotnet => Path.GetFileNameWithoutExtension(ProcessPath).Equals("dotnet", StringComparison.OrdinalIgnoreCase);
@@ -22,17 +23,27 @@ internal static class ExtensionHostContracts
             File.AppendAllText(log, request.Method + Environment.NewLine);
             if (mode == "crash") Environment.Exit(7);
             var text = request.Arguments?["text"]?.GetValue<string>() ?? "";
+            var contributionId = request.Arguments?["contributionId"]?.GetValue<string>() ?? "";
             if (request.Method == "initialize")
                 return new { protocol = mode == "badprotocol" ? "HarnessExtension/2" : ExtensionWire.Protocol,
                     apiVersion = mode == "badversion" ? "2.0" : "1.0" };
             if (mode == "hang") { await Task.Delay(Timeout.Infinite, cancellationToken); return null; }
             if (mode == "slow" && request.Method == "provider.turn") await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken);
+            if (mode == "skills" && request.Method == "skill.read")
+            {
+                if (contributionId == "planning-tools.empty") return new { markdown = "  \n" };
+                if (contributionId == "planning-tools.malformed") return new { markdown = new[] { "not a string" } };
+                return new { markdown = ExtensionSkillMarkdown };
+            }
             return request.Method switch
             {
                 "command.execute" => new { message = $"echo: {text}" },
                 "provider.list" => new { models = new[] { new { id = "echo-model", displayName = "Echo model",
                     contextWindow = 8192, maxOutputTokens = 1024 } } },
                 "provider.turn" => new { text = "echo reply", requestId = Guid.NewGuid().ToString("N") },
+                "skill.list" => new[] { new { id = "planning-tools.plan", name = "CSV planning",
+                    description = "Choose bounded, verifiable tasks." } },
+                "skill.read" => new { markdown = contributionId == "planning-tools.plan" ? ExtensionSkillMarkdown : "" },
                 "hook.run" => new { message = "hook ran" },
                 _ => throw new InvalidOperationException("Unsupported method " + request.Method + ".")
             };
@@ -58,11 +69,152 @@ internal static class ExtensionHostContracts
             new JsonSerializerOptions { WriteIndented = true }) + (extra ?? ""));
     }
 
+    private static void InstallPlanningSkill(string directory, string log, bool includeInvalidFixtures = false)
+    {
+        const string id = "planning-tools";
+        var folder = Path.Combine(directory, "extensions", id);
+        Directory.CreateDirectory(folder);
+        var contributions = new List<object>
+        {
+            new { id = "planning-tools.plan", kind = "skill", name = "CSV planning",
+                description = "Choose bounded, verifiable tasks." }
+        };
+        if (includeInvalidFixtures)
+        {
+            contributions.Add(new { id = "planning-tools.empty", kind = "skill", name = "Empty skill",
+                description = "Fixture with no body." });
+            contributions.Add(new { id = "planning-tools.malformed", kind = "skill", name = "Malformed skill",
+                description = "Fixture with an invalid body shape." });
+        }
+        var manifest = new
+        {
+            id, version = "1.0.0", hostApiVersion = "1.0", requiredPrivileges = new[] { ExtensionPrivileges.Process },
+            executable = ProcessPath, arguments = Endpoint("skills", log),
+            contributions
+        };
+        File.WriteAllText(Path.Combine(folder, "manifest.json"), JsonSerializer.Serialize(manifest,
+            new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    private static async Task VerifyPlanningSkillsAsync(string directory, TimeSpan timeout, Action<bool, string> check)
+    {
+        var fixture = Path.Combine(directory, "planning-skill-case");
+        Directory.CreateDirectory(fixture);
+        var log = Path.Combine(fixture, "skill-requests.log");
+        InstallPlanningSkill(fixture, log, includeInvalidFixtures: true);
+        var journal = new FixtureJournal(fixture);
+        var factories = BuiltInProviderFactories.Registry();
+        using var runtime = new ExtensionRuntime(journal, factories, Path.Combine(fixture, "extensions"), timeout);
+        await runtime.LoadAsync();
+
+        var listed = await runtime.ExecuteAsync(new(Guid.NewGuid(), "/extension skills"), default);
+        var listingIsLazy = !File.Exists(log) && listed.Message.Contains("planning-tools.plan", StringComparison.Ordinal) &&
+            listed.Message.Contains("Choose bounded, verifiable tasks.", StringComparison.Ordinal) &&
+            !listed.Message.Contains(ExtensionSkillMarkdown, StringComparison.Ordinal);
+
+        using var http = new HttpClient();
+        var providers = new ProviderCommands(journal,
+            configuration => factories.Create(configuration, new ProviderFactoryContext(http, null)), factories.Contains);
+        _ = await FixtureServer.DispatchCommandAsync(journal, runtime, providers,
+            new(Guid.NewGuid(), "/goal use the CSV planning skill"), default);
+        var run = journal.Snapshot()!;
+        var command = new Command(Guid.NewGuid(), "/extension skill load planning-tools.plan", ExpectedRunId: run.Id);
+        var loaded = await runtime.ExecuteAsync(command, default);
+        var replayed = await runtime.ExecuteAsync(command, default);
+        var requestCount = File.Exists(log) ? File.ReadAllLines(log).Count(line => line == "skill.read") : 0;
+        var restored = new FixtureJournal(fixture).Snapshot()?.Policy?.Skill;
+        check(listingIsLazy && runtime.Registry.Status("planning-tools") is { State: ExtensionState.Active } &&
+            loaded.Run?.Id == run.Id && loaded.Run.Policy?.Skill is { Name: "CSV planning", Markdown: ExtensionSkillMarkdown,
+                Sha256.Length: 64 } skill &&
+            ReferenceEquals(loaded, replayed) && requestCount == 1 &&
+            restored is { Name: "CSV planning", Markdown: ExtensionSkillMarkdown } && restored.Sha256 == skill.Sha256,
+            "an extension skill is listed from its manifest, loaded on explicit selection, pinned to the run, persisted and replayed without a second process call");
+
+        var savedSkill = journal.Snapshot()?.Policy?.Skill;
+        var readsBeforeFailures = requestCount;
+        var missing = await runtime.ExecuteAsync(new(Guid.NewGuid(), "/extension skill load no.such.skill",
+            ExpectedRunId: run.Id), default);
+        var emptyCommand = new Command(Guid.NewGuid(), "/extension skill load planning-tools.empty", ExpectedRunId: run.Id);
+        var empty = await runtime.ExecuteAsync(emptyCommand, default);
+        var emptyReplay = await runtime.ExecuteAsync(emptyCommand, default);
+        var malformed = await runtime.ExecuteAsync(new(Guid.NewGuid(), "/extension skill load planning-tools.malformed",
+            ExpectedRunId: run.Id), default);
+        var failedReadCount = File.ReadAllLines(log).Count(line => line == "skill.read");
+        check(missing.Message.Contains("No extension skill named", StringComparison.Ordinal) &&
+            empty.Message.Contains("no Markdown skill body", StringComparison.Ordinal) &&
+            malformed.Message.Contains("Could not load skill", StringComparison.Ordinal) &&
+            malformed.Message.Contains("The run is unaffected.", StringComparison.Ordinal) &&
+            ReferenceEquals(empty, emptyReplay) && failedReadCount == readsBeforeFailures + 2 &&
+            journal.Snapshot()?.Policy?.Skill == savedSkill,
+            "missing, empty and malformed skill contributions return durable errors without replacing the selected run skill");
+
+        _ = await runtime.ExecuteAsync(new(Guid.NewGuid(), "/extension disable planning-tools"), default);
+        var blocked = await runtime.ExecuteAsync(new(Guid.NewGuid(), "/extension skill load planning-tools.plan",
+            ExpectedRunId: run.Id), default);
+        var disabledReadCount = File.Exists(log) ? File.ReadAllLines(log).Count(line => line == "skill.read") : 0;
+        var changes = await runtime.ExecuteAsync(new(Guid.NewGuid(), "/extension changes"), default);
+        check(blocked.Message.Contains("disabled", StringComparison.OrdinalIgnoreCase) &&
+            blocked.Message.Contains("run is unaffected", StringComparison.Ordinal) && disabledReadCount == 3 &&
+            changes.Message.Contains("skill", StringComparison.OrdinalIgnoreCase) &&
+            journal.Snapshot()?.Policy?.Skill?.Markdown == ExtensionSkillMarkdown,
+            "disabling a skill extension stops later loads, explains availability, and retains the run's selected skill snapshot");
+
+        using var reopened = new ExtensionRuntime(new FixtureJournal(fixture), BuiltInProviderFactories.Registry(),
+            Path.Combine(fixture, "extensions"), timeout);
+        await reopened.LoadAsync();
+        var reopenedChanges = await reopened.ExecuteAsync(new(Guid.NewGuid(), "/extension changes"), default);
+        check(reopened.Registry.Status("planning-tools") is { State: ExtensionState.Disabled } &&
+            reopenedChanges.Message.Contains("skill", StringComparison.OrdinalIgnoreCase) &&
+            new FixtureJournal(fixture).Snapshot()?.Policy?.Skill?.Markdown == ExtensionSkillMarkdown,
+            "reopening preserves the disabled extension state and the run's selected skill body");
+
+        var conformanceDirectory = Path.Combine(directory, "planning-skill-conformance");
+        var conformanceLog = Path.Combine(conformanceDirectory, "skill-requests.log");
+        InstallPlanningSkill(conformanceDirectory, conformanceLog);
+        var conformance = await ExtensionConformance.RunAsync(
+            Path.Combine(conformanceDirectory, "extensions", "planning-tools", "manifest.json"), timeout);
+        check(ExtensionConformance.ExitCode(conformance) == 0 &&
+            ExtensionConformance.Report(conformance).Contains("PASS Skill CSV planning answers", StringComparison.Ordinal),
+            "the extension conformance runner verifies an on-demand skill body response");
+
+        var unpinnedFixture = Path.Combine(directory, "unpinned-planning-skill-case");
+        Directory.CreateDirectory(unpinnedFixture);
+        var unpinnedLog = Path.Combine(unpinnedFixture, "skill-requests.log");
+        InstallPlanningSkill(unpinnedFixture, unpinnedLog);
+        var unpinnedJournal = new FixtureJournal(unpinnedFixture);
+        var unpinnedFactories = BuiltInProviderFactories.Registry();
+        using var unpinnedRuntime = new ExtensionRuntime(unpinnedJournal, unpinnedFactories,
+            Path.Combine(unpinnedFixture, "extensions"), timeout);
+        await unpinnedRuntime.LoadAsync();
+        _ = await unpinnedRuntime.ExecuteAsync(new(Guid.NewGuid(), "/extension disable planning-tools"), default);
+        using var unpinnedHttp = new HttpClient();
+        var unpinnedProviders = new ProviderCommands(unpinnedJournal,
+            configuration => unpinnedFactories.Create(configuration, new ProviderFactoryContext(unpinnedHttp, null)),
+            unpinnedFactories.Contains);
+        _ = await FixtureServer.DispatchCommandAsync(unpinnedJournal, unpinnedRuntime, unpinnedProviders,
+            new(Guid.NewGuid(), "/goal extension was disabled at launch"), default);
+        var unpinnedRun = unpinnedJournal.Snapshot()!;
+        _ = await unpinnedRuntime.ExecuteAsync(new(Guid.NewGuid(), "/extension enable planning-tools"), default);
+        var unpinned = await unpinnedRuntime.ExecuteAsync(new(Guid.NewGuid(), "/extension skill load planning-tools.plan",
+            ExpectedRunId: unpinnedRun.Id), default);
+        check(unpinned.Message.Contains("not enabled when run", StringComparison.Ordinal) &&
+            !File.Exists(unpinnedLog) && unpinnedJournal.Snapshot()?.Policy?.Skill == null,
+            "a skill enabled after a run starts is not executed or inserted into that run");
+        _ = unpinnedJournal.Execute(new(Guid.NewGuid(), $"/cancel {unpinnedRun.Id:D}"));
+        var terminalLoad = await unpinnedRuntime.ExecuteAsync(new(Guid.NewGuid(), "/extension skill load planning-tools.plan",
+            ExpectedRunId: unpinnedRun.Id), default);
+        check(terminalLoad.Message.Contains("active, nonterminal run", StringComparison.Ordinal) &&
+            !File.Exists(unpinnedLog) && unpinnedJournal.Snapshot()?.Policy?.Skill == null,
+            "a terminal run cannot load an extension skill");
+    }
+
     public static async Task RunAsync(string directory, Action<bool, string> check)
     {
         Directory.CreateDirectory(directory);
         var log = Path.GetFullPath(Path.Combine(directory, "requests.log"));
         var short_ = TimeSpan.FromSeconds(3);
+
+        await VerifyPlanningSkillsAsync(directory, short_, check);
 
         using var incompatible = new ExtensionProcess("badversion", ProcessPath, Endpoint("badversion", log), null, short_);
         var versionFeedback = false;

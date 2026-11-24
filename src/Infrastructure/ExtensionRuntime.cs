@@ -105,7 +105,8 @@ public static class ExtensionImport
 public sealed class ExtensionRuntime : IDisposable
 {
     private static readonly HashSet<ExtensionContributionKind> DispatchedKinds =
-        [ExtensionContributionKind.Provider, ExtensionContributionKind.Command, ExtensionContributionKind.Hook];
+        [ExtensionContributionKind.Provider, ExtensionContributionKind.Command, ExtensionContributionKind.Skill,
+            ExtensionContributionKind.Hook];
     private readonly FixtureJournal journal;
     private readonly ProviderFactories factories;
     private readonly string extensionDirectory;
@@ -214,8 +215,7 @@ public sealed class ExtensionRuntime : IDisposable
         var manifest = registry.Manifest(id);
         if (status == null || manifest == null) throw new IOException($"Extension '{id}' is not installed.");
         if (status.State != ExtensionState.Active)
-            throw new IOException($"Extension '{id}' is disabled, so its provider connections cannot be used. " +
-                $"Use /extension enable {id} to restore it.");
+            throw new IOException($"Extension '{id}' is disabled. Use /extension enable {id} to restore its contributions.");
         if (manifest.Executable == null) throw new IOException($"Extension '{id}' declares no executable.");
         if (journal.Snapshot() is { Lifecycle: RunLifecycle.Running or RunLifecycle.Paused } run)
         {
@@ -225,7 +225,7 @@ public sealed class ExtensionRuntime : IDisposable
             var current = Version.Parse(manifest.Version);
             if (version != current)
                 throw new IOException($"Run {run.Id:D} pinned extension '{id}' at {version}, but the installed version is {current}. " +
-                    "Its provider, command and hook calls are held because the pinned extension version is not installed.");
+                    "Its provider, command, skill and hook calls are held because the pinned extension version is not installed.");
         }
         lock (processes)
         {
@@ -294,7 +294,8 @@ public sealed class ExtensionRuntime : IDisposable
                 ? journal.SaveExtensionReceipt(command.Id, new("Use /extension import <mcp-config.json>.", run), null)
                 : await ImportAsync(command, run, importPath, cancellationToken);
         var parts = command.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        string usage = "Use /extension list, /extension enable|disable|trust|untrust <id>, /extension deny <id> <privilege>, " +
+        string usage = "Use /extension list, /extension skills, /extension skill load <contribution-id>, " +
+            "/extension enable|disable|trust|untrust <id>, /extension deny <id> <privilege>, " +
             "/extension import <mcp-config.json>, or /extension changes.";
         if (parts.Length is < 2 or > 4) return journal.SaveExtensionReceipt(command.Id, new(usage, run), null);
         var id = parts.Length >= 3 ? parts[2] : parts[1];
@@ -303,6 +304,10 @@ public sealed class ExtensionRuntime : IDisposable
         {
             case "list":
                 return journal.SaveExtensionReceipt(command.Id, new(List(run), run), null);
+            case "skills" when parts.Length == 2:
+                return journal.SaveExtensionReceipt(command.Id, new(ListSkills(), run), null);
+            case "skill" when parts.Length == 4 && parts[2] == "load":
+                return await LoadSkillAsync(command, parts[3], run, cancellationToken);
             case "changes":
                 return journal.SaveExtensionReceipt(command.Id, new(Changes(run), run), null);
             case "enable" or "disable" or "trust" or "untrust" when target != null && parts.Length == 3:
@@ -324,6 +329,62 @@ public sealed class ExtensionRuntime : IDisposable
                     Environment.NewLine + List(run), run), denied.Accepted ? $"{id} denied {privilege}" : null);
         }
         return journal.SaveExtensionReceipt(command.Id, new(usage, run), null);
+    }
+
+    private string ListSkills()
+    {
+        var skills = registry.Snapshot().SelectMany(record => record.Manifest.Contributions
+                .Where(contribution => contribution.Kind == ExtensionContributionKind.Skill)
+                .Select(contribution => (Record: record, Contribution: contribution)))
+            .OrderBy(item => item.Contribution.Id, StringComparer.Ordinal).ToArray();
+        return skills.Length == 0 ? "No extension skills installed." : string.Join(Environment.NewLine, skills.Select(item =>
+            $"{item.Contribution.Id} · {item.Contribution.Name} · {item.Contribution.Description ?? "No description"} · " +
+            $"{item.Record.Manifest.Id} {item.Record.Manifest.Version} · {(item.Record.Enabled ? "enabled" : "disabled")}"));
+    }
+
+    private async Task<Reply> LoadSkillAsync(Command command, string contributionId, FixtureRun? run,
+        CancellationToken cancellationToken)
+    {
+        if (run is not { Lifecycle: RunLifecycle.Running or RunLifecycle.Paused } || run.Steps == 20)
+            return journal.SaveExtensionReceipt(command.Id,
+                new("Start or select an active, nonterminal run before loading an extension skill.", run), null);
+        if (command.ExpectedRunId is { } expectedRunId && expectedRunId != run.Id)
+            return journal.SaveExtensionReceipt(command.Id,
+                new("The selected run changed. Reopen planning for the current run.", run), null);
+
+        var owners = registry.Snapshot().Where(record => record.Manifest.Contributions.Any(contribution =>
+                contribution.Kind == ExtensionContributionKind.Skill && contribution.Id == contributionId))
+            .ToArray();
+        if (owners.Length != 1)
+            return journal.SaveExtensionReceipt(command.Id,
+                new($"No extension skill named '{contributionId}' is installed. Use /extension skills to list skills.", run), null);
+        var owner = owners[0].Manifest.Id;
+        var contribution = owners[0].Manifest.Contributions.Single(item => item.Id == contributionId &&
+            item.Kind == ExtensionContributionKind.Skill);
+        try
+        {
+            var response = await ProcessFor(owner).CallAsync("skill.read", new { contributionId }, cancellationToken);
+            var markdown = response["markdown"]?.GetValue<string>();
+            if (string.IsNullOrWhiteSpace(markdown))
+                throw new InvalidDataException("the selected contribution returned no Markdown skill body");
+            var load = command with
+            {
+                Text = "",
+                LoadPlanningSkill = new PlanningSkillSelection(run.Id, contribution.Name, markdown),
+                ExpectedRunId = command.ExpectedRunId ?? run.Id
+            };
+            var reply = journal.Execute(load);
+            return reply.Message.StartsWith("The selected run changed.", StringComparison.Ordinal)
+                ? journal.SaveExtensionReceipt(command.Id, reply, $"{contributionId} load held because the selected run changed")
+                : reply;
+        }
+        catch (Exception error) when (error is ExtensionProcessException or IOException or InvalidDataException or
+            JsonException or InvalidOperationException)
+        {
+            return journal.SaveExtensionReceipt(command.Id,
+                new($"Could not load skill '{contributionId}' from extension '{owner}': {error.Message}. The run is unaffected.",
+                    journal.Snapshot()), $"{contributionId} skill load failed");
+        }
     }
 
     private static bool TryParseImportPath(string commandText, out string? path)
@@ -382,7 +443,7 @@ public sealed class ExtensionRuntime : IDisposable
                     ? File.Exists(path) ? "found" : "not found at " + path : "resolved on PATH"));
         }).ToList();
         if (loadStatus.Length > 0) lines.Add("Load: " + loadStatus);
-        lines.Add("Operations: list, enable, disable, trust, untrust, deny, import, changes.");
+        lines.Add("Operations: list, skills, skill load <contribution-id>, enable, disable, trust, untrust, deny, import, changes.");
         var changes = Changes(run);
         if (changes.Length > 0) lines.Add(changes);
         return records.Count == 0 ? "No extensions installed." +
@@ -399,8 +460,8 @@ public sealed class ExtensionRuntime : IDisposable
         if (changes.Count == 0 && added.Length == 0) return "";
         var messages = changes.Select(change => change.Kind switch
         {
-            ExtensionChangeKind.Disabled => $"{change.Id} {change.PinnedVersion} is now disabled: its provider turns and commands are unavailable until /extension enable {change.Id}.",
-            ExtensionChangeKind.Removed => $"{change.Id} {change.PinnedVersion} was removed: its provider turns and commands are unavailable.",
+            ExtensionChangeKind.Disabled => $"{change.Id} {change.PinnedVersion} is now disabled: its provider turns, commands and skills are unavailable until /extension enable {change.Id}.",
+            ExtensionChangeKind.Removed => $"{change.Id} {change.PinnedVersion} was removed: its provider turns, commands and skills are unavailable.",
             _ => $"{change.Id} moved from {change.PinnedVersion} to {change.CurrentVersion}; this run's calls are held because the pinned version is not installed."
         }).Concat(added.Select(record =>
             $"{record.Manifest.Id} {record.Manifest.Version} was enabled after this run started and is unavailable to this run."));
