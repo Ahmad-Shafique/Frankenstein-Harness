@@ -1,3 +1,11 @@
+## Active slice · F10-ASSISTANCE-SESSIONS
+
+- **Identity:** branch `feature/f04-stale-edit` (rolling expansion branch). F10 slice 1 verified code is `3511c51bdc71815e0456c6ae1b69102da06ff930` (`Track assistance sessions with references and ownership`).
+- **Acceptance (slice 1 of the F10 row):** opt-in per-run `AssistanceSession` records (tool, scope, generation, owner, known references, close state). Acting on a reference requires it in the session's current observation; navigation bumps the generation and adopts the tool's fresh observation, so every pre-navigation reference is rejected as stale (`Stale or unknown reference 'node-1'; re-observe the session (generation 2) before acting.`). Ownership transfers run↔user; while the user holds control, tool actions are refused before any effect. A second active session per run is refused; closing frees the slot and is recorded; history survives reopen.
+- **Verification:** focused assistance suite 8/8 (after two contract-side count corrections); dirty fixture-path suite green on a fresh fixture (396 PASS, exit 0; `artifacts/evidence/M0/f10-assistance-fixture-green.log`); clean Quick/M1 passed at exactly `3511c51` in `f08a` on the first attempt (34/34, `dirty: false`, zero warnings/errors, 396 contract PASS lines, zero failures; receipt `../f08a/artifacts/evidence/M1/5368861fb1c849d68d9699e6c4449308/manifest.json`); `stale-reference-guard` mutant killed with passing baseline at the same SHA (`../f08a/artifacts/evidence/M1/f10-mut-stale-reference/policy-mutations.json`).
+- **Current limitation:** the session state machine is the journal boundary — the out-of-process tool execution, accessibility-tree preference, screen-lock pause, redacted visual evidence, and the tray stop button (the close API is its seam) are later slices.
+- **Next action:** continue Wave 3 — F11 headless/remote clients and F12 larger tool catalogs + telemetry. Keep the two unsigned original-release Windows rows with the user.
+
 ## Active slice · F08-RESULT-TO-MODEL
 
 - **Identity:** branch `feature/f04-stale-edit` (rolling expansion branch). F08 slice 8 verified code is `24e811e159bdbb7e659ee7bff64f768d6ddbfeae` (`Deliver resolved tool results into the next model turn`).
