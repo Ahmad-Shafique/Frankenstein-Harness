@@ -1,3 +1,11 @@
+## Active slice · F03-COMPACTED-INPUT-ARTIFACTS
+
+- **Identity:** branch `feature/f04-stale-edit` (rolling expansion branch). F03 slice 1 verified code is `d3165f1a4f62cb0df2950e7c8b704f3389d1462d` (`Preserve compacted handoff inputs as referenced artifacts`).
+- **Acceptance (slice 1 of the F03 row):** when a tracked model turn exceeds the target model's context window and compacts, the complete input is durably preserved as one referenced artifact (ID, run, byte count, SHA-256, note; content next to the journal), the model receives only the caller's excerpt prefixed with `[full input preserved as artifact <id>]`, `/artifacts` lists the reference, `LoadArtifact` returns the complete original byte for byte, a handoff that fits its window saves nothing, and references plus content survive journal reopen. The caller remains responsible for redacting before handing input to the turn.
+- **Verification:** focused artifact suite 4/4; dirty fixture-path suite green (351 PASS, exit 0; `artifacts/evidence/M0/f03-artifacts-fixture-green.log`); clean Quick/M1 passed at exactly `d3165f1` in `f08a` on the first attempt (34/34, `dirty: false`, zero warnings/errors, 351 contract PASS lines, zero failures; receipt `../f08a/artifacts/evidence/M1/c9101b3235204733902277a5c920f0e9/manifest.json`); the pre-existing smaller-context handoff contracts re-passed on the default path; `artifact-preservation` mutant killed with passing baseline at the same SHA (`../f08a/artifacts/evidence/M1/f03-mut-artifact-preservation/policy-mutations.json`).
+- **Current limitation:** no manual focused compaction commands, no goal/decision/pending-action guarantees inside excerpts (the caller's compact function owns that), no cache-warming controls, and no model-side retrieval tool yet — retrieval is through the journal API and `/artifacts` today.
+- **Next action:** assess the remaining F03 scope (manual compaction, cache warming) and Wave-2 rows (F05 goal review, F06 saved workflows, F07 session search, F09 isolation); the F08 dispatch/result loop remains open. Keep the two unsigned original-release Windows rows with the user.
+
 ## Active slice · F02-SCOPED-PERMISSION-RULES
 
 - **Identity:** branch `feature/f04-stale-edit` (rolling expansion branch). F02 slice 1 verified code is `5f7de0bcdc9b7637792ef8e1b7851f3141a62126` (`Gate file actions with scoped permission rules`).
