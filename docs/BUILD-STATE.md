@@ -1,3 +1,11 @@
+## Active slice · F08-RESULT-TO-MODEL
+
+- **Identity:** branch `feature/f04-stale-edit` (rolling expansion branch). F08 slice 8 verified code is `24e811e159bdbb7e659ee7bff64f768d6ddbfeae` (`Deliver resolved tool results into the next model turn`).
+- **Acceptance (slice 8 of the F08 row):** after an approved extension tool intent is resolved, the next tracked turn for its binding target carries the result to the model — the prompt includes `[resolved tool results]` with `call <id> (<name>): <result JSON>` (or `failed: <error>`) ahead of the caller's input and inside the context estimate. Delivery is exactly once via durable `ToolAction.DeliveredTo` stamps (`PendingToolResults`/`MarkToolResultsDelivered`): later turns and post-reopen turns do not repeat the transcript.
+- **Verification:** focused tool-result suite 3/3; dirty fixture-path suite green on a fresh fixture (388 PASS, exit 0; `artifacts/evidence/M0/f08-results-fixture-green.log`); clean Quick/M1 passed at exactly `24e811e` in `f08a` on the first attempt (34/34, `dirty: false`, zero warnings/errors, 388 contract PASS lines, zero failures; receipt `../f08a/artifacts/evidence/M1/b44ea0c0fd6749829a00f7e1cab09cbb/manifest.json`); `tool-result-delivery` mutant killed with passing baseline at the same SHA (`../f08a/artifacts/evidence/M1/f08-mut-tool-result-delivery/policy-mutations.json`).
+- **Current limitation:** the transcript is prompt text over the existing text protocol (no provider-native tool-result message role yet); a crash between dispatch and the delivered stamp re-delivers the transcript on retry (documented trade-off); tool-error retry policy and panels are open.
+- **Next action:** continue Wave 3 — F10 browser/computer assistance, F11 headless/remote clients, F12 larger tool catalogs + telemetry. Keep the two unsigned original-release Windows rows with the user.
+
 ## Active slice · F05-JUDGE-TURN-PUBLICATION-GATE
 
 - **Identity:** branch `feature/f04-stale-edit` (rolling expansion branch). F05 slice 2 verified code is `387c56d916cf3c2b9935a75ba9c64783970bd32a` (`Gate final publication on an accepted judge verdict`).
