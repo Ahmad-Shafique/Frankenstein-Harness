@@ -94,6 +94,11 @@ $mutations = @(
        new = 'if (false && IsolationHoldReason(target) is { } hold)';
        expected = 'a required-isolation task is held with a stated reason before any backend is discovered';
        suite = 'isolation' },
+    @{ id = 'publication-gate'; path = 'src/Infrastructure/FixtureJournal.cs';
+       old = 'if (state.GoalReviewRequired && !(state.Verdicts ?? []).Any(item =>';
+       new = 'if (false && state.GoalReviewRequired && !(state.Verdicts ?? []).Any(item =>';
+       expected = 'final publication is refused before an accepted judge verdict';
+       suite = 'goal-judge' },
     @{ id = 'usage-replay'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'if (next == attempts[index]) return;';
        new = 'if (next == attempts[index]) { Save(state with { Attempts = [.. attempts, next] }); return; }';
@@ -159,6 +164,8 @@ foreach ($case in @(@{ id = 'baseline' }) + $selectedMutations) {
             @('"' + $dll + '"','--session-search', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } elseif ($case.suite -eq 'isolation') {
             @('"' + $dll + '"','--isolation', '"' + (Join-Path $directory.FullName 'fixture') + '"')
+        } elseif ($case.suite -eq 'goal-judge') {
+            @('"' + $dll + '"','--goal-judge', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } else {
             @('"' + $dll + '"','--critical-policy', '"' + $journal + '"')
         }

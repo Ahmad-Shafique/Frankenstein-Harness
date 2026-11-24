@@ -16,7 +16,8 @@ public sealed class FixtureJournal
         ExtensionRecord[]? Extensions = null, Dictionary<string, string>? ExtensionPins = null,
         string[]? ExtensionHookReceipts = null, PlanComment[]? Comments = null, PermissionRule[]? Permissions = null,
         Artifact[]? Artifacts = null, GoalVerdict[]? Verdicts = null, WorkflowDefinition[]? Workflows = null,
-        Dictionary<string, IsolationRequirement>? IsolationRequirements = null, SandboxBackend[]? SandboxBackends = null);
+        Dictionary<string, IsolationRequirement>? IsolationRequirements = null, SandboxBackend[]? SandboxBackends = null,
+        bool GoalReviewRequired = false);
 
     public sealed record WorkerCandidate(string Task, string Base, string Commit, string Worktree);
     public sealed record PlanRevisionSnapshot(int Revision, long PolicyRevision, string RequestId,
@@ -1773,6 +1774,17 @@ public sealed class FixtureJournal
         }
     }
 
+    /// <summary>Arms the goal-review requirement: final publication then needs an accepted judge verdict.</summary>
+    public void ArmGoalReview()
+    {
+        lock (gate)
+        {
+            var run = state.Run ?? throw new InvalidOperationException("No coding run.");
+            if (state.GoalReviewRequired) return;
+            Save(state with { GoalReviewRequired = true, Run = Append(run, "Goal review armed", "final publication needs an accepted verdict") });
+        }
+    }
+
     public void MarkIntegrationPublished(string revision)
     {
         lock (gate)
@@ -1781,6 +1793,11 @@ public sealed class FixtureJournal
             if (state.FinalIntegration?.Candidate != revision)
                 throw new InvalidOperationException("Publication does not match integration intent.");
             if (state.FinalPublished) return;
+            if (state.GoalReviewRequired && !(state.Verdicts ?? []).Any(item =>
+                item.RunId == run.Id && item.Accepted && item.ReviewedCommit == revision))
+                throw new InvalidOperationException(
+                    "Publication requires an accepted goal review citing every acceptance criterion on " +
+                    revision + "; run the judge until it accepts.");
             SaveWithStaffing(state with { FinalPublished = true, Run = Append(run, "Integration published", revision) });
         }
     }
