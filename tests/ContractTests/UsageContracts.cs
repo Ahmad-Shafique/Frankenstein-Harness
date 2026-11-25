@@ -369,6 +369,12 @@ internal static class UsageContracts
         journal.StartCoding();
         var model = new ModelRoute("fixture", "model");
         journal.SetCatalog([model]);
+        journal.SavePlan(
+        [
+            new PlannedTask("edit", "Write the proposal", [], "The proposal records the columns."),
+            new PlannedTask("conflict", "Write the conflicting proposal", [], "The conflicting file is written."),
+            new PlannedTask("third", "Write the later proposal", [], "The later file is written.")
+        ]);
         const string original = "id,name\n";
         const string written = "id,name,note\n";
 
@@ -428,6 +434,30 @@ internal static class UsageContracts
             File.ReadAllText(conflictPath) == userText &&
             journal.ActionsFor("task:conflict").Length == 1,
             "an external edit after the worker write is shown as a conflict and the user's edit survives a refused undo");
+
+        // A later same-file write plus a task direction after the original write are identified as outside the restore.
+        const string thirdText = "a,b,c,d,e\n";
+        const string latestText = "a,b,c,d,e,f\n";
+        BeginSucceededAttempt(journal, model, "third");
+        var third = journal.BeginAction("task:third", "request-third", "write proposal", Hash(thirdText),
+            conflictPath, requireApproval: false, proposedText: thirdText,
+            originalSha256: Hash(userText), originalText: userText);
+        File.WriteAllText(conflictPath, thirdText);
+        journal.SettleAction(third.Id, Hash(thirdText));
+        _ = journal.Execute(new(Guid.NewGuid(), "/steer task:conflict Keep the column order."));
+        File.WriteAllText(conflictPath, latestText);
+
+        var outside = journal.PreviewUndo(second.Id);
+        var outsideApply = journal.Execute(new(Guid.NewGuid(), $"/undo apply {second.Id:D}"));
+        check(outside.Status == "Conflict" &&
+            outside.OutsideEffects!.Any(item => item.Kind == "Action" &&
+                item.Detail.Contains("write proposal", StringComparison.Ordinal) && item.EventNumber > 0) &&
+            outside.OutsideEffects!.Any(item => item.Kind == "Direction" &&
+                item.Detail.Contains("Keep the column order.", StringComparison.Ordinal)) &&
+            outside.Message.Contains("Outside the restore", StringComparison.Ordinal) &&
+            outsideApply.Message.Contains("resolve the external edit", StringComparison.Ordinal) &&
+            File.ReadAllText(conflictPath) == latestText,
+            "the undo preview identifies the later same-file write and the task direction as outside the restore");
     }
 
     private static string Hash(string value) => Convert.ToHexString(

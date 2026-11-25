@@ -54,6 +54,10 @@ $mutations = @(
        old = 'if (!apply || preview.Status != "Restorable") return new(preview.Message, run);';
        new = 'if (!apply || preview.Status == "Never") return new(preview.Message, run);';
        expected = 'an already-restored file is refused without another reversal' },
+    @{ id = 'undo-outside-effects'; path = 'src/Infrastructure/FixtureJournal.cs';
+       old = 'if (item.Number <= settledAt || item.Kind != "Direction recorded" || item.Target != target) continue;';
+       new = 'if (item.Number <= settledAt || item.Kind == "Direction recorded" || item.Target != target) continue;';
+       expected = 'the undo preview identifies the later same-file write and the task direction as outside the restore' },
     @{ id = 'comment-delivery'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'var recorded = comment with { DeliveredEvent = delivered.Events.Length };';
        new = 'var recorded = comment;';

@@ -2720,14 +2720,44 @@ public sealed class FixtureJournal
             return new(action, "NotUndoable", "The write has not settled; deny a pending approval instead.");
         if (action.WorkspacePath == null || action.OriginalText == null || action.OriginalSha256 == null)
             return new(action, "NotUndoable", "The action does not record the original content to restore.");
+        var settledAt = (state.Run?.Events ?? []).LastOrDefault(item => item.ActionId == actionId && item.Kind == "Tool settled")?.Number ?? 0;
+        var outside = CollectOutsideEffects(action, settledAt);
+        var suffix = outside.Length > 0
+            ? " Outside the restore (not undone): " + string.Join("; ", outside.Select(item => item.Detail))
+            : "";
         var current = FileSha256(action.WorkspacePath);
         if (SameHash(current, action.OriginalSha256))
-            return new(action, "AlreadyOriginal", "The file already matches the recorded original; nothing to undo.");
+            return new(action, "AlreadyOriginal", "The file already matches the recorded original; nothing to undo.", outside);
         if (SameHash(current, action.ExpectedSha256))
-            return new(action, "Restorable", $"/undo apply {action.Id:D} restores {action.WorkspacePath} to SHA-256 {action.OriginalSha256}.");
-        return new(action, "Conflict", current == null
+            return new(action, "Restorable", $"/undo apply {action.Id:D} restores {action.WorkspacePath} to SHA-256 {action.OriginalSha256}.{suffix}", outside);
+        return new(action, "Conflict", (current == null
             ? $"The workspace file {action.WorkspacePath} is missing; restore it externally before undoing."
-            : $"The file changed after the write (SHA-256 {current} matches neither the recorded write nor the original); resolve the external edit before undoing.");
+            : $"The file changed after the write (SHA-256 {current} matches neither the recorded write nor the original); resolve the external edit before undoing.") + suffix, outside);
+    }
+
+    /// <summary>Identifies later settled writes on the same file and directions recorded for the same target
+    /// after this write: effects the restore does not touch.</summary>
+    private UndoEffect[] CollectOutsideEffects(ToolAction action, int settledAt)
+    {
+        if (settledAt <= 0) return [];
+        var events = state.Run?.Events ?? [];
+        var effects = new List<UndoEffect>();
+        foreach (var other in state.Actions ?? [])
+        {
+            if (other.Id == action.Id || other.WorkspacePath != action.WorkspacePath || other.VerifiedSha256 == null) continue;
+            if (events.LastOrDefault(item => item.ActionId == other.Id && item.Kind == "Tool settled") is not { } settlement ||
+                settlement.Number <= settledAt) continue;
+            effects.Add(new("Action",
+                $"{other.Operation} (action {other.Id:D}) settled on the same file after this write.", settlement.Number));
+        }
+        var target = action.BindingTarget ?? action.Target;
+        foreach (var item in events)
+        {
+            if (item.Number <= settledAt || item.Kind != "Direction recorded" || item.Target != target) continue;
+            var quoted = item.Text.Length > 60 ? item.Text[..60] + "…" : item.Text;
+            effects.Add(new("Direction", $"direction \"{quoted}\" recorded for {target} after this write.", item.Number));
+        }
+        return [.. effects.OrderBy(item => item.EventNumber)];
     }
 
     /// <summary>

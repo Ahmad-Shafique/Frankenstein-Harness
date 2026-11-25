@@ -55,7 +55,9 @@ public sealed record ToolAction(Guid Id, Guid RunId, string Target, long Generat
     string? ContributionId = null, string? ToolCallId = null, string? ToolName = null, string? ArgumentsJson = null,
     string? ReadSha256 = null, string? ToolResultJson = null, string? ToolError = null, Guid? DeliveredTo = null);
 
-public sealed record UndoPreview(ToolAction? Action, string Status, string Message);
+public sealed record UndoEffect(string Kind, string Detail, int EventNumber);
+
+public sealed record UndoPreview(ToolAction? Action, string Status, string Message, UndoEffect[]? OutsideEffects = null);
 
 public sealed record PlanComment(Guid Id, Guid RunId, int PlanRevision, string Anchor, string Direction,
     int? DeliveredEvent = null, string? ResolutionEvidence = null);
