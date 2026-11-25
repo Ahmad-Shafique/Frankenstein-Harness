@@ -105,7 +105,7 @@ $mutations = @(
        suite = 'goal-judge' },
     @{ id = 'judge-budget-admission'; path = 'src/Coordinator/GoalJudge.cs';
        old = 'await new TrackedModelTurns(router, journal, bounds, Instruction)';
-       new = 'await new TrackedModelTurns(router, journal, null, Instruction)';
+       new = 'await new TrackedModelTurns(router, journal, null, Instruction); _ = bounds;';
        expected = 'a judge call is refused like any attempt when the run budget is exhausted';
        suite = 'goal-judge' },
     @{ id = 'tool-result-delivery'; path = 'src/Coordinator/TrackedModelTurns.cs';
