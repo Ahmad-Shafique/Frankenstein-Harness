@@ -1,3 +1,11 @@
+## Active slice · F04-STALE-EDIT-READ-GUARD
+
+- **Identity:** branch `feature/f04-stale-edit` (rolling expansion branch). F04 slice 3 verified code is `2c6abcfffb1e2e8a9ae48eaacfdfe9d1f4608a98` (`Identify outside effects in the undo preview`).
+- **Acceptance (F04 row — acceptance example fully evidenced):** (1) an external edit between a worker's read and its write is refused at the journal boundary until a fresh read (slice 1); (2) one settled worker edit is undone through `/undo` preview and `/undo apply` while a later user edit survives as a shown conflict (slice 2); (3) the preview identifies later same-file settled actions and task directions recorded after the write as outside the restore, without changing apply gating (slice 3).
+- **Verification:** focused critical-policy suite 94 PASS including the new check (`artifacts/evidence/M0/f04-outside-effects-20261125/critical-policy-stdout.log`); dirty fixture-path suite 429 PASS (`fixture-run/f04-outside-fixture-green.log`); clean Quick/M1 at exactly `2c6abcf` in `f08a` (34/34, dirty false; receipt `../f08a/artifacts/evidence/M1/91c4cce40f1b41968d294387bab70fe2/manifest.json`); `undo-outside-effects` killed with a passing baseline (`../f08a/artifacts/evidence/M1/f04-mut-outside-effects/policy-mutations.json`). Slices 1–2 receipts stand from 24 November.
+- **Current limitation:** change display by task/turn, hunk-level and desktop restore previews, and undo after final publication remain capability-column extensions beyond the acceptance example.
+- **Next action:** reassess F05's judge-admission wording against its acceptance example; then F02/F03/F06–F10 rows in proximity order. Keep the two unsigned original-release Windows rows with the user.
+
 ## Active slice · F12-TOOL-CATALOG-DISCOVERY
 
 - **Identity:** branch `feature/f04-stale-edit` (rolling expansion branch). F12 slice 1 verified code is `0a05228b0d8c41ed6b025ef9986ad4bdf7b3cd83`; slice 2 verified code is `12b7ae4e7dde53af64dd7206b0bb272d73fb0741` (`Run bounded tool scripts through the individual tool boundaries`).
