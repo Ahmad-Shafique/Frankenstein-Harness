@@ -1,0 +1,101 @@
+{
+  "source": "edf63418d3fb8a601fd336c875f5ed96604e28c3",
+  "results": [
+    {
+      "mutant": "baseline",
+      "status": "passed",
+      "exitCode": 0,
+      "expected": null,
+      "stdout": "baseline/stdout.log",
+      "stderr": "baseline/stderr.log"
+    },
+    {
+      "mutant": "staffing-manual-ownership",
+      "status": "killed",
+      "exitCode": -532462766,
+      "expected": "manual ownership drains workers and wins over revised forecasts and replay",
+      "stdout": "staffing-manual-ownership/stdout.log",
+      "stderr": "staffing-manual-ownership/stderr.log"
+    },
+    {
+      "mutant": "staffing-exact-deadline",
+      "status": "killed",
+      "exitCode": -532462766,
+      "expected": "four independent chains meet 7 days with the lowest forecast of 4 workers in 7 days",
+      "stdout": "staffing-exact-deadline/stdout.log",
+      "stderr": "staffing-exact-deadline/stderr.log"
+    },
+    {
+      "mutant": "worker-slot-boundary",
+      "status": "killed",
+      "exitCode": -532462766,
+      "expected": "atomic admission at 20",
+      "stdout": "worker-slot-boundary/stdout.log",
+      "stderr": "worker-slot-boundary/stderr.log"
+    },
+    {
+      "mutant": "approval-action-binding",
+      "status": "killed",
+      "exitCode": -532462766,
+      "expected": "unmatched approval leaves every action pending",
+      "stdout": "approval-action-binding/stdout.log",
+      "stderr": "approval-action-binding/stderr.log"
+    },
+    {
+      "mutant": "unapproved-action-settlement",
+      "status": "killed",
+      "exitCode": -532462766,
+      "expected": "Expected Tool action was not approved.",
+      "stdout": "unapproved-action-settlement/stdout.log",
+      "stderr": "unapproved-action-settlement/stderr.log"
+    },
+    {
+      "mutant": "stale-lease",
+      "status": "killed",
+      "exitCode": -532462766,
+      "expected": "old lease cannot record integration",
+      "stdout": "stale-lease/stdout.log",
+      "stderr": "stale-lease/stderr.log"
+    },
+    {
+      "mutant": "token-reservation",
+      "status": "killed",
+      "exitCode": -532462766,
+      "expected": "concurrent workers cannot double-reserve budget",
+      "stdout": "token-reservation/stdout.log",
+      "stderr": "token-reservation/stderr.log"
+    },
+    {
+      "mutant": "stale-tool-settlement",
+      "status": "killed",
+      "exitCode": -532462766,
+      "expected": "Expected Stale tool action.",
+      "stdout": "stale-tool-settlement/stdout.log",
+      "stderr": "stale-tool-settlement/stderr.log"
+    },
+    {
+      "mutant": "usage-replay",
+      "status": "killed",
+      "exitCode": -532462766,
+      "expected": "streamed final usage event replay survives reopen without increasing token totals",
+      "stdout": "usage-replay/stdout.log",
+      "stderr": "usage-replay/stderr.log"
+    },
+    {
+      "mutant": "included-cache-tokens",
+      "status": "killed",
+      "exitCode": -532462766,
+      "expected": "streamed final usage event replay survives reopen without increasing token totals",
+      "stdout": "included-cache-tokens/stdout.log",
+      "stderr": "included-cache-tokens/stderr.log"
+    },
+    {
+      "mutant": "included-reasoning-tokens",
+      "status": "killed",
+      "exitCode": -532462766,
+      "expected": "streamed final usage event replay survives reopen without increasing token totals",
+      "stdout": "included-reasoning-tokens/stdout.log",
+      "stderr": "included-reasoning-tokens/stderr.log"
+    }
+  ]
+}

@@ -1,0 +1,118 @@
+{
+  "sha": "edf63418d3fb8a601fd336c875f5ed96604e28c3",
+  "packageSha256": "1A9BB820477999E2B073172400704A0E17088F6995BAD30F50DC54515EF8271F",
+  "requirements": [
+    {
+      "name": "Mid-run steering",
+      "status": "passed",
+      "observation": "Offline M4/M0 receipts hold the scripted steering assertions: delivery to a replacement worker, atomic direction delivery with accepted plan revision after pending approvals settle, crash-before-acknowledgement recovery, message IDs, turn IDs, action order, and the plan diff. On the exact package (2026-11-23) the full product scenario ran in one session: a fixture worker held in a tool call received a UI-typed plain-text instruction that repaired the plan, and a UI-typed task-specific correction plus a checkpointed /model planner switch; the dashboard was closed before the correction was addressed; while hidden the correction was delivered to the import worker and its draft incorporated 'Keep the column order.' before its tool action; the run completed 20/20 and was reopened directly from the notification-area icon by double-click with the same window handle, showing the same run, both UI-typed messages, and the outcome. The held-worker model switch itself remains covered by the M4 receipt (the scripted fixture offers no safe alternate route for the held import worker on the package). Live DeepSeek runs also recorded a mid-run queued worker model switch applied at dispatch and a live plan revision replacing unfinished work with the direction delivered atomically. See steering-ui-tray-observation-edf6341.json, live-steering-checkout-observation-edf6341.json, and live-plan-revision-observation-edf6341.json.",
+      "artifact": "steering-ui-tray-observation-edf6341.json",
+      "sha256": "C9612B05C5A6ACBB3FF8A742ED187C8CA6AECEB483FE64C5B998CB31F5F272B2"
+    },
+    {
+      "name": "Usage arithmetic and attribution",
+      "status": "passed",
+      "observation": "Release contracts and fixture scenarios cover the specified two-operation token totals, retry and rate-limit attribution, streamed replay, cache and reasoning inclusion, mixed currencies, unknown prices, restart stability, and dashboard/command/report parity.",
+      "artifact": "offline-acceptance-evidence.json",
+      "sha256": "d9a045b259ccd6c61e5664237e5e499099040429110ededeb4b39b771c2ce2fd"
+    },
+    {
+      "name": "Commands as an entry point",
+      "status": "passed",
+      "observation": "The command Gherkin scenario passed through the Windows pipe in the M0-M4 receipts with idempotent same-command-ID replay (single effect) and offline /usage, /status, and /help queries asserting zero provider requests; the exact package also visibly rejected /workers 0, 21, and abc and accepted 20 in Manual mode. On 2026-11-23 the remaining tray reconnect was observed on the exact package: the dashboard was closed to the notification area and reopened by tray double-click with the same window handle and matching UI state - the same run, the UI-typed instruction and correction, the planner acceptance, 'Model switch queued for the next turn.', and checkpoint 20/20; /report matched the accepted run ref and the checkout stayed clean at base. See steering-ui-tray-observation-edf6341.json.",
+      "artifact": "steering-ui-tray-observation-edf6341.json",
+      "sha256": "C9612B05C5A6ACBB3FF8A742ED187C8CA6AECEB483FE64C5B998CB31F5F272B2"
+    },
+    {
+      "name": "Background lifetime",
+      "status": "passed",
+      "observation": "On the exact package (2026-11-23): a fixture run advanced from step 3 through step 7 to 20/20 with the dashboard closed (WM_CLOSE hides to the notification area, process alive), and the tray icon name reflected run state ('Harness finished'). The dashboard was reopened directly from the tray icon by double-click with the same window handle, showing the same run ID, the new events, and the current planner binding; a second session repeated the full chain (UI-typed commands, close before the correction was addressed, hidden completion, tray reopen) with /report matching the accepted run ref. Prior exact-package evidence shows closing the dashboard does not terminate its process or the coordinator, and the M5 interactive test shows a terminated client leaves the coordinator running with the run visible in a fresh dashboard. See steering-ui-tray-observation-edf6341.json and interactive-steering-observation-edf6341.json.",
+      "artifact": "steering-ui-tray-observation-edf6341.json",
+      "sha256": "C9612B05C5A6ACBB3FF8A742ED187C8CA6AECEB483FE64C5B998CB31F5F272B2"
+    },
+    {
+      "name": "Catalog parity across roles",
+      "status": "passed",
+      "observation": "Offline fixtures cover discovery, duplicate route identity, manual catalogs, role profiles, and exact routing (M0/M3 receipts, re-run by the current Release suite). Live provider role combinations on the user-designated DeepSeek connection completed all three roles on the discovered routes (planner, worker, reviewer; see deepseek-provider-observation-edf6341.json). On 2026-11-23 the remaining interactive picker parity was verified on the exact package: the Project models dialog's Planner, Reviewer, and Worker model pickers each exposed exactly the full discovered set (9 fixture routes plus ds1/deepseek-flash and ds1/deepseek-v4-pro, all Available=True), matching /models. See picker-parity-observation-edf6341.json.",
+      "artifact": "picker-parity-observation-edf6341.json",
+      "sha256": "D0D153D93C7A668501CD7E1523671B35C9C0DFB849C8D7FF2C2411BCCF21516B"
+    },
+    {
+      "name": "Configurable models",
+      "status": "passed",
+      "observation": "Release fixtures verify role defaults, launch snapshots, profile revisions, fallback, capability reporting, and provider capacity; M3 receipts cover per-role overrides, queued and next-turn changes, pool and task overrides, and pickers updating when the catalog changes. Live (2026-11-23): a mid-run queued worker model switch applied with per-model usage attribution, and on the same day every role was switched interactively through the Project models pickers on the exact package - planner ds1/deepseek-flash, worker pool [ds1/deepseek-flash] added through the pool control, reviewer ds1/deepseek-v4-pro - saved as durable project profile revisions r1 and r2 with the history row displayed in the dialog and /profile parity through the pipe. The live DeepSeek listing declared no capability metadata, so missing-capability reporting remains covered by the Release fixtures and the typed capability-failure handling. See picker-parity-observation-edf6341.json and live-steering-checkout-observation-edf6341.json.",
+      "artifact": "picker-parity-observation-edf6341.json",
+      "sha256": "D0D153D93C7A668501CD7E1523671B35C9C0DFB849C8D7FF2C2411BCCF21516B"
+    },
+    {
+      "name": "Live handoff",
+      "status": "passed",
+      "observation": "M3 transfers a draft and tool action identity across a switch, and M0 Quick pauses new admissions for in-flight policy changes, preserves pending actions through restart, applies a revised graph to unfinished tasks, and covers the unavailable-target-model fallback; the current Release suite re-runs these contracts on the tested source. Live (2026-11-23): a mid-run /model task:export switch carried the export task identity onto deepseek-v4-pro, produced a candidate, and integrated with no duplicate tool action; a live plan revision replaced unfinished work after dispatch (kept 1 completed, added notes-summary-paragraph, replaced notes-summary, direction delivered atomically) with the successor completing correctly; worker proposals were gated on /approve and applied once. The workers' only tool shape is project file replacement, which both live paths exercised. See live-steering-checkout-observation-edf6341.json and live-plan-revision-observation-edf6341.json.",
+      "artifact": "live-plan-revision-observation-edf6341.json",
+      "sha256": "4CDFC4689DC2AB0426CBC343EC1285DD8762A7920B63A127FA0C6E3899121AA6"
+    },
+    {
+      "name": "Parallel correctness",
+      "status": "passed",
+      "observation": "Release fixtures verify overlapping Git worktrees, prerequisite integration, conflict repair from the updated head, rejection of an invalid combined result, and preservation of the selected checkout.",
+      "artifact": "offline-acceptance-evidence.json",
+      "sha256": "d9a045b259ccd6c61e5664237e5e499099040429110ededeb4b39b771c2ce2fd"
+    },
+    {
+      "name": "Concurrency range",
+      "status": "passed",
+      "observation": "The current clean Release gates 21 independent Git jobs at every limit 1-20 with a synchronization barrier, verifies active-queue leases through a live 1-to-20 raise and 20-to-1 orderly drain, rejects invalid limits through the coordinator contracts, and persists limits across restart (Release contract log); M2 covers the one-slot reviewer transfer and serial execution plus review at 1. The exact packaged UI rejected /workers 0, 21, and abc and accepted 20 in Manual mode. Live on the exact package (2026-11-23): /workers 1 during the parallel export/import phase of a live DeepSeek run returned Workers 2/1 draining and settled at active=1 limit=1, /workers auto restored Auto sizing mid-run, the run completed with /report parity and a clean checkout, and the tray reconnect with matching UI state was observed the same day. Live-provider throughput was observed across four completed live runs with per-attempt latency and first-token timings. See the Release contract log, interactive-steering-observation-edf6341.json, live-steering-checkout-observation-edf6341.json, and steering-ui-tray-observation-edf6341.json.",
+      "artifact": "steering-ui-tray-observation-edf6341.json",
+      "sha256": "C9612B05C5A6ACBB3FF8A742ED187C8CA6AECEB483FE64C5B998CB31F5F272B2"
+    },
+    {
+      "name": "Crash recovery",
+      "status": "passed",
+      "observation": "Release fixtures recover dispatched actions, tool intents and effects, integration ref publication boundaries, policy changes, and task publication before and after ref update without duplicate accepted integration.",
+      "artifact": "offline-acceptance-evidence.json",
+      "sha256": "d9a045b259ccd6c61e5664237e5e499099040429110ededeb4b39b771c2ce2fd"
+    },
+    {
+      "name": "Operational control",
+      "status": "passed",
+      "observation": "Release fixtures pass pause/resume, cancellation, scoped approval denial, child process termination, coordinator crash recovery, and two-worker budget competition with uncertain usage retained.",
+      "artifact": "offline-acceptance-evidence.json",
+      "sha256": "d9a045b259ccd6c61e5664237e5e499099040429110ededeb4b39b771c2ce2fd"
+    },
+    {
+      "name": "Windows lifecycle",
+      "status": "passed",
+      "observation": "The qualified package passed real Windows lock/unlock, overnight sleep/wake, sign-out/sign-in and reboot with startup enabled and disabled. With startup enabled the coordinator recovered the same run and completed 19 checkpoints after reboot. With startup disabled there was no coordinator or pipe after sign-in. Manual launch restored the same run from checkpoint 2, with checkpoints 3 through 20 recorded after launch. The operator reopened the dashboard from the tray and its original window showed the same completed run. The original enabled startup shortcut was restored byte for byte.",
+      "artifact": "lifecycle-receipts/12-windows-lifecycle-closeout.json",
+      "sha256": "0a537899dcceb41bfd79e6b1801eb16a1e2ba17c2ac9a5f30360fed7063d7af2"
+    },
+    {
+      "name": "Provider evidence",
+      "status": "passed",
+      "observation": "On 23 November 2026 the user designated DeepSeek as the live provider for this release. On the qualified edf6341 package, DeepSeek discovery listed deepseek-flash and deepseek-v4-pro. A completion on deepseek-flash returned provider usage. A project-bound run exercised the planner, workers and reviewer on that route, and its report matched the accepted Git ref. The Release contracts.log records the deterministic DeepSeek and Z.ai adapter checks.",
+      "artifact": "deepseek-provider-observation-edf6341.json",
+      "sha256": "08a1656cfc1d74ca46dfd66876453c0f7c5e6576790820a450c0b6a387c8c92e"
+    },
+    {
+      "name": "Checkout and secrets",
+      "status": "passed",
+      "observation": "The exact package preserved pre-existing edits on success, cancellation and a failed regression, including the original HEAD, dirty file hash and cleanup of temporary worktrees. Release contracts cover credential redaction. The owner successfully queried the same coordinator before and after a real Ftm-session connection attempt. Ftm's distinct Windows SID received UnauthorizedAccessException (0x80070005).",
+      "artifact": "lifecycle-receipts/07-cross-user-and-dirty-checkout.json",
+      "sha256": "66ff08a55830e31d9716cfb45d7784c88852443eed5541c6762194757210b8e5"
+    },
+    {
+      "name": "Critical-policy mutation evidence",
+      "status": "passed",
+      "observation": "Clean Release on source edf63418d3fb8a601fd336c875f5ed96604e28c3 passed the mutation baseline and killed all 11 critical-policy mutants.",
+      "artifact": "policy-mutations.json",
+      "sha256": "aec228f4035dc3e3468d53b7fe223ac79ba4684f35ae25a4771432c988f3aa75"
+    },
+    {
+      "name": "Verified release handover bundle",
+      "status": "passed",
+      "observation": "Verified 87 payload files. The bundle contains a git archive of tested source edf63418d3fb8a601fd336c875f5ed96604e28c3, all 37 Release command logs and manifest, the exact package and matching digest, mutation report, focused receipts, builder-resumption records, and both latest exact-package Windows observations. Every bundle-manifest payload hash verifies; embedded package SHA-256 matches the Release manifest. The acceptance index remains adjacent to avoid a self-referential archive hash.",
+      "artifact": "C:\\Users\\User\\Desktop\\Harnesses\\handover\\CustomHarness-Handover-edf6341-evidence-r3.zip",
+      "sha256": "761bad45f5f72125f2c0971b4604890e735206a66c3dbf8e9611bbfa80ce60a8"
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+{
+  "observation": "Live plan revision replacing unfinished work, with mid-run direction delivery and worker approvals, on the exact qualified package",
+  "recordedAt": "2026-11-23T15:55:00Z (21:55 Dhaka)",
+  "builder": "Luna",
+  "package": {
+    "testedSource": "edf63418d3fb8a601fd336c875f5ed96604e28c3",
+    "packageSha256": "1A9BB820477999E2B073172400704A0E17088F6995BAD30F50DC54515EF8271F",
+    "verification": "Same extracted package as the prior observations; all 22 manifest hashes matched."
+  },
+  "scenario": {
+    "projectRoot": "C:\\Users\\User\\Desktop\\Harnesses\\probe-deepseek\\plan-project",
+    "baseCommit": "c29e3d2e8945606a03343a12566dc738768d3942",
+    "files": ["notes.md", "data.txt"],
+    "provider": "ds1 (DeepSeek, https://api.deepseek.com), deepseek-flash for planner, workers, and reviewer",
+    "runId": "23e0afd3-361f-4913-bc1c-04b2fce249b0",
+    "bounds": "/plan-project built-in ProviderRunBounds(32768, 4096)",
+    "sequence": [
+      "Live planner produced and accepted a 2-task plan (policy revision 0) from the selected commit's file list",
+      "/workers 1 pinned Manual ownership to serialize dispatch",
+      "/execute-plan \"C:\\Windows\\System32\\cmd.exe\" /c exit 0 queued execution; worker proposals gated on approval",
+      "First task data-header started; plain-text direction 'Keep the changes minimal and do not reformat the rest of the file.' recorded mid-run (event 7)",
+      "data-header worker proposal approved (/approve), candidate check exit 0, live reviewer approved, integration published (events 10-19)",
+      "Live planner revision turn 3a2ca5b3-25e7-41d0-aff4-d6375a0f62c2 ran (event 20)",
+      "Event 21: 'Direction delivered' — the mid-run direction reached the revision planner turn",
+      "Event 22: 'Plan revised · revision 2 · policy revision 0 · kept 1 completed · added [notes-summary-paragraph] · replaced [notes-summary]' — the live planner proposed replacement coverage for the unfinished task and preserved the completed task",
+      "The replacement task notes-summary-paragraph executed with approval, candidate check exit 0, live review approval, and integration (events 23-35)",
+      "Final project check exit 0; run completed (events 36-38)"
+    ]
+  },
+  "endState": {
+    "acceptedCommit": "24e5382deb52c7fc6b22c3f147d3e1ef32b2f303",
+    "acceptedRef": "refs/heads/harness/run-23e0afd3361f4913bc1c04b2fce249b0",
+    "candidateRefs": [
+      "refs/heads/harness/candidates/23e0afd3361f4913bc1c04b2fce249b0/data-header (1f72010dd3a6e301194d28e7774d9c0fb3d5111d)",
+      "refs/heads/harness/candidates/23e0afd3361f4913bc1c04b2fce249b0/notes-summary-paragraph (24e5382deb52c7fc6b22c3f147d3e1ef32b2f303)"
+    ],
+    "goalContentVerified": "data.txt at the accepted commit begins with 'gamma-header'; notes.md ends with a summary paragraph; checkout HEAD unchanged at base and clean",
+    "reportParity": true
+  },
+  "assertionsClosed": [
+    "A live plan revision replaced unfinished work after dispatch, keeping the completed task and delivering the direction atomically with accepted revision 2 (planner changes after dispatch).",
+    "Worker proposals gated on approval, were approved through /approve, and applied exactly once with candidate refs preserved.",
+    "A live reviewer approved both candidates and the final integration."
+  ],
+  "usage": {
+    "attemptsNote": "6 model attempts total (initial plan, two worker turns, one revision turn, two reviews); 8094 DeepSeek-reported tokens of the 32768 budget, 0 retries, 0 rate-limited; per-attempt request IDs, latency, first-token time, and usage are in plan-revision-receipts/13-usage.json. Cost amounts unavailable (no DeepSeek price list configured)."
+  },
+  "operationalNote": "For /execute-plan runs each worker proposal waits for /approve; CSV runs with a configured reviewer auto-approve. The revision waited for the pending approval to settle before turning the planner, matching the M0 offline contract.",
+  "rawReceipts": "plan-revision-receipts/ (01-select through 14-tasks)"
+}

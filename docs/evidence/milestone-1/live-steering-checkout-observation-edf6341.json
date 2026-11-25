@@ -1,0 +1,56 @@
+{
+  "observation": "Dirty-checkout preservation, live mid-run model switch and planner direction, and live worker resizing on the exact qualified package",
+  "recordedAt": "2026-11-23T15:30:00Z (21:30 Dhaka)",
+  "builder": "Luna",
+  "package": {
+    "testedSource": "edf63418d3fb8a601fd336c875f5ed96604e28c3",
+    "packageSha256": "1A9BB820477999E2B073172400704A0E17088F6995BAD30F50DC54515EF8271F",
+    "verification": "Same extracted package as deepseek-provider-observation-edf6341.json; all 22 manifest hashes matched."
+  },
+  "checkoutAndSecrets": {
+    "scenario": "Disposable fixture checkout with a known pre-existing local edit, driven through the packaged coordinator pipe: selection, offline CSV launch to completion, then a second launch paused in --steering-test mode and cancelled mid-run",
+    "projectRoot": "C:\\Users\\User\\Desktop\\Harnesses\\probe-deepseek\\dirty-project",
+    "baseCommit": "e9d9513bb6a4605c99e1222466c2c77703da7011",
+    "localEdit": "people.csv line '9,Dirty edit' appended, uncommitted",
+    "fileHashBefore": "57445378D4F1DF78B5CD072C9EB7A7C16044953BD17C32B22AC8A406B8973332",
+    "selection": "select-project recorded HasLocalEdits=true with BaseCommit preserved",
+    "completedRun": {
+      "runId": "a7982f66-257d-4f95-b2bb-6c6683b967ac",
+      "acceptedCommit": "1c423f863e0111a10541bfaa6c1d2373b4d812ec",
+      "acceptedRef": "refs/heads/harness/run-a7982f66257d4f95b2bb6c6683b967ac",
+      "reportParity": true,
+      "checkoutAfter": "HEAD unchanged at base, people.csv still dirty with identical hash, no leftover worktrees"
+    },
+    "cancelledRun": {
+      "runId": "9dba2a1c-2384-46e6-8415-78b4b4b5de8a",
+      "pause": "steering-test planner-repair wait (plan-invalid 1)",
+      "cancellation": "/cancel required confirmation, /cancel <run-id> settled with lifecycle Cancelled",
+      "checkoutAfter": "HEAD unchanged at base, edit intact with identical hash, cancelled run left no ref, no leftover worktrees"
+    },
+    "assertion": "Pre-existing local edits are preserved through project selection, a completed launch, and a cancelled launch with cleanup on the exact package. Cross-user pipe isolation still requires a second Windows profile."
+  },
+  "liveMidRunModelSwitch": {
+    "runId": "266c4a49-828f-4d15-a6c1-5b34da5ef3d7",
+    "provider": "ds1 (DeepSeek, https://api.deepseek.com)",
+    "sequence": "Planner accepted the 4-task plan (deepseek-flash), format started on deepseek-flash; while format was active the coordinator received /model task:export ds1/deepseek-v4-pro ('Model switch queued for the next turn.') and plain text 'Favor concise schemas.' ('Direction recorded for planner.')",
+    "applied": "Event 25: model export ds1 deepseek-v4-pro f2a4766e-aa29-4be8-9e11-c73e2ecc60fe — export dispatched on the switched route while format and import stayed on deepseek-flash",
+    "usageByModel": "ds1/deepseek-flash · 4 attempts · 3785 tokens; ds1/deepseek-v4-pro · 1 attempt · 337 tokens; all DeepSeek reported with stream usage events",
+    "completion": "Completed 20/20, /report accepted 80b4f00791f6a65776250e2a99d2d5947971e79f matching refs/heads/harness/run-266c4a49828f4d15a6c15b34da5ef3d7, checkout clean at base 8de6284cfd077cc92b86eb6c28ad1be744168b97",
+    "directionNote": "The planner direction was recorded mid-run on the active live run; no plan revision event followed because no unfinished task remained at the pause boundary. A live plan revision with a changed graph remains covered by offline contracts only.",
+    "assertion": "A queued mid-run worker model switch on a live provider was applied at the task's next dispatch with per-model usage attribution and identity preserved through integration."
+  },
+  "liveWorkersResize": {
+    "runId": "c4efe2fc-90ae-4de3-a67a-8c5cdd08986f",
+    "sequence": "With export and import running in parallel worktrees on live DeepSeek workers, /workers 1 returned 'Workers 2/1 draining · Manual', and a follow-up /status showed active=1 limit=1 draining=false; /workers auto returned 'Workers 1/2 · Auto. Recommended 2'",
+    "completion": "Completed 20/20, /report accepted 28f8411fdb59a57930ef91f0d67f6d220c82473a matching the run ref, checkout clean at base",
+    "assertion": "Live worker-limit resize drained an active Git worker to the lowered limit and restored Auto sizing mid-run. Packaged UI rejection of invalid limits was already recorded for this package in interactive-host-observation-edf6341.json; UI interaction itself remains blocked."
+  },
+  "operationalFinding": "In live (/run-csv-live) mode the --steering-test pauses are intentionally skipped (waits are guarded by !live in the CSV fixture), so deliberate steering on live providers must be issued mid-run through the pipe. Manual one-shot sends were too slow for a ~15-second live run; a polling orchestrator issuing sends in one process intervened reliably within the format-worker window.",
+  "rawReceipts": [
+    "live-steering-receipts/01-select-dirty.json through 10-status-after-cancel.json (dirty-checkout scenario)",
+    "live-steering-receipts/01-provider-add.json, 02-launch.json, 03-status-wait1.json (first live run cc230413, completed e682206d)",
+    "live-steering-receipts/04-launch2.json, 07-orch-launch.json, 08-orch-model-switch.json, 09-orch-direction.json, 10-orch-status-last.json (model-switch run f1b2e014 missed-window and 266c4a49 intervened)",
+    "live-steering-receipts/11-status-final.json, 12-report-final.json, 13-usage-by-model.json, 14-budget.json (model-switch run evidence)",
+    "live-steering-receipts/15-w-launch.json through 20-w-report.json (workers-resize run c4efe2fc)"
+  ]
+}

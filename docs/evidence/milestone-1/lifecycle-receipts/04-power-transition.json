@@ -1,0 +1,28 @@
+{
+  "observation": "Real sleep/wake power transition exercised on this machine; the exact-package coordinator and its persisted run survived it",
+  "recordedAt": "2026-11-24T05:20:00+06:00",
+  "packageSha256": "1A9BB820477999E2B073172400704A0E17088F6995BAD30F50DC54515EF8271F",
+  "powerTransition": {
+    "source": "Windows event log, System, provider Microsoft-Windows-Power-Troubleshooter, event 1 (The system has returned from a low power state)",
+    "sleepTime": "2026-11-23T16:15:09Z (22:15:09 Dhaka)",
+    "wakeTime": "2026-11-23T23:14:26Z (05:14:26 Dhaka, 2026-11-24)",
+    "duration": "approximately 7 hours (overnight idle sleep, S3 available on this system)",
+    "note": "The transition began as the machine's own low-power entry right after the coordinator was launched for the recovery check, and ended the morning after. SetSuspendState was issued at the end of the window; the authoritative enter/exit times are from the event log."
+  },
+  "survival": {
+    "coordinator": "PID 8928, started 22:14:49 Dhaka from the exact package (ProductVersion 0.1.0-preview.1+edf63418d3fb8a601fd336c875f5ed96604e28c3), still running after wake",
+    "run": "Run 383667db-6947-41df-85eb-8185dc73f823 was persisted at step 5/20 before the coordinator restart, recovered at step 7/20 by the restarted coordinator (receipt 03-post-recovery-presleep.json), and completed 20/20 after the power transition; /status answered through the coordinator pipe immediately after wake",
+    "session": "The builder session and its background watcher also survived the transition"
+  },
+  "wakeTaskNote": "The ProbeWake scheduled task (WakeToRun, trigger 22:17:28 Dhaka) never ran: its trigger passed while the machine was already asleep and StartWhenAvailable was not set, so it recorded no run and was removed. The machine woke with wake source 'Unknown'.",
+  "assertionsAdvanced": [
+    "Windows lifecycle: a real power transition (overnight sleep/wake) was exercised with the exact-package coordinator running; the coordinator and its persisted run survived and completed.",
+    "Remaining for the row: running the Startup shortcut through a real Windows sign-in (shortcut is armed and the state is prepared), account transitions, and a separate Windows profile."
+  ],
+  "startupShortcut": {
+    "enabled": true,
+    "path": "C:\\Users\\User\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\Custom Harness Coordinator.lnk",
+    "state": "C:\\Users\\User\\Desktop\\Harnesses\\probe-deepseek\\lifecycle-state",
+    "armedFor": "the sign-in leg of the lifecycle row; disable with Start-Harness.ps1 -SignIn Disable -StateDirectory <state> once signed or on teardown"
+  }
+}

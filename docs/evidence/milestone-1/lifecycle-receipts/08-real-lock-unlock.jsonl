@@ -1,0 +1,5 @@
+﻿{"event":"ready-unlocked","at":"2026-11-25T07:13:15.9500395+06:00","data":{"lifecycle":1,"message":"Paused","runId":"37430c2f-1c86-4dbe-bcf8-21059ac0f34a","steps":0}}
+{"event":"locked","at":"2026-11-25T07:13:41.3636036+06:00","data":{"lifecycle":1,"message":"Paused","runId":"37430c2f-1c86-4dbe-bcf8-21059ac0f34a","steps":0}}
+{"event":"resumed-while-locked","at":"2026-11-25T07:13:41.6401780+06:00","data":{"lifecycle":0,"message":"Running","runId":"37430c2f-1c86-4dbe-bcf8-21059ac0f34a","steps":0}}
+{"event":"progress-while-locked","at":"2026-11-25T07:13:45.8297870+06:00","data":{"lifecycle":0,"message":"Checkpoint 4/20","runId":"37430c2f-1c86-4dbe-bcf8-21059ac0f34a","steps":4}}
+{"event":"unlocked","at":"2026-11-25T07:14:00.5161188+06:00","data":{"lifecycle":0,"message":"Checkpoint 19/20","runId":"37430c2f-1c86-4dbe-bcf8-21059ac0f34a","steps":19}}

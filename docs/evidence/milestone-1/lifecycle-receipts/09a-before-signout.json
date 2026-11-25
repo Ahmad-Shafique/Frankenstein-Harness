@@ -1,0 +1,16 @@
+{
+  "at": "2026-11-25T07:14:41.7391322+06:00",
+  "boot": "2026-11-15T18:32:26.0925220+06:00",
+  "owner": "DESKTOP-EUF96BR\\User",
+  "windowsSession": 26,
+  "coordinatorPid": 33100,
+  "coordinatorCreated": "2026-11-25T07:10:47.7108480+06:00",
+  "pipe": "CustomHarness.Fixture.9C46F89E01180B562135306CE01D23E067D1F3C957CCC4967FF2D4776655BA1B",
+  "state": "C:\\Users\\User\\Desktop\\Harnesses\\probe-deepseek\\lifecycle-state",
+  "runId": "55141bc2-5f92-465b-ada3-cb144584ce27",
+  "steps": 0,
+  "message": "Paused",
+  "events": 2,
+  "startupEnabled": true,
+  "next": "Sign out then back into User. Record automatic status before opening Custom Harness."
+}

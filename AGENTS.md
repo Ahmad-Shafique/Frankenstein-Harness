@@ -6,17 +6,19 @@ Verify the root with `git rev-parse --show-toplevel`. Inspect Git status and wor
 
 For every feature and refactor, follow the [original engineering guidelines](docs/HARNESS-HANDOVER.md#11-engineering-practices-and-test-design). For cross-harness work, apply the [same standard and architectural improvement check](docs/CROSS-HARNESS-FEATURES.md#engineering-standard-for-every-feature) to each implementation slice.
 
-1. [Release closeout](../handover/RELEASE-CLOSEOUT.md) identifies the qualified package and its evidence index.
+1. [Milestone 1 completion evidence](docs/evidence/milestone-1/README.md) records the final 14/14 original and 2/2 supporting sign-offs. The [workspace release closeout](../handover/RELEASE-CLOSEOUT.md) also records local build history.
 2. [Build state](docs/BUILD-STATE.md) records the current checkpoint, available test credentials by target name, and the next checks. For provider setup and probe syntax, follow the linked sections of [README.md](README.md#shared-provider-catalog).
 3. [Release status](docs/RELEASE-STATUS.md) maps outstanding checks to the [original acceptance criteria](docs/HARNESS-HANDOVER.md). Follow the checkpoint or receipt linked for the item you pick.
 
-Choose one open assertion from `docs/RELEASE-STATUS.md` and run the smallest check that exercises it. From the root, use `eng/verify.ps1 -Scope Focused -Check ProjectPlanning`, `Policy`, or `ContextWindow` for changes covered by those contracts. For other changes run the affected contract or fixture directly. Group related fixes before running the cumulative milestone or broad Quick suite.
+For the expansion work, choose an open assertion from the feature plan and its checkpoint. When qualifying a new original-release candidate, choose one open assertion from `docs/RELEASE-STATUS.md` and run the smallest check that exercises it. From the root, use `eng/verify.ps1 -Scope Focused -Check ProjectPlanning`, `Policy`, or `ContextWindow` for changes covered by those contracts. For other changes run the affected contract or fixture directly. Group related fixes before running the cumulative milestone or broad Quick suite.
 
 At a checkpoint record the assertion exercised, tested commit and dirty state, receipt path, and next open assertion or blocker. On resumption inspect the receipt and working diff. Reuse completed Release automation for the same candidate and package through `eng/release-acceptance.ps1`; the commands are in the README under Verification scopes.
 
 For original-target closeout, read the shared `../handover/RELEASE-CLOSEOUT.md` when available. Start with its designated candidate, next assertion, and latest receipt. Use one clean candidate for the planner launch, broad Release suite, and packaged observations. Run focused checks during fixes. Release includes the broad checks, so a separate Quick pass on the same inputs is unnecessary. Report the change in signed original rows out of 14, supporting artifacts out of 2, and the first failed or pending check. Identify the exact prerequisite and continue independent checks whenever one observation is blocked.
 
 ## Taking over the qualified package
+
+For the original package at edf6341, the [final acceptance receipt](docs/evidence/milestone-1/acceptance-31e22045771e404d9aac76201bfffb11.json) closes all 14 requirements. Use the checks below when qualifying a later package or investigating a regression.
 
 Use Git for the current branch and HEAD, the Release manifest for the tested source and ZIP digest, and its sibling `acceptance-index.json` for sign-offs. Compare the tested source to HEAD before reusing evidence. Documentation-only checkpoints keep the package qualification. Check the existing receipt against the matching criterion in section 9 of `docs/HARNESS-HANDOVER.md` and identify the first missing observation.
 

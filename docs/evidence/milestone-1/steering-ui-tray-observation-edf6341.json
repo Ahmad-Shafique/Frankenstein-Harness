@@ -1,0 +1,61 @@
+{
+  "observation": "Direct tray reopen, complete UI steering scenario, and UI command/model-switch on the exact qualified package",
+  "recordedAt": "2026-11-23T16:10:00Z (22:10 Dhaka)",
+  "builder": "Luna",
+  "package": {
+    "testedSource": "edf63418d3fb8a601fd336c875f5ed96604e28c3",
+    "packageSha256": "1A9BB820477999E2B073172400704A0E17088F6995BAD30F50DC54515EF8271F",
+    "verification": "Same extracted package as the prior observations. Coordinator ProductVersion reported 0.1.0-preview.1+edf63418d3fb8a601fd336c875f5ed96604e28c3 at launch."
+  },
+  "environmentFinding": "The earlier computer-use failures (GetCursorPos 0x80070005, CreateForMonitor 0x80070057) were specific to the automation helper process context. From this interactive session (session 26), cursor APIs, input synthesis, UI Automation, and screen capture all work. The tray-reopen and UI scenarios were therefore runnable on the exact package without a separate user session.",
+  "session1TrayReopen": {
+    "purpose": "Background lifetime tray assertion",
+    "harness": "Start-Harness.ps1 with fresh state interactive-tray-state; coordinator PID 30884, dashboard PID 5960",
+    "sequence": [
+      "/goal 'Verify tray reopen behavior' through the coordinator pipe created fixture run eababa60-1f48-4dfe-8f25-fc64a6e614a3",
+      "Dashboard window 'Harness' hwnd 1376276 visible",
+      "WM_CLOSE (same message as the title-bar close button) hid the window: hwnd 0, process alive",
+      "Run advanced from step 3 through step 7 to 20/20 with no input while hidden",
+      "The tray icon was located via UI Automation in the hidden-icons flyout: ControlType.Button class SystemTray.NormalButton, name 'Harness Harness finished' (shell-hosted, reflecting the completed run)",
+      "A synthesized double-click on the tray icon reopened the dashboard: same hwnd 1376276, visible, title 'Harness'",
+      "Screenshot 08-dashboard-reopened.png shows the same run eababa60 checkpoint 20/20"
+    ],
+    "assertion": "A long-running task advances while the window is closed, reopening from the tray shows the same run ID and new events, and the tray icon reports run state ('finished')."
+  },
+  "session2FullSteeringScenario": {
+    "purpose": "Mid-run steering and Commands-as-entry-point tray assertions",
+    "harness": "Coordinator PID 21072 with --steering-test, dashboard PID 16952, fresh state steering-ui-state",
+    "project": {
+      "root": "C:\\Users\\User\\Desktop\\Harnesses\\probe-deepseek\\steering-ui-project",
+      "baseCommit": "4df0e71d7d71ea03658c198c6354fa0a4778b481",
+      "fixtureRoutes": "planner fixture-planner/shared, workers fixture-format/export/import, reviewer fixture-review"
+    },
+    "runId": "e5cb3699-5cfc-4001-8aa9-1d005727cc95",
+    "sequence": [
+      "/run-csv held at plan-invalid 1 (planner-repair wait)",
+      "UI composer (TextBox via UIA ValuePattern) + Send button: plain-text instruction 'Preserve quoted fields.' - the repair planner accepted the direction and the plan repaired",
+      "Import worker held at its draft-write boundary; UI composer: '/steer task:import Keep the column order.' and '/model planner fixture-planner-alt/shared' (checkpointed model change), both through the Send button",
+      "WM_CLOSE hid the dashboard (hidden=true, process alive) before the correction was addressed",
+      "While hidden, the correction was delivered to the import worker: events show 'Keep the column order.' recorded and again at the import worker turn, then 'draft import fixture-import shared', 'model import fixture-import shared', 'integrated import 14702e55a4214c88077f9d35463f29f54110cdf8' - the successor incorporated the correction before its tool action",
+      "Run completed 20/20 while hidden",
+      "Tray icon double-click reopened the dashboard: same hwnd 3868800, visible, title 'Harness'",
+      "The reopened dashboard shows the same run and matching UI state: 'You: Verify a CSV round trip', 'You: Preserve quoted fields.', 'Planner: Accepted 4 tasks - policy revision 0.', 'You: Keep the column order.', 'Model switch queued for the next turn.', 'Automatic worker limit 2 to 1', checkpoint 20/20"
+    ],
+    "endState": {
+      "status": "Completed 20/20",
+      "reportAccepted": "34290df9e5e38c30e1af71b4a75efae32e0a3445",
+      "acceptedRef": "refs/heads/harness/run-e5cb36995cfc40018aa91d005727cc95 (matches report)",
+      "checkout": "HEAD unchanged at base 4df0e71d7d71ea03658c198c6354fa0a4778b481, clean"
+    },
+    "scoping": "The section-9 held-worker model switch is covered by the M4 pipe receipt (message IDs, turn IDs, action order, plan diff); on the package the UI model switch targeted the planner because the scripted fixture offers no safe alternate route for the held import worker. Crash-after-plan-edit recovery remains covered by the M4/M0 receipts per the row's evidence column.",
+    "assertions": [
+      "Mid-run steering: instruction and correction submitted through the dashboard UI, dashboard closed before either was addressed, durable acknowledgement, delivery to the intended recipient, incorporation before the successor's tool action, tray reopen showing the outcome in the original run.",
+      "Commands as an entry point: /status after tray reconnect with matching UI state; state-changing commands typed through the UI composer.",
+      "Background lifetime: progress with the window closed and reopen from the tray, same run."
+    ]
+  },
+  "rawReceipts": {
+    "session1": "tray-reopen-receipts/ (01-goal through 08-dashboard-reopened.png)",
+    "session2": "steering-ui-receipts/ (00-select through 16-report, including 13-ui-after-tray-reopen.png)"
+  }
+}

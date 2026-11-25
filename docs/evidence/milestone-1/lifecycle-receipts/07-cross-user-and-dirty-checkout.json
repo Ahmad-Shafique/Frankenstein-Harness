@@ -1,0 +1,34 @@
+{
+  "requirement": "Checkout and secrets",
+  "packageSha256": "1A9BB820477999E2B073172400704A0E17088F6995BAD30F50DC54515EF8271F",
+  "source": "edf63418d3fb8a601fd336c875f5ed96604e28c3",
+  "ownerBefore": {
+    "at": "2026-11-25T07:05:12.4945573+06:00",
+    "account": "DESKTOP-EUF96BR\\User",
+    "ownerSid": "S-1-5-21-728207072-1406293916-3809073473-1002",
+    "pipe": "CustomHarness.Fixture.64941859385041F3E49AEAA2C10D092EE7A97E3398FD11F75BDE8FDAFB1ACD7B",
+    "coordinatorPid": 34464,
+    "expectedOtherSid": "S-1-5-21-728207072-1406293916-3809073473-1007",
+    "challenge": "0cd5899d63204e32b4d6754b723ea1e8",
+    "message": "No fixture run."
+  },
+  "secondIdentityResult": {
+    "challenge": "0cd5899d63204e32b4d6754b723ea1e8",
+    "at": "2026-11-25T07:11:07.0646157+06:00",
+    "account": "DESKTOP-EUF96BR\\Ftm",
+    "sid": "S-1-5-21-728207072-1406293916-3809073473-1007",
+    "pipe": "CustomHarness.Fixture.64941859385041F3E49AEAA2C10D092EE7A97E3398FD11F75BDE8FDAFB1ACD7B",
+    "result": "access-denied",
+    "exception": "System.UnauthorizedAccessException",
+    "hresult": -2147024891
+  },
+  "userConfirmed": "Ftm window showed access-denied",
+  "ownerAfter": {
+    "message": "No fixture run.",
+    "account": "DESKTOP-EUF96BR\\User",
+    "at": "2026-11-25T07:11:49.6672569+06:00"
+  },
+  "oldEvidence": "live-steering-checkout-observation-edf6341.json for pre-existing edits on success and cancellation; Release contracts.log for credential redaction",
+  "dirtyFailureHash": "515085E64C8CE2AFD883EE3D11CC0B9F5DE5B16F4DDB0A96B86171FCA99679A7",
+  "dirtyFailureLogHash": "13A4BB81DD96A1179E764742213D5D2359C74A6E4296AB5ED6EB8E1720E2531D"
+}

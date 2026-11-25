@@ -1,0 +1,4 @@
+# Preserve the bytes hashed by the release verifier across Windows and Unix checkouts.
+*.json -text
+*.jsonl -text
+*.log -text

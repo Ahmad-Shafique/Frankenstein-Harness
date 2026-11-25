@@ -1,0 +1,249 @@
+{
+  "before": {
+    "at": "2026-11-25T07:19:42.6266472+06:00",
+    "leg": "reboot-on",
+    "runId": "55141bc2-5f92-465b-ada3-cb144584ce27",
+    "steps": 1,
+    "eventCount": 4,
+    "startupEnabled": true,
+    "message": "Checkpoint 1/20",
+    "lifecycle": 0,
+    "boot": "2026-11-15T18:32:26.092522+06:00",
+    "windowsSession": 35
+  },
+  "after": {
+    "leg": "reboot-on",
+    "at": "2026-11-25T07:22:15.4792482+06:00",
+    "owner": "DESKTOP-EUF96BR\\User",
+    "session": 1,
+    "boot": "2026-11-25T07:20:34.5+06:00",
+    "bootChanged": true,
+    "sessionEvents": [
+      {
+        "event": 21,
+        "at": "2026-11-25T07:21:19.4303912+06:00",
+        "session": 1
+      },
+      {
+        "event": 23,
+        "at": "2026-11-25T07:19:45.4248672+06:00",
+        "session": 35
+      }
+    ],
+    "startupEnabled": true,
+    "coordinatorCount": 1,
+    "coordinatorPid": 19664,
+    "coordinatorCreated": "2026-11-25T07:21:48.201247+06:00",
+    "pipePresent": true,
+    "run": {
+      "id": "55141bc2-5f92-465b-ada3-cb144584ce27",
+      "steps": 20,
+      "lifecycle": 3,
+      "message": "Completed"
+    },
+    "passed": true
+  },
+  "checkpointsAfterBoot": 19,
+  "checkpoints": [
+    {
+      "Number": 4,
+      "Kind": "Checkpoint",
+      "Text": "1/20",
+      "Target": null,
+      "MessageId": null,
+      "RequestId": null,
+      "ActionId": null,
+      "RecordedAt": "2026-11-25T07:19:42.0647559+06:00"
+    },
+    {
+      "Number": 5,
+      "Kind": "Checkpoint",
+      "Text": "2/20",
+      "Target": null,
+      "MessageId": null,
+      "RequestId": null,
+      "ActionId": null,
+      "RecordedAt": "2026-11-25T07:21:50.272243+06:00"
+    },
+    {
+      "Number": 6,
+      "Kind": "Checkpoint",
+      "Text": "3/20",
+      "Target": null,
+      "MessageId": null,
+      "RequestId": null,
+      "ActionId": null,
+      "RecordedAt": "2026-11-25T07:21:51.2686944+06:00"
+    },
+    {
+      "Number": 7,
+      "Kind": "Checkpoint",
+      "Text": "4/20",
+      "Target": null,
+      "MessageId": null,
+      "RequestId": null,
+      "ActionId": null,
+      "RecordedAt": "2026-11-25T07:21:52.2688424+06:00"
+    },
+    {
+      "Number": 8,
+      "Kind": "Checkpoint",
+      "Text": "5/20",
+      "Target": null,
+      "MessageId": null,
+      "RequestId": null,
+      "ActionId": null,
+      "RecordedAt": "2026-11-25T07:21:53.2757194+06:00"
+    },
+    {
+      "Number": 9,
+      "Kind": "Checkpoint",
+      "Text": "6/20",
+      "Target": null,
+      "MessageId": null,
+      "RequestId": null,
+      "ActionId": null,
+      "RecordedAt": "2026-11-25T07:21:54.2690733+06:00"
+    },
+    {
+      "Number": 10,
+      "Kind": "Checkpoint",
+      "Text": "7/20",
+      "Target": null,
+      "MessageId": null,
+      "RequestId": null,
+      "ActionId": null,
+      "RecordedAt": "2026-11-25T07:21:55.2756979+06:00"
+    },
+    {
+      "Number": 11,
+      "Kind": "Checkpoint",
+      "Text": "8/20",
+      "Target": null,
+      "MessageId": null,
+      "RequestId": null,
+      "ActionId": null,
+      "RecordedAt": "2026-11-25T07:21:56.2752109+06:00"
+    },
+    {
+      "Number": 12,
+      "Kind": "Checkpoint",
+      "Text": "9/20",
+      "Target": null,
+      "MessageId": null,
+      "RequestId": null,
+      "ActionId": null,
+      "RecordedAt": "2026-11-25T07:21:57.2753857+06:00"
+    },
+    {
+      "Number": 13,
+      "Kind": "Checkpoint",
+      "Text": "10/20",
+      "Target": null,
+      "MessageId": null,
+      "RequestId": null,
+      "ActionId": null,
+      "RecordedAt": "2026-11-25T07:21:58.2692132+06:00"
+    },
+    {
+      "Number": 14,
+      "Kind": "Checkpoint",
+      "Text": "11/20",
+      "Target": null,
+      "MessageId": null,
+      "RequestId": null,
+      "ActionId": null,
+      "RecordedAt": "2026-11-25T07:21:59.2694233+06:00"
+    },
+    {
+      "Number": 15,
+      "Kind": "Checkpoint",
+      "Text": "12/20",
+      "Target": null,
+      "MessageId": null,
+      "RequestId": null,
+      "ActionId": null,
+      "RecordedAt": "2026-11-25T07:22:00.2760122+06:00"
+    },
+    {
+      "Number": 16,
+      "Kind": "Checkpoint",
+      "Text": "13/20",
+      "Target": null,
+      "MessageId": null,
+      "RequestId": null,
+      "ActionId": null,
+      "RecordedAt": "2026-11-25T07:22:01.2815726+06:00"
+    },
+    {
+      "Number": 17,
+      "Kind": "Checkpoint",
+      "Text": "14/20",
+      "Target": null,
+      "MessageId": null,
+      "RequestId": null,
+      "ActionId": null,
+      "RecordedAt": "2026-11-25T07:22:02.2693747+06:00"
+    },
+    {
+      "Number": 18,
+      "Kind": "Checkpoint",
+      "Text": "15/20",
+      "Target": null,
+      "MessageId": null,
+      "RequestId": null,
+      "ActionId": null,
+      "RecordedAt": "2026-11-25T07:22:03.2834873+06:00"
+    },
+    {
+      "Number": 19,
+      "Kind": "Checkpoint",
+      "Text": "16/20",
+      "Target": null,
+      "MessageId": null,
+      "RequestId": null,
+      "ActionId": null,
+      "RecordedAt": "2026-11-25T07:22:04.2828083+06:00"
+    },
+    {
+      "Number": 20,
+      "Kind": "Checkpoint",
+      "Text": "17/20",
+      "Target": null,
+      "MessageId": null,
+      "RequestId": null,
+      "ActionId": null,
+      "RecordedAt": "2026-11-25T07:22:05.2826284+06:00"
+    },
+    {
+      "Number": 21,
+      "Kind": "Checkpoint",
+      "Text": "18/20",
+      "Target": null,
+      "MessageId": null,
+      "RequestId": null,
+      "ActionId": null,
+      "RecordedAt": "2026-11-25T07:22:06.2824807+06:00"
+    },
+    {
+      "Number": 22,
+      "Kind": "Checkpoint",
+      "Text": "19/20",
+      "Target": null,
+      "MessageId": null,
+      "RequestId": null,
+      "ActionId": null,
+      "RecordedAt": "2026-11-25T07:22:07.2748674+06:00"
+    },
+    {
+      "Number": 23,
+      "Kind": "Checkpoint",
+      "Text": "20/20",
+      "Target": null,
+      "MessageId": null,
+      "RequestId": null,
+      "ActionId": null,
+      "RecordedAt": "2026-11-25T07:22:08.2815861+06:00"
+    }
+  ]
+}

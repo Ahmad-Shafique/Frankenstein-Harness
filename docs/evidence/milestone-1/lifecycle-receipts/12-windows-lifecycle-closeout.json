@@ -1,0 +1,39 @@
+{
+  "name": "Windows lifecycle",
+  "passed": true,
+  "recordedUtc": "2026-11-25T13:59:37.888099+00:00",
+  "packageSha256": "1A9BB820477999E2B073172400704A0E17088F6995BAD30F50DC54515EF8271F",
+  "source": "edf63418d3fb8a601fd336c875f5ed96604e28c3",
+  "installedFilesVerified": 22,
+  "observation": "The qualified package passed real Windows lock/unlock, overnight sleep/wake, sign-out/sign-in and reboot with startup enabled and disabled. With startup enabled the coordinator recovered the same run and completed 19 checkpoints after reboot. With startup disabled there was no coordinator or pipe after sign-in. Manual launch restored the same run from checkpoint 2, with checkpoints 3 through 20 recorded after launch. The operator reopened the dashboard from the tray and its original window showed the same completed run. The original enabled startup shortcut was restored byte for byte.",
+  "evidence": [
+    {
+      "file": "04-power-transition.json",
+      "sha256": "487afe7d9329a022e119660308e3fe9c3fdb2681c396a4640b0985996f2922cc"
+    },
+    {
+      "file": "07-cross-user-and-dirty-checkout.json",
+      "sha256": "66ff08a55830e31d9716cfb45d7784c88852443eed5541c6762194757210b8e5"
+    },
+    {
+      "file": "08-real-lock-unlock.jsonl",
+      "sha256": "25906795ed9f9c9b992624a07a0b92368f3a2d2e521edc8e20b31d4d898fe868"
+    },
+    {
+      "file": "09a-before-signout.json",
+      "sha256": "cc2d37cf7bf37bc927f9da53f740b10b008a2ef266d676f8eac7d841e4a169eb"
+    },
+    {
+      "file": "09b-after-signin.json",
+      "sha256": "4f51d487e74daeae44681052882b23ad61f459326148cd44babd621738545282"
+    },
+    {
+      "file": "10-enabled-reboot-recovery.json",
+      "sha256": "cd57a0240d486340cf4ffe11328d19b8fe84dc9f0e58df31a6ae7cdc3541bb8c"
+    },
+    {
+      "file": "11-disabled-reboot-manual-launch.json",
+      "sha256": "fe0910ab9adf8c1f6235e353d5d546919c473c16bf63edffaa9d126a95d68140"
+    }
+  ]
+}

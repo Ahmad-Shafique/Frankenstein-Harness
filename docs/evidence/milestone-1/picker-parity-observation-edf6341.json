@@ -1,0 +1,39 @@
+{
+  "observation": "Interactive picker parity and per-role model switching through the dashboard Project models dialog on the exact qualified package",
+  "recordedAt": "2026-11-23T16:35:00Z (22:35 Dhaka)",
+  "builder": "Luna",
+  "package": {
+    "testedSource": "edf63418d3fb8a601fd336c875f5ed96604e28c3",
+    "packageSha256": "1A9BB820477999E2B073172400704A0E17088F6995BAD30F50DC54515EF8271F"
+  },
+  "setup": {
+    "harness": "Start-Harness.ps1 with fresh state picker-state; coordinator PID 19672, dashboard PID 24096",
+    "discovery": "/provider add-deepseek ds1 DeepSeek through the coordinator pipe; /models listed 9 fixture routes plus ds1/deepseek-flash and ds1/deepseek-v4-pro",
+    "project": "picker-project selected (base 0dd925c556df1383e55a53cfe736f8ff6f932548); the dashboard reflected the pipe selection ('picker-project · 0dd925c556df')"
+  },
+  "pickerParity": {
+    "method": "Project settings expanded, Project models dialog opened with a real mouse click, each role ComboBox expanded via UIA ExpandCollapsePattern and all ListItems dumped",
+    "plannerItems": ["Use application default", "fixture-planner/shared", "fixture-planner-alt/shared", "fixture-repair/shared", "fixture-format/shared", "fixture-export/shared", "fixture-import/shared", "fixture-successor/shared", "fixture-review/shared", "fixture-review-alt/shared", "ds1/deepseek-flash", "ds1/deepseek-v4-pro"],
+    "reviewerItems": "same set as planner",
+    "workerModelItems": "same discovered route set (no application-default entry, matching its pool-add role)",
+    "result": "The role picker sets equal the full discovered set reported by /models, including both live DeepSeek routes, all Available=True.",
+    "assertion": "The set of connection/model IDs in each role picker equals the full discovered set."
+  },
+  "perRoleSwitching": {
+    "method": "SelectionItemPattern on the picker ListItems, Add worker button, Save project models button",
+    "savedRevision1": "planner ds1/deepseek-flash, workers default, reviewer ds1/deepseek-v4-pro",
+    "savedRevision2": "planner ds1/deepseek-flash, workers [ds1/deepseek-flash], reviewer ds1/deepseek-v4-pro",
+    "dialogEvidence": "The dialog displayed 'Current profile revision: 1' and the revision-history row 'r1 · 2026-11-23 15:55:07Z · planner ds1/deepseek-flash · workers default · reviewer ds1/deepseek-v4-pro · fallbacks default, default, default' before the worker pool was added",
+    "pipeVerification": "/profile returned planner ds1/deepseek-flash, workers [ds1/deepseek-flash], reviewer ds1/deepseek-v4-pro, revision 2",
+    "capabilityNote": "The dialog states 'A configured fallback is used only when the selected model is unavailable or advertises a missing required capability. Unknown capabilities are tried first.'; the live DeepSeek listing declared no capability metadata, so the selectable-choices-with-missing-capability reporting path remains covered by the Release fixtures (capability reporting) and the typed capability-failure handling in the coordinator.",
+    "assertion": "Switches for every role through the interactive pickers, persisted as durable profile revisions with visible history."
+  },
+  "notes": [
+    "The native folder picker used by Select project did not open under automation clicks on this pass; the project was selected through the coordinator pipe instead and the dashboard reflected it immediately. The Select Folder dialog that appeared from an earlier queued click was cancelled.",
+    "Project models was opened with a real mouse click on the exact package; the dialog presented the six role/fallback pickers, the worker pool controls (Add worker, Remove selected worker), and the profile revision history."
+  ],
+  "assertionsClosed": [
+    "Catalog parity across roles: interactive picker parity against the discovered set on the exact package, alongside offline fixture pagination/duplicate/manual-import coverage and the live DeepSeek role combinations.",
+    "Configurable models: interactive switches for every role with persisted project profile revisions and history, alongside the Release coverage of defaults, overrides, snapshots, fallback, and capability reporting."
+  ]
+}

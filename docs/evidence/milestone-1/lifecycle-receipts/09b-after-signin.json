@@ -1,0 +1,32 @@
+{
+  "leg": "signout",
+  "at": "2026-11-25T07:18:07.6118261+06:00",
+  "owner": "DESKTOP-EUF96BR\\User",
+  "session": 35,
+  "boot": "2026-11-15T18:32:26.0925220+06:00",
+  "bootChanged": false,
+  "sessionEvents": [
+    {
+      "event": 21,
+      "at": "2026-11-25T07:16:52.8283493+06:00",
+      "session": 35
+    },
+    {
+      "event": 23,
+      "at": "2026-11-25T07:16:09.0471399+06:00",
+      "session": 26
+    }
+  ],
+  "startupEnabled": true,
+  "coordinatorCount": 1,
+  "coordinatorPid": 10924,
+  "coordinatorCreated": "2026-11-25T07:17:20.7935750+06:00",
+  "pipePresent": true,
+  "run": {
+    "id": "55141bc2-5f92-465b-ada3-cb144584ce27",
+    "steps": 0,
+    "lifecycle": 1,
+    "message": "Paused"
+  },
+  "passed": true
+}

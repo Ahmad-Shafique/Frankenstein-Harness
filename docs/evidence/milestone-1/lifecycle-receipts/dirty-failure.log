@@ -1,0 +1,16 @@
+model planner fixture-planner shared 87824e01e0ca4bffa125d1f81be96838
+plan-invalid 1
+model planner fixture-planner shared f47312b1aa054a7a8c39346c75f1ad0c
+started format 870dc645a4ddeb2040e7d2db03629bd460880140 C:\Users\User\Desktop\Harnesses\qa25-trees\1ce11af7aed54f0daa99780283141b3b
+model format fixture-export shared caabe027256b4302b98c0ac7647fb02e
+integrated format de0598b5f075f35cd99d01845a4a6283d7c124b6
+started export de0598b5f075f35cd99d01845a4a6283d7c124b6 C:\Users\User\Desktop\Harnesses\qa25-trees\601152236f124379bb158f9b1d02ee3d
+started import de0598b5f075f35cd99d01845a4a6283d7c124b6 C:\Users\User\Desktop\Harnesses\qa25-trees\9b754880b3344032b0f874c8a3a7f66a
+model export fixture-export shared b913e4bf60b44ea8b2ae149840e6ddf7
+model import fixture-import shared 76bdace0c064470a9f5dd55b3d713a60
+integrated export f473000bf8aaf4d7e195a2c4b670f3fab10fb460
+repairing import after task acceptance check failed
+started import f473000bf8aaf4d7e195a2c4b670f3fab10fb460 C:\Users\User\Desktop\Harnesses\qa25-trees\51d12f5c28b04456a5d9bae28d7a8c02
+model import fixture-import shared dd80d26557fa44b3893fcf406acfffc4
+rejected import a338bc3bfe43982031338ef4f1bed30a40b3ce24
+accepted f473000bf8aaf4d7e195a2c4b670f3fab10fb460

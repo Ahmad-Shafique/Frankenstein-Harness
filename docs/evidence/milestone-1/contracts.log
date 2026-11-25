@@ -1,0 +1,306 @@
+PASS pagination
+PASS connection-scoped identity
+PASS exact fixture turn
+PASS failed refresh preserves snapshot
+PASS DeepSeek HTTP discovery preserves exact route and metadata
+PASS DeepSeek HTTP discovery retains advertised role capabilities
+PASS DeepSeek HTTP turn maps model identity and token breakdown
+PASS DeepSeek streaming concatenates deltas and emits the final usage event
+PASS DeepSeek Unauthorized redaction and catalog retention
+PASS DeepSeek TooManyRequests redaction and catalog retention
+PASS DeepSeek ServiceUnavailable redaction and catalog retention
+PASS Z.ai bounded completion uses the official route, exact model, bearer credential, and provider usage
+PASS Z.ai streaming reads final-chunk usage without unsupported DeepSeek stream options
+PASS Z.ai TTFT starts at the first reasoning delta, before later visible text
+PASS Z.ai streaming timeout also bounds reads after response headers
+PASS Z.ai authentication failure classification does not expose the key or provider response body
+PASS Z.ai setup persists a manual GLM-5.3-Flash route with official context and output limits
+PASS provider state stores the Credential Manager target but never the API key
+PASS smaller-context handoff rebuild retains goal, task, acceptance, base, file content, and steering
+PASS oversized compact handoff stops before attempt, reservation, or provider dispatch
+PASS worker pool prefers a confirmed capable route over a route with unknown metadata
+PASS worker pool keeps unknown capability metadata trialable after excluding known misses
+PASS capable worker pool selection follows its round-robin starting position
+PASS worker pool preserves the current route when every advertised route is known to miss
+PASS known missing capability identifies route, capability, and operation
+PASS unknown capability metadata remains trialable
+PASS configured fallback dispatches before reserving the incapable route and records requested and actual routes
+PASS automatic fallback is visible in the task timeline
+PASS unknown capability metadata tries the selected route before any configured fallback
+PASS configured fallback recovers an unavailable selected route and records both routes
+PASS an unavailable configured fallback holds the task without an attempt or provider call
+PASS offline run starts for capability switch fixture
+PASS missing capability status reports model, task, operation, and recovery command
+PASS known missing capability holds before provider dispatch or attempt reservation
+PASS task switch wakes the blocked turn but respects a paused run
+PASS task resumes once on the selected capable route
+PASS application profile saves create a revision with an idempotency key
+PASS project profile revisions advance independently from application revisions
+PASS launched run freezes effective model selections, inherited and overridden fallbacks, and both profile revisions
+PASS later fallback edits persist in revisions without altering a launched run snapshot
+PASS profile history queries return ordered per-scope revisions
+PASS fallback profile history and launch snapshots survive reopen without replay duplication
+PASS fallback settings commands save, clear, query and document role routes
+PASS atomic admission at 1
+PASS atomic admission at 2
+PASS atomic admission at 3
+PASS atomic admission at 4
+PASS atomic admission at 5
+PASS atomic admission at 6
+PASS atomic admission at 7
+PASS atomic admission at 8
+PASS atomic admission at 9
+PASS atomic admission at 10
+PASS atomic admission at 11
+PASS atomic admission at 12
+PASS atomic admission at 13
+PASS atomic admission at 14
+PASS atomic admission at 15
+PASS atomic admission at 16
+PASS atomic admission at 17
+PASS atomic admission at 18
+PASS atomic admission at 19
+PASS atomic admission at 20
+PASS raising the active queue from one to twenty admits exactly twenty of twenty-one jobs
+PASS lowering the active queue from twenty to one drains without exceeding the new limit
+PASS prerequisite gating
+PASS accepted format
+PASS lowered limit drains
+PASS failed task is released
+PASS old lease cannot record integration
+PASS accepted import
+PASS review shares slot and dependent can advance
+PASS review transfers an occupied slot and fences the worker at limit one
+PASS declared file ownership allows disjoint overlap and serializes shared files across case differences
+PASS approval wait releases the worker slot while retaining its file lock
+PASS suspended task waits for a slot before continuing
+PASS denied suspended task releases its slot without being dispatched again
+PASS waiting review releases its slot while fencing the worker lease
+PASS suspended review reacquires its slot before accepting integration
+PASS invalid limits and graphs rejected
+PASS four independent chains meet 30 days with the lowest forecast of 1 workers in 28 days
+PASS four independent chains meet 15 days with the lowest forecast of 2 workers in 14 days
+PASS four independent chains meet 7 days with the lowest forecast of 4 workers in 7 days
+PASS a serial chain remains serial under an infeasible deadline
+PASS no deadline uses useful parallelism and capacity bounds the forecast
+PASS provider capacity constrains the earliest feasible staffing forecast and explains the limit
+PASS exclusive write resources prevent overlapping work
+PASS forecast serializes declared files across case differences
+PASS the earliest bounded forecast breaks ties toward fewer workers
+PASS unknown effort does not turn into a delivery promise
+PASS oversized effort does not overflow a delivery forecast
+PASS review phases share the provider cap when routes share a connection and overlap when providers differ
+PASS reviewer provider capacity serializes reviewer phases while workers continue in parallel
+PASS a configured reviewer with no review-effort split cannot produce a deadline promise
+PASS review effort cannot exceed total task effort
+PASS task graph rejects unstable IDs
+PASS provider capacity is shared across model routes and limits simultaneous turns
+PASS worker settings are queryable before the first run
+PASS pre-run worker settings reject limits outside the integer range
+PASS manual worker limit saves an idempotent next-run preference
+PASS next-run worker preference survives journal reopen
+PASS a new run starts with the saved manual worker limit
+PASS Auto restores the default before a plan produces a forecast
+PASS deadline forecast sizes admission for the current task effort
+PASS active tasks draw elapsed effort down in the visible plan and deadline forecast
+PASS remaining-effort updates persist atomically and replay without applying a second value
+PASS revised task effort updates the forecast and attached Auto queue limit
+PASS effort updates reject invalid, unknown, and already integrated tasks
+PASS manual worker ownership stays pinned while revised remaining effort lowers the recommendation
+PASS returning to Auto applies the latest remaining-effort recommendation
+PASS remaining effort, forecast, Auto ownership, and idempotent command receipts survive restart
+PASS a tool action without approval keeps accruing active effort
+PASS an approval wait suspends effort until the decision is recorded
+PASS run pause time is excluded and effort resumes with the run
+PASS terminal runs stop consuming estimated effort
+PASS review effort counts only after review starts, and a rejected candidate restores its worker effort
+PASS journal forecasts count a provider shared by workers and reviewer once
+PASS journal forecasts use separate worker and reviewer provider capacities
+PASS /estimate-review updates the reviewer subset, saves a new baseline, and replays durably
+PASS /estimate-review validates totals, task identity, syntax, and reviewer configuration
+PASS /tasks shows task states, dependencies, estimates, and integration status
+PASS /task reports candidate evidence, remaining effort, and integration blocker
+PASS /task reports the worker route, worktree, and pending approval blocker
+PASS task inspection handles missing IDs and syntax without changing the journal
+PASS /tasks explains when no plan has been saved
+PASS verified Git candidate advances integration
+PASS combined CSV regression leaves integration ref unchanged
+PASS combined Git candidate passes CSV round trip
+PASS committed whitespace errors stop project candidate publication
+PASS fixture checkout preserved
+candidate-repair: started first 5310e016b421b7181283a8686f8385386eddeb2e C:\Users\User\Desktop\Harnesses\release-integrated\artifacts\evidence\M5\efb300ad5c1f4a82a7f393d0c2dc6291\candidate-repair-82583ddb5a9046a0a171d7030b6db4f7\worktrees\0136a1c5cc1c4d4a9d76ef6c7f09eaaa
+candidate-repair: started second 5310e016b421b7181283a8686f8385386eddeb2e C:\Users\User\Desktop\Harnesses\release-integrated\artifacts\evidence\M5\efb300ad5c1f4a82a7f393d0c2dc6291\candidate-repair-82583ddb5a9046a0a171d7030b6db4f7\worktrees\3a8bd3d4c0ee444ead45b23b853cb09a
+candidate-repair: integrated first 03c7ac664838bb3d757b9c3bd92a0a4a8c97e056
+candidate-repair: repairing second after merge conflict
+candidate-repair: started second 03c7ac664838bb3d757b9c3bd92a0a4a8c97e056 C:\Users\User\Desktop\Harnesses\release-integrated\artifacts\evidence\M5\efb300ad5c1f4a82a7f393d0c2dc6291\candidate-repair-82583ddb5a9046a0a171d7030b6db4f7\worktrees\6a6f104eb76d4e80bf6f12711ab6dfa0
+candidate-repair: integrated second 9788403faebf0f70e4dcb5efd4bd27eaab24b37d
+PASS a conflicting candidate is retried from the current integration head
+PASS candidate repair is visible and publishes exactly once
+PASS candidate repair preserves the selected checkout
+PASS a failed task acceptance check gets one replacement attempt
+PASS acceptance repair is reported and leaves the selected checkout unchanged
+PASS a live plan change stops new dispatch and settles the active task at its integration boundary
+PASS 21 independent fixture jobs respect concurrency limit 1 behind a synchronization barrier; started=1, peak=1, accepted=True, integrated=True
+concurrency-range: limit=1 barrier=reached started=1 peak=1 integrated=True
+PASS 21 independent fixture jobs respect concurrency limit 2 behind a synchronization barrier; started=2, peak=2, accepted=True, integrated=True
+concurrency-range: limit=2 barrier=reached started=2 peak=2 integrated=True
+PASS 21 independent fixture jobs respect concurrency limit 3 behind a synchronization barrier; started=3, peak=3, accepted=True, integrated=True
+concurrency-range: limit=3 barrier=reached started=3 peak=3 integrated=True
+PASS 21 independent fixture jobs respect concurrency limit 4 behind a synchronization barrier; started=4, peak=4, accepted=True, integrated=True
+concurrency-range: limit=4 barrier=reached started=4 peak=4 integrated=True
+PASS 21 independent fixture jobs respect concurrency limit 5 behind a synchronization barrier; started=5, peak=5, accepted=True, integrated=True
+concurrency-range: limit=5 barrier=reached started=5 peak=5 integrated=True
+PASS 21 independent fixture jobs respect concurrency limit 6 behind a synchronization barrier; started=6, peak=6, accepted=True, integrated=True
+concurrency-range: limit=6 barrier=reached started=6 peak=6 integrated=True
+PASS 21 independent fixture jobs respect concurrency limit 7 behind a synchronization barrier; started=7, peak=7, accepted=True, integrated=True
+concurrency-range: limit=7 barrier=reached started=7 peak=7 integrated=True
+PASS 21 independent fixture jobs respect concurrency limit 8 behind a synchronization barrier; started=8, peak=8, accepted=True, integrated=True
+concurrency-range: limit=8 barrier=reached started=8 peak=8 integrated=True
+PASS 21 independent fixture jobs respect concurrency limit 9 behind a synchronization barrier; started=9, peak=9, accepted=True, integrated=True
+concurrency-range: limit=9 barrier=reached started=9 peak=9 integrated=True
+PASS 21 independent fixture jobs respect concurrency limit 10 behind a synchronization barrier; started=10, peak=10, accepted=True, integrated=True
+concurrency-range: limit=10 barrier=reached started=10 peak=10 integrated=True
+PASS 21 independent fixture jobs respect concurrency limit 11 behind a synchronization barrier; started=11, peak=11, accepted=True, integrated=True
+concurrency-range: limit=11 barrier=reached started=11 peak=11 integrated=True
+PASS 21 independent fixture jobs respect concurrency limit 12 behind a synchronization barrier; started=12, peak=12, accepted=True, integrated=True
+concurrency-range: limit=12 barrier=reached started=12 peak=12 integrated=True
+PASS 21 independent fixture jobs respect concurrency limit 13 behind a synchronization barrier; started=13, peak=13, accepted=True, integrated=True
+concurrency-range: limit=13 barrier=reached started=13 peak=13 integrated=True
+PASS 21 independent fixture jobs respect concurrency limit 14 behind a synchronization barrier; started=14, peak=14, accepted=True, integrated=True
+concurrency-range: limit=14 barrier=reached started=14 peak=14 integrated=True
+PASS 21 independent fixture jobs respect concurrency limit 15 behind a synchronization barrier; started=15, peak=15, accepted=True, integrated=True
+concurrency-range: limit=15 barrier=reached started=15 peak=15 integrated=True
+PASS 21 independent fixture jobs respect concurrency limit 16 behind a synchronization barrier; started=16, peak=16, accepted=True, integrated=True
+concurrency-range: limit=16 barrier=reached started=16 peak=16 integrated=True
+PASS 21 independent fixture jobs respect concurrency limit 17 behind a synchronization barrier; started=17, peak=17, accepted=True, integrated=True
+concurrency-range: limit=17 barrier=reached started=17 peak=17 integrated=True
+PASS 21 independent fixture jobs respect concurrency limit 18 behind a synchronization barrier; started=18, peak=18, accepted=True, integrated=True
+concurrency-range: limit=18 barrier=reached started=18 peak=18 integrated=True
+PASS 21 independent fixture jobs respect concurrency limit 19 behind a synchronization barrier; started=19, peak=19, accepted=True, integrated=True
+concurrency-range: limit=19 barrier=reached started=19 peak=19 integrated=True
+PASS 21 independent fixture jobs respect concurrency limit 20 behind a synchronization barrier; started=20, peak=20, accepted=True, integrated=True
+concurrency-range: limit=20 barrier=reached started=20 peak=20 integrated=True
+PASS checked edit publishes the saved candidate without rerunning its check
+PASS checked edit observes the previously advanced ref
+PASS terminated publisher leaves the expected durable state at before-ref
+PASS restarted coordinator completes the recovered project without another model attempt
+PASS variable-plan recovery before-ref retains one publication and the selected checkout
+PASS terminated publisher leaves the expected durable state at after-ref
+PASS restarted coordinator completes the recovered project without another model attempt
+PASS variable-plan recovery after-ref retains one publication and the selected checkout
+PASS variable-plan recovery after-cleanup retains one publication and the selected checkout
+PASS variable-plan recovery keeps the divergent head and pending evidence
+PASS policy changed during a pending task publication is recovered before replanning only unfinished work
+PASS fixture reaches the long final-check worktree path
+PASS failed final check uses and removes the short worktree while preserving the accepted ref
+PASS provider launch requires explicit routes for all roles
+PASS provider concurrency can be configured, validated, listed, and replayed idempotently
+PASS reconfiguring a provider retains its capacity setting and still refreshes its catalog
+PASS insufficient provider budget blocks HTTP completion before dispatch
+PASS a run keeps its provider capacity snapshot after settings change and journal reopen
+model planner coding example-model 9ece4c3620c34d2189f3d754de6c8f7c
+started format 72a6a9baf996db3a728565e31fefc2ee5b83e388 C:\Users\User\Desktop\Harnesses\release-integrated\artifacts\evidence\M5\efb300ad5c1f4a82a7f393d0c2dc6291\provider-run\trees\20d3d4fafaf9437c978597b6408f3b8a
+model format coding example-model f1fa9f733cf0476780901f7710bd4213
+integrated format 12825f2c3a7d01e6542de63916789dea54beb4e1
+started export 12825f2c3a7d01e6542de63916789dea54beb4e1 C:\Users\User\Desktop\Harnesses\release-integrated\artifacts\evidence\M5\efb300ad5c1f4a82a7f393d0c2dc6291\provider-run\trees\5da2f750c84d4c2893a4ac96d301a965
+model export coding example-model 0c299ae8f3824458a8ea29198286bebd
+integrated export 710779fb8d08c26d4179e28370f9f87ccebe1fa5
+started import 710779fb8d08c26d4179e28370f9f87ccebe1fa5 C:\Users\User\Desktop\Harnesses\release-integrated\artifacts\evidence\M5\efb300ad5c1f4a82a7f393d0c2dc6291\provider-run\trees\eee6abc36f93464ab1e0e472116b7be9
+model import coding example-model 9286a61d4e6a4c1ba47171540a51ea00
+integrated import c5a3543f433d4be4d253d3f79757ebfdd8845093
+started roundtrip c5a3543f433d4be4d253d3f79757ebfdd8845093 C:\Users\User\Desktop\Harnesses\release-integrated\artifacts\evidence\M5\efb300ad5c1f4a82a7f393d0c2dc6291\provider-run\trees\1374ac504858462c8979d8c9fa9a8d49
+review 477202bf40d0f5518e733a19cb4a8ac333f3c20e approved coding example-model 380ba4fb893c41a894665010a8d8eb42
+integrated roundtrip 477202bf40d0f5518e733a19cb4a8ac333f3c20e
+accepted 477202bf40d0f5518e733a19cb4a8ac333f3c20e
+PASS planner estimates drive staffing for the persisted deadline and final publication removes remaining work
+PASS provider-backed project routes each role through HTTP and publishes the verified commit
+PASS provider launch requires explicit routes for all roles
+PASS provider concurrency can be configured, validated, listed, and replayed idempotently
+PASS manual catalog labels its source, survives restart, and retains exact IDs after replay or invalid import
+PASS insufficient provider budget blocks HTTP completion before dispatch
+PASS a run keeps its provider capacity snapshot after settings change and journal reopen
+PASS manual catalog replacement preserves the active run's saved routes
+model planner coding example-model d5e1dddc11084bfeb730ff79924d13aa
+started format 72a6a9baf996db3a728565e31fefc2ee5b83e388 C:\Users\User\Desktop\Harnesses\release-integrated\artifacts\evidence\M5\efb300ad5c1f4a82a7f393d0c2dc6291\manual-provider-run\trees\74080591e029483497af79c4b5d7df39
+model format coding example-model c2feb02fd960469b940b9dc535eac1c6
+integrated format 2fa0027a0f04c1e1742df9741ba482c2e297cb20
+started export 2fa0027a0f04c1e1742df9741ba482c2e297cb20 C:\Users\User\Desktop\Harnesses\release-integrated\artifacts\evidence\M5\efb300ad5c1f4a82a7f393d0c2dc6291\manual-provider-run\trees\f024cecafad647d4aa8b7a7d45b71672
+model export coding example-model 23aeea7ee7a040c2b41e23caf2cdcc82
+integrated export cba70bc7f808bdcd9a2a0e4956fbc51b625e37ff
+started import cba70bc7f808bdcd9a2a0e4956fbc51b625e37ff C:\Users\User\Desktop\Harnesses\release-integrated\artifacts\evidence\M5\efb300ad5c1f4a82a7f393d0c2dc6291\manual-provider-run\trees\7b534fb33f36482b893b0122a8f917f8
+model import coding example-model 0df75f50533e4f9a88fb1eef750cbfea
+integrated import a29e14b22c6187fa3eba24eb3f9a7389074f5332
+started roundtrip a29e14b22c6187fa3eba24eb3f9a7389074f5332 C:\Users\User\Desktop\Harnesses\release-integrated\artifacts\evidence\M5\efb300ad5c1f4a82a7f393d0c2dc6291\manual-provider-run\trees\03b308748afc45de825f71fb171afcda
+review cb3f8a2fe10896a9bef986e192614e37d4884fab approved coding example-model 6c788644ffa948c4b9b0ee72420ca1b7
+integrated roundtrip cb3f8a2fe10896a9bef986e192614e37d4884fab
+accepted cb3f8a2fe10896a9bef986e192614e37d4884fab
+PASS planner estimates drive staffing for the persisted deadline and final publication removes remaining work
+PASS manual catalog routes all roles and publishes the verified commit without discovery
+PASS coordinator reports compact handoff still exceeds context before reserving or dispatching
+PASS provider cancellation waits for run ID confirmation
+PASS confirmed pipe cancellation aborts one HTTP request and preserves unknown usage without publishing
+PASS provider request was dispatched with durable invocation before coordinator termination
+PASS restart 1 preserves one uncertain provider attempt without another dispatch
+PASS restart 2 preserves one uncertain provider attempt without another dispatch
+PASS provider proposal is visible while the exact worktree file remains unwritten
+PASS restart preserves the proposal and approval without repeating provider dispatch
+PASS approved provider proposal publishes the verified non-CSV edit without changing the checkout
+PASS connection setup discovers routes and replay skips the request
+PASS configured provider refresh publishes discovered routes and replays without new HTTP traffic
+PASS failed provider refresh preserves catalog and profile with redacted diagnostics across restart
+PASS provider credential and response body stay out of coordinator messages and persisted artifacts
+PASS coordinator startup independently refreshes configured catalogs and preserves failed and manual lists
+PASS unmatched approval leaves every action pending
+PASS only the approved action can settle after restart
+PASS late provider charge is idempotent and replaces only the selected attempt's spend estimate
+PASS attempt freezes its price revision and retains both the original estimate and late reported amount after reopen
+PASS usage separates reported and estimated spend by currency and counts unknown-price attempts
+PASS usage renders mixed-currency totals separately without adding unlike amounts
+PASS price revisions remain queryable after restart
+PASS streamed final usage event replay survives reopen without increasing token totals
+PASS usage --all retains completed history and groups attempts by run
+PASS usage filters historical attempts by run ID and a quoted canonical project path
+PASS usage date windows interpret local wall time in the stated zone and reject invalid zones or reversed ranges
+PASS durable usage deduplicates completion and groups retries
+PASS usage exposes reported token details without double-counting included tokens
+PASS usage preserves provider invocation time and reports per-attempt outcome and elapsed time
+PASS usage filters and displays an exact attempt ID
+PASS usage filters by the recorded operation purpose
+PASS usage groups by connection and task with independent token details
+PASS model-filtered usage retains physical retry attribution across routes
+PASS recovery preserves uncertainty without inventing tokens
+PASS persist a pending binding during an active turn
+PASS tool intent survives reopen and requires a matching verified effect
+PASS reopened journal applies the pending binding at the next turn
+PASS stale response is rejected after the successor claims the binding
+PASS concurrent workers cannot double-reserve budget
+PASS concurrent workers cannot double-reserve budget
+PASS settlement releases unused capacity while unknown usage survives restart
+PASS relative deadline uses a local calendar month
+PASS deadline changes the Auto limit and actual queue admission
+PASS manual ownership drains workers and wins over revised forecasts and replay
+PASS deadline and manual ownership survive restart
+PASS returning to Auto restores admission using the saved plan
+PASS a stale planning window cannot edit another run
+PASS planning skill and directions persist and reset independently with replay
+PASS an integration intent leaves the original forecast intact
+PASS published prerequisites shorten the forecast and replay adds no decision
+PASS publication shrinks the effective Auto limit through the attached queue
+PASS publication preserves a manual pin and persists zero remaining work
+PASS in-flight policy and steering changes supersede outdated plans before acceptance
+PASS only the accepted planner request acknowledges both steering messages after reopen
+project plan fixture: resolve committed base
+project plan fixture: save project and planner profile
+project plan fixture: launch and queue policy and steering
+project plan fixture: inventory base and request plan
+project plan fixture: reopen accepted plan
+PASS a configured project planner repairs and accepts a variable dependency graph
+PASS project plan, policy snapshot, steering receipt, and resumable state survive journal reopen
+PASS project plan is available to the dashboard status view
+PASS the run snapshot limits Auto staffing to the saved worker provider capacity
+PASS a safe plan revision preserves completed tasks, records history, delivers steering, and rejects stale writes
+PASS a live policy change preserves pending approvals, pauses new admissions, and resumes without repeating worker turns
+PASS variable project DAG integrates in prerequisite order and passes one final check on the combined result
+PASS project plan repairs a rejected worker candidate from the current integration head
+PASS project candidate repair publishes only the passing replacement
+PASS project candidate repair preserves the selected checkout

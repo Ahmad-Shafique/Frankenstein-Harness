@@ -1,0 +1,27 @@
+{
+  "utc": "2026-11-25T01:09:15.6571077+00:00",
+  "mode": "packaged CSV regression with pre-existing edit",
+  "package": "edf6341",
+  "exit": 3,
+  "before": {
+    "hash": "0DAA7E95FAB449EBE6E12046EB94F568A964A6D9C774ACA51D7279186EA057B7",
+    "head": "870dc645a4ddeb2040e7d2db03629bd460880140",
+    "status": [
+      " M people.csv"
+    ],
+    "trees": [
+      "C:/Users/User/Desktop/Harnesses/qa25-checkout  870dc64 [main]"
+    ]
+  },
+  "after": {
+    "hash": "0DAA7E95FAB449EBE6E12046EB94F568A964A6D9C774ACA51D7279186EA057B7",
+    "head": "870dc645a4ddeb2040e7d2db03629bd460880140",
+    "status": [
+      " M people.csv"
+    ],
+    "trees": [
+      "C:/Users/User/Desktop/Harnesses/qa25-checkout  870dc64 [main]"
+    ]
+  },
+  "passed": true
+}

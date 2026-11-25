@@ -1,0 +1,323 @@
+{
+  "schemaVersion": 1,
+  "candidateSha": "edf63418d3fb8a601fd336c875f5ed96604e28c3",
+  "testedSourceClean": true,
+  "packageSha256": "1A9BB820477999E2B073172400704A0E17088F6995BAD30F50DC54515EF8271F",
+  "releaseRunId": "efb300ad5c1f4a82a7f393d0c2dc6291",
+  "automation": {
+    "commandsFailed": 0,
+    "mutantsTotal": 11,
+    "buildErrors": 0,
+    "commandsPassed": 37,
+    "buildWarnings": 0,
+    "mutationBaseline": "passed",
+    "mutantsKilled": 11
+  },
+  "packagedDefaultCsvRun": {
+    "completedSteps": 20,
+    "steeringInput": false,
+    "runId": "21ed41f2-ac35-4e37-97c6-54edd91ef3c9",
+    "acceptedCommitMatchesRunRef": true,
+    "seededCheckoutPreserved": true,
+    "acceptedCommit": "ce4eca3b6794cf8fc4b159cfd7e7f623ee5dd2ad"
+  },
+  "acceptanceObservations": [
+    {
+      "observation": "Release contracts and fixture scenarios cover the specified two-operation token totals, retry and rate-limit attribution, streamed replay, cache and reasoning inclusion, mixed currencies, unknown prices, restart stability, and dashboard/command/report parity.",
+      "name": "Usage arithmetic and attribution",
+      "status": "passed",
+      "evidence": [
+        "contracts.log",
+        "steering.log"
+      ]
+    },
+    {
+      "observation": "Release fixtures verify overlapping Git worktrees, prerequisite integration, conflict repair from the updated head, rejection of an invalid combined result, and preservation of the selected checkout.",
+      "name": "Parallel correctness",
+      "status": "passed",
+      "evidence": [
+        "contracts.log"
+      ]
+    },
+    {
+      "observation": "Release fixtures recover dispatched actions, tool intents and effects, integration ref publication boundaries, policy changes, and task publication before and after ref update without duplicate accepted integration.",
+      "name": "Crash recovery",
+      "status": "passed",
+      "evidence": [
+        "contracts.log",
+        "recovery-before.log",
+        "recovery-after.log",
+        "export-before.log",
+        "export-after.log",
+        "import-before.log",
+        "import-after.log",
+        "import-first.log",
+        "format-before.log",
+        "format-after.log",
+        "ref-before.log",
+        "ref-after.log",
+        "steering.log"
+      ]
+    },
+    {
+      "observation": "Release fixtures pass pause/resume, cancellation, scoped approval denial, child process termination, coordinator crash recovery, and two-worker budget competition with uncertain usage retained.",
+      "name": "Operational control",
+      "status": "passed",
+      "evidence": [
+        "contracts.log",
+        "pause-resume.log",
+        "cancellation.log",
+        "approval-denial.log",
+        "process-cancellation.log",
+        "process-crash.log",
+        "budget.log"
+      ]
+    },
+    {
+      "observation": "Fixtures verify durable steering, planner repair, worker switch boundaries, and recovery. Closing the dashboard, direct tray reopen, and live model switching remain open.",
+      "name": "Mid-run steering",
+      "status": "partial",
+      "evidence": [
+        "steering.log",
+        "contracts.log"
+      ]
+    },
+    {
+      "observation": "The pipe Gherkin scenario covers /goal, goal revision, worker limit 20, planner switch, idempotent replay, reconnect, and offline queries. Direct tray reconnection and visible UI state remain open.",
+      "name": "Commands as an entry point",
+      "status": "partial",
+      "evidence": [
+        "command-acceptance.log"
+      ]
+    },
+    {
+      "observation": "The exact package completed an unattended 20-step CSV run and preserved the seeded checkout. Closing the dashboard, extended background progress, and direct tray reopening are not verified.",
+      "name": "Background lifetime",
+      "status": "partial",
+      "evidence": [
+        "packaged-smoke-observation.json",
+        "package.log",
+        "interactive-host-observation-edf6341.json"
+      ]
+    },
+    {
+      "observation": "Offline fixtures cover discovery, duplicate route identity, manual catalogs, role profiles, and exact routing. Live provider role combinations and interactive picker parity remain open.",
+      "name": "Catalog parity across roles",
+      "status": "partial",
+      "evidence": [
+        "contracts.log",
+        "project-launch.log"
+      ]
+    },
+    {
+      "observation": "Release fixtures verify role defaults, launch snapshots, profile revisions, fallback, capability reporting, and provider capacity. Interactive switching for every role remains open.",
+      "name": "Configurable models",
+      "status": "partial",
+      "evidence": [
+        "contracts.log",
+        "project-launch.log",
+        "artifacts/evidence/M0/1435959b334c4083b89cbb4e1820d10c/manifest.json"
+      ]
+    },
+    {
+      "observation": "Fixtures verify switching at a safe draft boundary and preserve pending steering and policy changes across recovery. Live tool-call handoff and unavailable real routes remain open.",
+      "name": "Live handoff",
+      "status": "partial",
+      "evidence": [
+        "contracts.log",
+        "steering.log",
+        "pause-resume.log"
+      ]
+    },
+    {
+      "observation": "Release barriers 21 fixture jobs at each limit 1 through 20 and verifies exact occupancy and integration; protocol rejection and active queue raise/drain pass. Visible UI rejection and resize during active Git work remain unobserved.",
+      "name": "Concurrency range",
+      "status": "partial",
+      "evidence": [
+        "contracts.log",
+        "interactive-host-observation-edf6341.json"
+      ]
+    },
+    {
+      "observation": "The current package was launched in fresh local state. Sign-in, lock, sleep/wake, reboot, and cross-user isolation remain open; the OpenClaw VM is Lubuntu and cannot run this WPF package.",
+      "name": "Windows lifecycle",
+      "status": "partial",
+      "evidence": [
+        "package.log",
+        "interactive-host-observation-edf6341.json"
+      ]
+    },
+    {
+      "observation": "Z.ai Standard API and DeepSeek offline adapter contracts pass, and the user-authorized Coding Plan smoke/review occurred inside Codex. The custom harness has no configured provider and made no credentialed provider request; live harness probes remain unobserved.",
+      "name": "Provider evidence",
+      "status": "partial",
+      "evidence": [
+        "contracts.log",
+        "interactive-host-observation-edf6341.json"
+      ]
+    },
+    {
+      "observation": "The package smoke preserved its seeded checkout, and provider-secret contracts check credential and response-body redaction. Pre-existing user-edit lifecycles and cross-user pipe isolation remain open.",
+      "name": "Checkout and secrets",
+      "status": "partial",
+      "evidence": [
+        "packaged-smoke-observation.json",
+        "contracts.log"
+      ]
+    },
+    {
+      "observation": "Clean Release passed the mutation baseline and killed all 11 critical-policy mutants.",
+      "name": "Critical-policy mutation evidence",
+      "status": "passed",
+      "evidence": [
+        "policy-mutations.json"
+      ]
+    },
+    {
+      "observation": "The exact-package evidence bundle is not yet assembled and digest-verified.",
+      "name": "Verified release handover bundle",
+      "status": "open",
+      "evidence": []
+    }
+  ],
+  "evidenceFiles": [
+    {
+      "path": "approval-denial.log",
+      "bytes": 91,
+      "sha256": "b3648af1eb34c17e96ca509823365b0b2962ab0ff73bfd9557ae745453971fa1"
+    },
+    {
+      "path": "budget.log",
+      "bytes": 79,
+      "sha256": "bc56ad87b421d07ac9cad1800ebff0462584cb03c419fd0e160030d64acb2bab"
+    },
+    {
+      "path": "cancellation.log",
+      "bytes": 72,
+      "sha256": "2929c53801ce9542827398dcf68f31e72629e8ae7f2935ebb58e062574ab0301"
+    },
+    {
+      "path": "command-acceptance.log",
+      "bytes": 496,
+      "sha256": "f9d22a2e4fe6d5d8339c24fe381941f738d9e1c4b104f69d5180c59272f11984"
+    },
+    {
+      "path": "contracts.log",
+      "bytes": 25216,
+      "sha256": "b699e97673ce4d7595da5999d052cec6e9582bd0cc4ea39d035d0c0912ffc440"
+    },
+    {
+      "path": "export-after.log",
+      "bytes": 575,
+      "sha256": "26f53131688448fb202b95fb00a06a5e03356d99fd54938375d994ce4c97cdd5"
+    },
+    {
+      "path": "export-before.log",
+      "bytes": 577,
+      "sha256": "d78bf83f7afe5b152fc3cf75249fb9f2f4753fd4dc81fcf63e6eda9bac687c3c"
+    },
+    {
+      "path": "format-after.log",
+      "bytes": 596,
+      "sha256": "98a3bd79a3a695949663cc7334c5fb4a518eaa910a0fffd7167ad637e7f27930"
+    },
+    {
+      "path": "format-before.log",
+      "bytes": 598,
+      "sha256": "abe750f75886894997e636a36877d4387c968b227e105eee3e268a50e5fc7cbb"
+    },
+    {
+      "path": "import-after.log",
+      "bytes": 575,
+      "sha256": "8afe0652e0e2d81459142669f206b2d450d30c8911438c04161e4e47adfc7949"
+    },
+    {
+      "path": "import-before.log",
+      "bytes": 577,
+      "sha256": "cd0b993044db6e797dcfb4ccc321421f7b2793ea9058a4e1fd82b5708d18fc27"
+    },
+    {
+      "path": "import-first.log",
+      "bytes": 170,
+      "sha256": "3eb4d502c89d2b1a382f3c06a043f76f473c3fb0c5694cdad9dacb75c30be1a8"
+    },
+    {
+      "path": "interactive-host-observation-edf6341.json",
+      "bytes": 2649,
+      "sha256": "c9a276896f6289d7b5446256e5e0f7914f1d85b5193488e14f5787ddfb587159"
+    },
+    {
+      "path": "package.log",
+      "bytes": 1703,
+      "sha256": "a2285a5ab749633c9449900d0fc15e2ff81be7b1eaf549fd8070acc27c05f4e3"
+    },
+    {
+      "path": "packaged-smoke-observation.json",
+      "bytes": 751,
+      "sha256": "9f600ca271fee295925450ff26d85a6985649a381338e5ab63f285600ceb90f3"
+    },
+    {
+      "path": "pause-resume.log",
+      "bytes": 533,
+      "sha256": "04004de84907371ad3d652b8beeb8d79c8c88c01e508a52b4eb60cec1ba16d7c"
+    },
+    {
+      "path": "policy-mutations.json",
+      "bytes": 3553,
+      "sha256": "aec228f4035dc3e3468d53b7fe223ac79ba4684f35ae25a4771432c988f3aa75"
+    },
+    {
+      "path": "process-cancellation.log",
+      "bytes": 67,
+      "sha256": "6d3b4160262dd89527f56b265929d388d43bee67956306ce81e4f047b71a4277"
+    },
+    {
+      "path": "process-crash.log",
+      "bytes": 98,
+      "sha256": "344a35c2d26d514cdd4c18c97cf6a12c085a0134d1cd7de7faea60da3b13475c"
+    },
+    {
+      "path": "project-launch.log",
+      "bytes": 352,
+      "sha256": "f3328d9e63d770c3f8ca59ac34e87cd4d5090c73b672410cfb7da1780758ff67"
+    },
+    {
+      "path": "recovery-after.log",
+      "bytes": 566,
+      "sha256": "89366f94e46c7f065335f31e69416462ff9e642d62195771a437e6a2c38fc6fb"
+    },
+    {
+      "path": "recovery-before.log",
+      "bytes": 566,
+      "sha256": "73a6f54646cc77108e4766ab7efbb16fe4b7f16226fdf0818374cfa8432f56d1"
+    },
+    {
+      "path": "ref-after.log",
+      "bytes": 573,
+      "sha256": "2bec36ff696d4c01e9b73bef02e99c39ef2edd26730552c7ccf113f8997a2944"
+    },
+    {
+      "path": "ref-before.log",
+      "bytes": 575,
+      "sha256": "ed0e7be5f40324737b0a59a31bbd5b2bd70960eb02c81cfecfda6089109faf18"
+    },
+    {
+      "path": "steering.log",
+      "bytes": 543,
+      "sha256": "1d03102ebedead1baf0d7a0950ed6a2ce3fae4b6dc8a82c708ab2a7d04696ed8"
+    },
+    {
+      "path": "artifacts/evidence/M0/1435959b334c4083b89cbb4e1820d10c/manifest.json",
+      "bytes": 1843,
+      "sha256": "5e2cb836be5cdb37774553f9c886a78799b079930c41c149ff19c9ab91cc490e"
+    }
+  ],
+  "note": "The acceptance index is package-specific. UI and lifecycle gaps are carried as partial observations and do not close their full rows.",
+  "projectPlanningFocusedCheck": {
+    "dirty": false,
+    "sha256": "5e2cb836be5cdb37774553f9c886a78799b079930c41c149ff19c9ab91cc490e",
+    "status": "passed",
+    "sourceSha": "edf63418d3fb8a601fd336c875f5ed96604e28c3",
+    "receipt": "artifacts/evidence/M0/1435959b334c4083b89cbb4e1820d10c/manifest.json"
+  }
+}

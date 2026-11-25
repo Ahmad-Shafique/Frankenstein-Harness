@@ -1,0 +1,147 @@
+{
+  "observation": "DeepSeek credentialed discovery, completion, and role capabilities on the exact qualified package",
+  "recordedAt": "2026-11-23T15:10:00Z (21:10 Dhaka)",
+  "builder": "Luna",
+  "package": {
+    "testedSource": "edf63418d3fb8a601fd336c875f5ed96604e28c3",
+    "packageSha256": "1A9BB820477999E2B073172400704A0E17088F6995BAD30F50DC54515EF8271F",
+    "verification": "All 22 extracted package-manifest file hashes matched before any live call. Coordinator.exe sha256 01DB866742651C228C319E55C6C7753A34DFCAD621D64EFE81520B3831E9BF88."
+  },
+  "credential": {
+    "credentialTarget": "DeepSeek",
+    "handling": "Windows Generic Credential read by target name via WindowsCredential.ReadGenericPassword; the key never appeared in command lines, receipts, or persisted state. Connection state persisted only the target name.",
+    "authorization": "User supplied DeepSeek API access for testing the qualified package; explicit run budget 131072 tokens, settled 3484."
+  },
+  "endpointFamily": "https://api.deepseek.com (GET models, POST chat/completions)",
+  "probe": {
+    "discovery": {
+      "at": "2026-11-23T14:50:19.8570274+00:00",
+      "models": [
+        { "requested": "discovery listing", "modelId": "deepseek-flash", "displayName": "DeepSeek-V4.1-Flash", "contextWindow": 1048576, "maxOutputTokens": 393216 },
+        { "requested": "discovery listing", "modelId": "deepseek-v4-pro", "displayName": "DeepSeek-V4-Pro", "contextWindow": 1048576, "maxOutputTokens": 393216 }
+      ]
+    },
+    "completion": {
+      "at": "2026-11-23T14:50:32.588185+00:00",
+      "requestedModel": "deepseek-flash",
+      "resolvedModel": "deepseek-flash",
+      "requestId": "b2df7dea-1191-4516-a648-626f46e8ea38",
+      "finishReason": "stop",
+      "usage": { "input": 37, "output": 17, "providerTotal": 54, "source": "DeepSeek reported", "cacheHitsIncludedInInput": 0, "cacheMissesIncludedInInput": 37, "reasoningIncludedInOutput": 15 }
+    }
+  },
+  "connectionSetup": {
+    "command": "/provider add-deepseek ds1 DeepSeek",
+    "reply": "Provider connection saved. Use /provider refresh ds1.",
+    "providers": "ds1 · DeepSeek · available · 2 models · last refreshed 2026-11-23 14:59:05Z · concurrency unspecified",
+    "modelsCommand": "ds1/deepseek-flash and ds1/deepseek-v4-pro listed alongside the fixture catalog",
+    "assertion": "The coordinator discovered models live on connection setup through the packaged coordinator."
+  },
+  "run": {
+    "runId": "87c1a2d7-bc5a-46de-b9dd-52a8689ac253",
+    "mode": "Provider-backed CSV (/run-csv-live 131072 8192) on a disposable clean fixture project, no dashboard, commands through the coordinator pipe",
+    "project": {
+      "root": "C:\\Users\\User\\Desktop\\Harnesses\\probe-deepseek\\project",
+      "baseCommit": "e42f06bd425c9cf0e7dac4e1536c442abeaa34e0",
+      "hasLocalEdits": false
+    },
+    "profile": {
+      "planner": "ds1/deepseek-flash",
+      "workers": ["ds1/deepseek-flash"],
+      "reviewer": "ds1/deepseek-flash",
+      "scope": "application defaults, revision 3, inherited by the launch"
+    },
+    "lifecycle": "Completed (20/20)",
+    "acceptedCommit": "e7387f292a77bfaa3798dc777d2fca5ef1787fbf",
+    "acceptedRef": "refs/heads/harness/run-87c1a2d7bc5a46deb9dd52a8689ac253",
+    "acceptedTree": ["people.csv", "format.schema", "export.schema", "import.schema"],
+    "gitAssertions": {
+      "checkoutHeadUnchanged": true,
+      "checkoutClean": true,
+      "acceptedRefMatchesReport": true,
+      "noLeftoverWorktrees": true,
+      "rejectedFirstRunLeftNoRef": true
+    },
+    "roleResults": {
+      "planner": {
+        "attempts": 1,
+        "outcome": "4-task plan accepted on the first attempt (policy revision 0)",
+        "attempt": "814c18ed-27a4-4089-b13b-967b435cddc2",
+        "requestId": "db93d92d-87eb-46e9-a056-0d1b3907c314",
+        "tokens": { "input": 222, "output": 2311, "reasoningIncludedInOutput": 1927, "providerTotal": 2533 },
+        "elapsedMs": 12061,
+        "firstTokenMs": 11040
+      },
+      "worker": {
+        "attempts": 3,
+        "outcome": "format, export, and import tasks each produced a candidate that integrated; export and import ran in parallel worktrees",
+        "requests": ["eecbdd41-1e6f-477c-a2b3-e9f667b1250d", "26c5b751-60e1-43d2-954b-7949d608ef44", "26d05b28-a059-490c-8224-f87d01d8eab1"],
+        "tokens": { "input": 618, "output": 189, "providerTotal": 807 }
+      },
+      "reviewer": {
+        "attempts": 1,
+        "outcome": "review approved the final integration e7387f292a77bfaa3798dc777d2fca5ef1787fbf",
+        "requestId": "4227eb4c-a861-45ac-95ed-8f28dde33766",
+        "tokens": { "input": 96, "output": 48, "providerTotal": 144 }
+      }
+    },
+    "aggregateUsage": {
+      "operations": 5,
+      "attempts": 5,
+      "retries": 0,
+      "rateLimited": 0,
+      "unknownUsage": 0,
+      "unresolved": 0,
+      "input": 936,
+      "output": 2548,
+      "providerTotal": 3484,
+      "source": "DeepSeek reported",
+      "streamUsageEvents": 1,
+      "budget": "Token limit 131072. Settled 3484, reserved 0, remaining 127588."
+    },
+    "events": [
+      "2 [Coding] model planner ds1 deepseek-flash db93d92d-87eb-46e9-a056-0d1b3907c314",
+      "3 [Plan accepted] 4 tasks · policy revision 0",
+      "11-12 export and import started in parallel worktrees",
+      "28 [Coding] review e7387f292a77bfaa3798dc777d2fca5ef1787fbf approved ds1 deepseek-flash 4227eb4c-a861-45ac-95ed-8f28dde33766",
+      "30 [Integration published] e7387f292a77bfaa3798dc777d2fca5ef1787fbf",
+      "33 [Coding] accepted e7387f292a77bfaa3798dc777d2fca5ef1787fbf",
+      "34 [Coding] completed"
+    ]
+  },
+  "firstAttemptRejection": {
+    "runId": "44966844-1ae7-48de-ba08-437775684130",
+    "bounds": "/run-csv-live 65536 1024",
+    "outcome": "Rejected after two plan-invalid repair attempts; Project run stopped (InvalidDataException)",
+    "diagnosis": "Both planner attempts hit the 1024 max-output cap exactly (output 2048 total, all reasoning tokens), so the plan JSON never completed. Test-parameter artifact, not a harness defect: the run bounded its repairs, rejected cleanly, recorded DeepSeek-reported usage (2536 tokens), and left the checkout clean at base with no integration ref.",
+    "checkoutAfterRejection": "clean at base e42f06bd425c9cf0e7dac4e1536c442abeaa34e0"
+  },
+  "assertionsAdvanced": [
+    "Provider evidence: credentialed discovery (connection setup and probe listing), completion (probe and run), planner/worker/reviewer role capabilities — all exercised live on the exact package.",
+    "Catalog parity: discovered routes appeared in /models alongside fixture routes; refresh status and timestamp reported.",
+    "Usage accounting: provider-reported streamed usage per attempt with request IDs, latency, first-token time, role/model grouping, and local budget settlement (cost amount unavailable — no DeepSeek price list configured; recorded explicitly)."
+  ],
+  "rawReceipts": [
+    "deepseek-probe-receipts/01-initial-status.json",
+    "deepseek-probe-receipts/02-provider-add.json",
+    "deepseek-probe-receipts/03-providers.json",
+    "deepseek-probe-receipts/04-models.json",
+    "deepseek-probe-receipts/05-app-profile-planner.json",
+    "deepseek-probe-receipts/06-app-profile-workers.json",
+    "deepseek-probe-receipts/07-app-profile-reviewer.json",
+    "deepseek-probe-receipts/08-app-profile-inspect.json",
+    "deepseek-probe-receipts/09-select-project.json",
+    "deepseek-probe-receipts/10-run-csv-live-launch.json",
+    "deepseek-probe-receipts/11-status-after-reject.json",
+    "deepseek-probe-receipts/12-usage-after-reject.json",
+    "deepseek-probe-receipts/13-usage-by-role-after-reject.json",
+    "deepseek-probe-receipts/14-run-csv-live-relaunch.json",
+    "deepseek-probe-receipts/15-status-final.json",
+    "deepseek-probe-receipts/16-report-final.json",
+    "deepseek-probe-receipts/17-usage-final.json",
+    "deepseek-probe-receipts/18-usage-by-role.json",
+    "deepseek-probe-receipts/19-usage-by-model.json",
+    "deepseek-probe-receipts/20-budget-final.json",
+    "deepseek-probe-receipts/21-providers-final.json"
+  ]
+}
