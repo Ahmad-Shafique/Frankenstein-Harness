@@ -88,6 +88,11 @@ public sealed record BackgroundJob(Guid Id, Guid RunId, string Name, string Stat
 public sealed record TelemetryExport(string Path, long Bytes, int Events, int Attempts, int Actions,
     int Comments, int Verdicts, int CompletedJobs);
 
+public sealed record ToolScriptStep(string ToolName, string ArgumentsJson);
+
+public sealed record ToolScriptRun(Guid Id, Guid RunId, string Name, string Status, ToolScriptStep[] Steps,
+    int CompletedSteps, DateTimeOffset StartedAt, DateTimeOffset? FinishedAt = null, string? Detail = null);
+
 public static class FixtureProtocol
 {
     public const string PipeName = "CustomHarness.Fixture.V1";

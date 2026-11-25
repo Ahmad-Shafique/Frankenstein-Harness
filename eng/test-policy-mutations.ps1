@@ -124,6 +124,16 @@ $mutations = @(
        new = 'if (false && !state.TelemetryOptIn)';
        expected = 'telemetry export without opt-in is refused';
        suite = 'telemetry' },
+    @{ id = 'tool-script-approval-gate'; path = 'src/Infrastructure/ExtensionRuntime.cs';
+       old = 'if (action.Approval == ApprovalDecision.Pending) return action;';
+       new = 'if (action.Approval != ApprovalDecision.Pending) return action;';
+       expected = 'a pending script step pauses the script for the same explicit approval without dispatching';
+       suite = 'tool-scripts' },
+    @{ id = 'tool-script-terminal-once'; path = 'src/Infrastructure/FixtureJournal.cs';
+       old = 'scripts[index] = script with { Status = status, FinishedAt = DateTimeOffset.UtcNow, Detail = detail };';
+       new = 'scripts[index] = script with { Status = "running", FinishedAt = DateTimeOffset.UtcNow, Detail = detail };';
+       expected = 'a denied script step stops the script without dispatching and its refusal records once';
+       suite = 'tool-scripts' },
     @{ id = 'usage-replay'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'if (next == attempts[index]) return;';
        new = 'if (next == attempts[index]) { Save(state with { Attempts = [.. attempts, next] }); return; }';
@@ -201,6 +211,8 @@ foreach ($case in @(@{ id = 'baseline' }) + $selectedMutations) {
             @('"' + $dll + '"','--tool-catalog', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } elseif ($case.suite -eq 'telemetry') {
             @('"' + $dll + '"','--telemetry', '"' + (Join-Path $directory.FullName 'fixture') + '"')
+        } elseif ($case.suite -eq 'tool-scripts') {
+            @('"' + $dll + '"','--tool-scripts', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } else {
             @('"' + $dll + '"','--critical-policy', '"' + $journal + '"')
         }

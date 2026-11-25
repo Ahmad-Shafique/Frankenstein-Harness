@@ -311,6 +311,77 @@ public sealed class ExtensionRuntime : IDisposable
         return journal.RecordToolActionResult(actionId, resultJson, toolError);
     }
 
+    /// <summary>Resolves the script's next step against the enabled, run-pinned registry and stages it
+    /// through the same durable journal boundary as a model tool intent.</summary>
+    public ToolAction StageNextToolScriptStep(Guid scriptId)
+    {
+        var script = journal.ToolScripts().SingleOrDefault(item => item.Id == scriptId) ??
+            throw new InvalidOperationException("Unknown tool script.");
+        var run = journal.Snapshot() ?? throw new InvalidOperationException("No coding run.");
+        if (run.Id != script.RunId || script.Status != "running")
+            throw new InvalidOperationException("Only a running script's next step can stage.");
+        var stepIndex = script.CompletedSteps;
+        var pins = journal.PinnedExtensions(run.Id);
+        var matches = registry.Snapshot().Where(record => record.Enabled &&
+                pins.TryGetValue(record.Manifest.Id, out var pinned) && pinned == Version.Parse(record.Manifest.Version))
+            .SelectMany(record => record.Manifest.Contributions.Where(item => item.Kind == ExtensionContributionKind.Tool &&
+                    HasToolDescriptor(item))
+                .Select(item => (Record: record, Contribution: item)))
+            .Where(item => item.Contribution.ToolName == script.Steps[stepIndex].ToolName).ToArray();
+        if (matches.Length != 1)
+            throw new InvalidOperationException(
+                $"Tool '{script.Steps[stepIndex].ToolName}' is not owned by one enabled, run-pinned registered extension contribution.");
+        var match = matches[0];
+        var call = new ModelToolCall(FixtureJournal.ToolScriptCallId(scriptId, stepIndex),
+            script.Steps[stepIndex].ToolName, script.Steps[stepIndex].ArgumentsJson);
+        return journal.StageToolScriptStep(scriptId, new ExtensionToolIntentBinding(
+            match.Record.Manifest.Id, match.Record.Manifest.Version, match.Contribution.Id, call.Name, call));
+    }
+
+    /// <summary>Advances a script one step: a pending step pauses for the same explicit approval an
+    /// individual call needs, a denied step refuses the script without dispatching, and an approved
+    /// step dispatches through the same exactly-once resolution before the script advances.</summary>
+    public async Task<ToolAction> AdvanceToolScriptOnceAsync(Guid scriptId, CancellationToken cancellationToken = default)
+    {
+        var action = StageNextToolScriptStep(scriptId);
+        if (action.Approval == ApprovalDecision.Pending) return action;
+        if (action.Approval != ApprovalDecision.Allowed)
+        {
+            journal.FinishToolScript(scriptId, "refused",
+                $"step {action.ToolCallId} was denied; its refusal is its resolution");
+            return action;
+        }
+        var resolved = await ResolveToolActionAsync(action.Id, cancellationToken);
+        journal.AdvanceToolScript(scriptId);
+        return resolved;
+    }
+
+    /// <summary>Runs a bounded tool script to completion, pausing when a step awaits an explicit approval.
+    /// Cancellation between steps marks the script cancelled with its completed steps durable.</summary>
+    public async Task<ToolScriptRun> RunToolScriptAsync(Guid scriptId, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            while (true)
+            {
+                var script = journal.ToolScripts().SingleOrDefault(item => item.Id == scriptId) ??
+                    throw new InvalidOperationException("Unknown tool script.");
+                if (script.Status != "running") return script;
+                cancellationToken.ThrowIfCancellationRequested();
+                var action = await AdvanceToolScriptOnceAsync(scriptId, cancellationToken);
+                script = journal.ToolScripts().SingleOrDefault(item => item.Id == scriptId) ??
+                    throw new InvalidOperationException("Unknown tool script.");
+                if (action.Approval == ApprovalDecision.Pending || script.Status != "running") return script;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            journal.FinishToolScript(scriptId, "cancelled",
+                "cancelled between steps; completed steps stay durable");
+            throw;
+        }
+    }
+
     public ExtensionProcess ProcessFor(string id)
     {
         ObjectDisposedException.ThrowIf(disposed, this);

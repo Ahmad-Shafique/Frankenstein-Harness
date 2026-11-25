@@ -137,7 +137,7 @@ internal static class ExtensionToolContracts
             "an approved tool intent dispatches once, records its result durably, and unblocks the binding target");
     }
 
-    private static void InstallTool(string extensionDirectory, string log)
+    internal static void InstallTool(string extensionDirectory, string log)
     {
         using var schema = System.Text.Json.JsonDocument.Parse("""{"type":"object","properties":{"key":{"type":"string"}},"required":["key"],"additionalProperties":false}""");
         var folder = Path.Combine(extensionDirectory, "fixture-tools");
