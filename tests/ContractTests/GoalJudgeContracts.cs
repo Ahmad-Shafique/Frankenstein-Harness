@@ -83,5 +83,25 @@ internal static class GoalJudgeContracts
 
         check(journal.Execute(new(Guid.NewGuid(), "/usage")).Usage?.Attempts == 2,
             "judge calls are tracked attempts against the run budget");
+
+        // The judge is admitted through the same budget boundary as any worker attempt: a tight journal
+        // refuses the judge turn before any attempt or provider dispatch.
+        var tightDirectory = Path.Combine(directory, "tight-budget", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tightDirectory);
+        var tight = new FixtureJournal(tightDirectory, coding: true);
+        tight.StartCoding();
+        tight.ArmGoalReview();
+        tight.SavePlan([new PlannedTask("export", "Write the export", [], exportCriterion)]);
+        tight.ConfigureBudget(new(10, 1));
+        tight.SetCatalog([route]);
+        var tightCandidate = new string('e', 40);
+        tight.RecordIntegrationIntent(new("refs/heads/harness/integration", new string('d', 40), tightCandidate, tightDirectory));
+        var tightJudge = new GoalJudge(new ModelRouter(catalog, [connection]), tight, route, new ProviderRunBounds(10_000, 100));
+        var budgetRefused = false;
+        try { _ = await tightJudge.ReviewAsync(tightCandidate); }
+        catch (TokenBudgetExceededException)
+        { budgetRefused = true; }
+        check(budgetRefused && tight.Execute(new(Guid.NewGuid(), "/usage")).Usage?.Attempts == 0,
+            "a judge call is refused like any attempt when the run budget is exhausted");
     }
 }
