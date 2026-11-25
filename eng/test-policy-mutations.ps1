@@ -114,6 +114,16 @@ $mutations = @(
        new = 'if (false && session.Revoked) throw new InvalidOperationException("This device''s access was revoked.");';
        expected = 'a revoked device loses command and event access';
        suite = 'clients' },
+    @{ id = 'background-completion-once'; path = 'src/Infrastructure/FixtureJournal.cs';
+       old = 'if (job.Status == "completed")';
+       new = 'if (false && job.Status == "completed")';
+       expected = 'a background job emits its completion once';
+       suite = 'tool-catalog' },
+    @{ id = 'telemetry-opt-in-gate'; path = 'src/Infrastructure/FixtureJournal.cs';
+       old = 'if (!state.TelemetryOptIn)';
+       new = 'if (false && !state.TelemetryOptIn)';
+       expected = 'telemetry export without opt-in is refused';
+       suite = 'telemetry' },
     @{ id = 'usage-replay'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'if (next == attempts[index]) return;';
        new = 'if (next == attempts[index]) { Save(state with { Attempts = [.. attempts, next] }); return; }';
@@ -187,6 +197,10 @@ foreach ($case in @(@{ id = 'baseline' }) + $selectedMutations) {
             @('"' + $dll + '"','--assistance', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } elseif ($case.suite -eq 'clients') {
             @('"' + $dll + '"','--clients', '"' + (Join-Path $directory.FullName 'fixture') + '"')
+        } elseif ($case.suite -eq 'tool-catalog') {
+            @('"' + $dll + '"','--tool-catalog', '"' + (Join-Path $directory.FullName 'fixture') + '"')
+        } elseif ($case.suite -eq 'telemetry') {
+            @('"' + $dll + '"','--telemetry', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } else {
             @('"' + $dll + '"','--critical-policy', '"' + $journal + '"')
         }

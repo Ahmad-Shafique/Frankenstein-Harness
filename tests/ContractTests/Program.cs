@@ -143,6 +143,24 @@ try
         return;
     }
 
+    if (args is ["--tool-catalog", var catalogDirectory])
+    {
+        await CatalogContracts.RunAsync(catalogDirectory, Check);
+        return;
+    }
+
+    if (args is ["--background-jobs", var backgroundJobDirectory])
+    {
+        CatalogContracts.VerifyBackgroundJobs(backgroundJobDirectory, Check);
+        return;
+    }
+
+    if (args is ["--telemetry", var telemetryDirectory])
+    {
+        CatalogContracts.VerifyTelemetry(telemetryDirectory, Check);
+        return;
+    }
+
     if (args is ["--critical-policy", var journalDirectory])
     {
         QueueContracts.Run(Check);
@@ -247,6 +265,7 @@ try
         await ToolResultContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "tool-result-contract"), Check);
         AssistanceContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "assistance-contract"), Check);
         ClientContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "client-contract"), Check);
+        await CatalogContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "catalog-contract"), Check);
         StaffingContracts.VerifyOwnership(Path.Combine(Path.GetDirectoryName(fixture)!, "staffing-contract"), Check);
         StaffingContracts.VerifyProgress(Path.Combine(Path.GetDirectoryName(fixture)!, "staffing-progress"), Check);
         await StaffingContracts.VerifyPlannerFenceAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "planner-fence"), Check);

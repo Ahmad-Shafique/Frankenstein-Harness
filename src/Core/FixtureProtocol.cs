@@ -80,6 +80,14 @@ public sealed record ClientSession(Guid Id, string Device, string Token, bool Re
 
 public sealed record ClientEventPage(RunEvent[] Events, int Cursor);
 
+public sealed record ToolCatalogEntry(string Name, string Description, string Category, string SchemaJson);
+
+public sealed record BackgroundJob(Guid Id, Guid RunId, string Name, string Status, DateTimeOffset StartedAt,
+    DateTimeOffset? CompletedAt = null, string? OutputPath = null, long? OutputBytes = null, string? OutputSha256 = null);
+
+public sealed record TelemetryExport(string Path, long Bytes, int Events, int Attempts, int Actions,
+    int Comments, int Verdicts, int CompletedJobs);
+
 public static class FixtureProtocol
 {
     public const string PipeName = "CustomHarness.Fixture.V1";
