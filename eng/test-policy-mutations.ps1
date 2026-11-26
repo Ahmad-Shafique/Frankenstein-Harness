@@ -78,6 +78,11 @@ $mutations = @(
        new = 'else if (false && state.PermissionCoverageRequired)';
        expected = 'an uncovered operation stops dispatch while permission coverage is required';
        suite = 'permissions' },
+    @{ id = 'reconnection-hold'; path = 'src/Infrastructure/FixtureJournal.cs';
+       old = 'if ((state.ProviderHolds ?? []).TryGetValue(target, out var heldConnection))';
+       new = 'if (false && (state.ProviderHolds ?? []).TryGetValue(target, out var heldConnection))';
+       expected = 'the disconnected provider''s target waits for reconnection';
+       suite = 'provider-reconnection' },
     @{ id = 'artifact-preservation'; path = 'src/Coordinator/TrackedModelTurns.cs';
        old = 'var artifact = journal.SaveArtifact("compacted-input", handoffInput, "full input preserved when the handoff exceeded the model context window");';
        new = 'var artifact = journal.SaveArtifact("compacted-input", "", "saved empty instead of the complete input");';
@@ -237,6 +242,8 @@ foreach ($case in @(@{ id = 'baseline' }) + $selectedMutations) {
             @('"' + $dll + '"','--telemetry', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } elseif ($case.suite -eq 'tool-scripts') {
             @('"' + $dll + '"','--tool-scripts', '"' + (Join-Path $directory.FullName 'fixture') + '"')
+        } elseif ($case.suite -eq 'provider-reconnection') {
+            @('"' + $dll + '"','--provider-reconnection', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } else {
             @('"' + $dll + '"','--critical-policy', '"' + $journal + '"')
         }

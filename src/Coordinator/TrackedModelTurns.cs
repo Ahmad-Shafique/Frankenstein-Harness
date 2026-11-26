@@ -130,6 +130,12 @@ internal sealed class TrackedModelTurns(ModelRouter router, FixtureJournal? jour
             journal.FinishAttempt(id, AttemptOutcome.RateLimited);
             throw;
         }
+        catch (ProviderFailure failure) when (failure.Kind == ProviderFailureKind.Temporary)
+        {
+            journal.FinishAttempt(id, AttemptOutcome.Disconnected);
+            journal.RecordProviderDisconnection(toolTarget, attempt.Route, failure.Kind);
+            throw;
+        }
         catch
         {
             journal.FinishAttempt(id, AttemptOutcome.Unknown);

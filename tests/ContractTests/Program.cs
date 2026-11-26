@@ -167,6 +167,12 @@ try
         return;
     }
 
+    if (args is ["--provider-reconnection", var providerReconnectionDirectory])
+    {
+        await ProviderReconnectionContracts.RunAsync(providerReconnectionDirectory, Check);
+        return;
+    }
+
     if (args is ["--critical-policy", var journalDirectory])
     {
         QueueContracts.Run(Check);
@@ -268,6 +274,7 @@ try
         SessionSearchContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "session-search-contract"), Check);
         IsolationContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "isolation-contract"), Check);
         await GoalJudgeContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "goal-judge-contract"), Check);
+        await ProviderReconnectionContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "provider-reconnection-contract"), Check);
         await ToolResultContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "tool-result-contract"), Check);
         AssistanceContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "assistance-contract"), Check);
         ClientContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "client-contract"), Check);

@@ -20,7 +20,8 @@ public sealed class FixtureJournal
         bool GoalReviewRequired = false, AssistanceSession[]? AssistanceSessions = null,
         ClientSession[]? Clients = null, ToolCatalogEntry[]? ToolCatalog = null,
         BackgroundJob[]? BackgroundJobs = null, bool TelemetryOptIn = false,
-        ToolScriptRun[]? ToolScripts = null, bool PermissionCoverageRequired = false);
+        ToolScriptRun[]? ToolScripts = null, bool PermissionCoverageRequired = false,
+        Dictionary<string, string>? ProviderHolds = null);
 
     public sealed record WorkerCandidate(string Task, string Base, string Commit, string Worktree);
     public sealed record PlanRevisionSnapshot(int Revision, long PolicyRevision, string RequestId,
@@ -2339,6 +2340,9 @@ public sealed class FixtureJournal
         {
             var target = taskId == null ? role : $"task:{taskId}";
             var run = state.Run ?? throw new InvalidOperationException("No coding run.");
+            if ((state.ProviderHolds ?? []).TryGetValue(target, out var heldConnection))
+                throw new InvalidOperationException(
+                    $"Provider disconnected for {target}: reconnect with /provider refresh {heldConnection} before another turn.");
             if (IsolationHoldReason(target) is { } hold)
             {
                 run = Append(run, "Task held", hold, target);
@@ -2450,6 +2454,44 @@ public sealed class FixtureJournal
         {
             if (state.PermissionCoverageRequired == required) return;
             Save(state with { PermissionCoverageRequired = required });
+        }
+    }
+
+    /// <summary>Records an actionable reconnection prompt and holds the binding target after a
+    /// disconnected-provider dispatch; /provider refresh releases the hold.</summary>
+    public void RecordProviderDisconnection(string target, ModelRoute route, ProviderFailureKind kind)
+    {
+        lock (gate)
+        {
+            var run = state.Run ?? throw new InvalidOperationException("No coding run.");
+            var holds = new Dictionary<string, string>(state.ProviderHolds ?? [], StringComparer.Ordinal);
+            holds[target] = route.ConnectionId;
+            Save(state with
+            {
+                Run = Append(run, "Provider disconnected",
+                    $"Model {route.ConnectionId}/{route.ModelId} failed ({kind}). Reconnect with /provider refresh {route.ConnectionId}; the eligible task resumes once the provider answers.", target),
+                ProviderHolds = holds
+            });
+        }
+    }
+
+    /// <summary>Releases the reconnection holds of one provider once; replaying without holds changes nothing.</summary>
+    public void MarkProviderReconnected(string connectionId)
+    {
+        lock (gate)
+        {
+            var holds = state.ProviderHolds ?? [];
+            var remaining = holds.Where(pair => pair.Value != connectionId)
+                .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+            if (remaining.Count == holds.Count) return;
+            var run = state.Run ?? throw new InvalidOperationException("No coding run.");
+            Save(state with
+            {
+                Run = Append(run, "Provider reconnected",
+                    $"/provider refresh {connectionId} answered; held targets resume.", null),
+                ProviderHolds = remaining.Count == 0 ? null : remaining
+            });
+            workQueue?.NotifyChanged();
         }
     }
 

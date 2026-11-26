@@ -51,7 +51,7 @@ public sealed record UsageCostSummary(UsageCurrencyCost[] Currencies, int Unknow
         return new(currencies, unknownPrice, unresolved, lastReport);
     }
 }
-public enum AttemptOutcome { Pending, Invoked, Succeeded, Cancelled, RateLimited, Unknown, NotSent }
+public enum AttemptOutcome { Pending, Invoked, Succeeded, Cancelled, RateLimited, Unknown, NotSent, Disconnected }
 
 public sealed record ModelAttempt(Guid Id, Guid OperationId, Guid RunId, string Role, string? TaskId,
     ModelRoute Route, DateTimeOffset CreatedAt, AttemptOutcome Outcome = AttemptOutcome.Pending,
@@ -74,7 +74,8 @@ public sealed record UsageSummary(int Operations, int Attempts, int Retries, int
         var operations = attempts.Select(record => record.OperationId).Distinct().Count();
         return new(operations, attempts.Length, retryIds == null ? attempts.Length - operations : attempts.Count(attempt => retryIds.Contains(attempt.Id)),
             attempts.Count(record => record.Tokens?.Input == null || record.Tokens?.Output == null),
-            attempts.Count(record => record.Outcome is AttemptOutcome.Invoked or AttemptOutcome.Unknown or AttemptOutcome.Cancelled),
+            attempts.Count(record => record.Outcome is AttemptOutcome.Invoked or AttemptOutcome.Unknown
+                or AttemptOutcome.Cancelled or AttemptOutcome.Disconnected),
             attempts.Count(record => record.Outcome == AttemptOutcome.RateLimited),
             Sum(attempts.Select(record => record.Tokens?.Input)),
             Sum(attempts.Select(record => record.Tokens?.Output)),
