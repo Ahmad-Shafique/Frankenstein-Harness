@@ -59,8 +59,8 @@ $mutations = @(
        new = 'if (item.Number <= settledAt || item.Kind == "Direction recorded" || item.Target != target) continue;';
        expected = 'the undo preview identifies the later same-file write and the task direction as outside the restore' },
     @{ id = 'comment-delivery'; path = 'src/Infrastructure/FixtureJournal.cs';
-       old = 'var recorded = comment with { DeliveredEvent = delivered.Events.Length };';
-       new = 'var recorded = comment;';
+       old = 'recorded.Add(comment with { DeliveredEvent = delivered.Events.Length });';
+       new = 'recorded.Add(comment);';
        expected = 'a plan comment is durably delivered once and replays its receipt';
        suite = 'comments' },
     @{ id = 'comment-fanout'; path = 'src/Infrastructure/FixtureJournal.cs';
@@ -71,7 +71,7 @@ $mutations = @(
     @{ id = 'removed-anchor-visibility'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'return state.Plan.Any(task => $"task:{task.Id}" == item.Anchor) ? null : state.PlanRevision;';
        new = 'return null;';
-       expected = 'a removed anchor stays visible for resolution';
+       expected = 'a removed anchor stays visible while an unambiguous anchor carries forward';
        suite = 'comments' },
     @{ id = 'permission-ceiling'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'if (ceiling is { Decision: PermissionDecision.Block } && decision != PermissionDecision.Block)';
@@ -122,6 +122,11 @@ $mutations = @(
        old = 'TokenBudget = definition.Budget,';
        new = 'TokenBudget = state.TokenBudget,';
        expected = 'starting a workflow begins a fresh run with its plan and its own budget';
+       suite = 'workflows' },
+    @{ id = 'schedule-once-guard'; path = 'src/Infrastructure/FixtureJournal.cs';
+       old = 'if (schedule.Status != "scheduled" || schedule.DueAt > now) continue;';
+       new = 'if (schedule.DueAt > now) continue;';
+       expected = 'restarting across a scheduled firing still shows one occurrence and one run';
        suite = 'workflows' },
     @{ id = 'search-provenance'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'matches.Add($"event {item.Number} at {item.RecordedAt:HH:mm:ss} ({item.Kind}): {item.Text}" +';
