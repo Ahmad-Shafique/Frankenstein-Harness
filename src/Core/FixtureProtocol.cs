@@ -15,7 +15,7 @@ public sealed record Reply(string Message, FixtureRun? Run, UsageSummary? Usage 
     UsageBreakdown? Breakdown = null, RunReport? Report = null, ModelRoute[]? Models = null, ProjectModelProfile? Profile = null,
     ModelBinding? PlannerBinding = null, PlannedTask[]? Plan = null, ModelProfileRevision[]? ProfileHistory = null,
     PlanComment[]? Comments = null, Artifact[]? Artifacts = null, GoalVerdict[]? Verdicts = null,
-    WorkflowDefinition[]? Workflows = null);
+    WorkflowDefinition[]? Workflows = null, SideQuestion[]? SideQuestions = null, InstructionProposal[]? Proposals = null);
 
 public sealed record ModelFallbackProfile(ModelRoute? Planner = null, ModelRoute? Worker = null, ModelRoute? Reviewer = null);
 public sealed record ProjectModelProfile(ModelRoute? Planner = null, ModelRoute[]? Workers = null, ModelRoute? Reviewer = null,
@@ -61,6 +61,12 @@ public sealed record UndoPreview(ToolAction? Action, string Status, string Messa
 
 public sealed record PlanComment(Guid Id, Guid RunId, int PlanRevision, string Anchor, string Direction,
     int? DeliveredEvent = null, string? ResolutionEvidence = null);
+
+public sealed record SideQuestion(Guid Id, Guid RunId, string Question, string Answer, string RequestId,
+    DateTimeOffset AskedAt);
+
+public sealed record InstructionProposal(Guid Id, Guid RunId, string Proposal, string Source, string Status,
+    string? Note = null, DateTimeOffset? ReviewedAt = null, int? InstructionEvent = null);
 
 public enum PermissionDecision { Allow, Ask, Block }
 

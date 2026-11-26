@@ -22,7 +22,8 @@ public sealed class FixtureJournal
         BackgroundJob[]? BackgroundJobs = null, bool TelemetryOptIn = false,
         ToolScriptRun[]? ToolScripts = null, bool PermissionCoverageRequired = false,
         Dictionary<string, string>? ProviderHolds = null, Dictionary<string, bool>? CacheWarmingOptIn = null,
-        WorkflowSchedule[]? Schedules = null);
+        WorkflowSchedule[]? Schedules = null, SideQuestion[]? SideQuestions = null,
+        InstructionProposal[]? Proposals = null);
 
     public sealed record WorkerCandidate(string Task, string Base, string Commit, string Worktree);
     public sealed record PlanRevisionSnapshot(int Revision, long PolicyRevision, string RequestId,
@@ -294,7 +295,7 @@ public sealed class FixtureJournal
             if (text == "/charge" || text.StartsWith("/charge ", StringComparison.Ordinal))
                 return ReconcileCharge(command.Id, text, run);
             if (text == "/help")
-                return new("/goal <text>, /run-csv, /run-csv-live, /plan-project <goal>, /execute-plan \"<absolute .exe>\" [args], /status, /tasks, /task <id>, /workers, /estimate task:<id> <remaining-minutes>, /estimate-review task:<id> <remaining-minutes>, /deadline, /planning, /usage, /price [list|history|set], /charge <attempt> <amount> <currency>, /report, /budget, /models, /model, /profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /app-profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /providers, /provider add-deepseek|add-deepseek-manual|add-zai <id> <credential-target>, /provider add|add-manual <factory> <id> <credential-target>, /provider set-models <id> [models], /provider capacity <id> <1..20|none>, /provider refresh <id>, /extension list|skills|skill load <contribution-id>|enable|disable|trust|untrust|deny|import|changes, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /undo <id>, /undo apply <id>, /comment <task:id|role> <text>, /comment resolve <id> <evidence>, /comments, /artifacts, /verdicts, /workflows, /search <text>, /help, /steer planner|task:<id> <message>. Use none to clear a fallback; project fallbacks otherwise inherit application settings. Plain text adds direction." + Announced(), run);
+                return new("/goal <text>, /run-csv, /run-csv-live, /plan-project <goal>, /execute-plan \"<absolute .exe>\" [args], /status, /tasks, /task <id>, /workers, /estimate task:<id> <remaining-minutes>, /estimate-review task:<id> <remaining-minutes>, /deadline, /planning, /usage, /price [list|history|set], /charge <attempt> <amount> <currency>, /report, /budget, /models, /model, /profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /app-profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /providers, /provider add-deepseek|add-deepseek-manual|add-zai <id> <credential-target>, /provider add|add-manual <factory> <id> <credential-target>, /provider set-models <id> [models], /provider capacity <id> <1..20|none>, /provider refresh <id>, /extension list|skills|skill load <contribution-id>|enable|disable|trust|untrust|deny|import|changes, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /undo <id>, /undo apply <id>, /comment <task:id|role> <text>, /comment resolve <id> <evidence>, /comments, /questions, /proposals, /proposal approve <id>, /proposal remove <id>, /proposal edit <id> <text>, /artifacts, /verdicts, /workflows, /search <text>, /help, /steer planner|task:<id> <message>. Use none to clear a fallback; project fallbacks otherwise inherit application settings. Plain text adds direction." + Announced(), run);
             if (text == "/task" || text.StartsWith("/task ", StringComparison.Ordinal))
                 return InspectTask(text, run);
             if (text == "/workers" || text.StartsWith("/workers ", StringComparison.Ordinal))
@@ -372,6 +373,12 @@ public sealed class FixtureJournal
                 return InspectComments(run);
             if (text.StartsWith("/comment ", StringComparison.Ordinal))
                 return CommentAction(command.Id, text, run);
+            if (text == "/questions")
+                return InspectQuestions(run);
+            if (text == "/proposals")
+                return InspectProposals(run);
+            if (text.StartsWith("/proposal ", StringComparison.Ordinal))
+                return ReviewProposal(command.Id, text, run);
             if (text == "/artifacts")
                 return InspectArtifacts(run);
             if (text == "/verdicts")
@@ -2771,6 +2778,108 @@ public sealed class FixtureJournal
         lock (gate) return (state.Schedules ?? []).ToArray();
     }
 
+    /// <summary>Records one answered side question. The caller drives the read-only tracked turn; this
+    /// boundary stores the question and answer without touching the plan, directions, or task state.</summary>
+    public SideQuestion RecordSideQuestion(string question, string answer, string requestId)
+    {
+        lock (gate)
+        {
+            var run = state.Run ?? throw new InvalidOperationException("No coding run.");
+            if (string.IsNullOrWhiteSpace(question) || string.IsNullOrWhiteSpace(answer))
+                throw new InvalidOperationException("A side question needs the question and its answer.");
+            var entry = new SideQuestion(Guid.NewGuid(), run.Id, question.Trim(), answer.Trim(), requestId,
+                DateTimeOffset.UtcNow);
+            Save(state with { SideQuestions = [.. (state.SideQuestions ?? []), entry] });
+            return entry;
+        }
+    }
+
+    private Reply InspectQuestions(FixtureRun? run)
+    {
+        var questions = (state.SideQuestions ?? []).Where(item => item.RunId == run?.Id).ToArray();
+        if (questions.Length == 0) return new(run == null ? "No active run." : "No side questions recorded.", run);
+        var walkthrough = string.Join(Environment.NewLine, questions.Select(item =>
+            $"{item.Id:D} · {item.Question}{Environment.NewLine}  {item.Answer}"));
+        return new(walkthrough, run, SideQuestions: questions);
+    }
+
+    /// <summary>Stages a proposal inferred from a document. It is durable and searchable as pending review,
+    /// but it is not a user instruction until it is approved.</summary>
+    public InstructionProposal ProposeInstruction(string proposal, string source)
+    {
+        lock (gate)
+        {
+            var run = state.Run ?? throw new InvalidOperationException("No coding run.");
+            if (string.IsNullOrWhiteSpace(proposal) || string.IsNullOrWhiteSpace(source))
+                throw new InvalidOperationException("A proposal needs its text and the document it was inferred from.");
+            var entry = new InstructionProposal(Guid.NewGuid(), run.Id, proposal.Trim(), source.Trim(), "pending");
+            Save(state with { Proposals = [.. (state.Proposals ?? []), entry] });
+            return entry;
+        }
+    }
+
+    private Reply InspectProposals(FixtureRun? run)
+    {
+        var proposals = (state.Proposals ?? []).Where(item => item.RunId == run?.Id).ToArray();
+        if (proposals.Length == 0) return new(run == null ? "No active run." : "No proposals recorded.", run);
+        var walkthrough = string.Join(Environment.NewLine, proposals.Select(item =>
+            $"{item.Id:D} · {item.Proposal} · inferred from {item.Source}" +
+            (item.Note == null ? "" : $" · {item.Note}") +
+            (item.InstructionEvent is { } number ? $" · instruction event {number}" : "")));
+        return new(walkthrough, run, Proposals: proposals);
+    }
+
+    /// <summary>Reviews one pending proposal: approve makes it a durable user instruction event; remove
+    /// or a corrected edit update the durable record, and the search index follows the current text.</summary>
+    private Reply ReviewProposal(Guid id, string text, FixtureRun? run)
+    {
+        if (run is null || run.Steps == 20) return new("No active run.", run);
+        var parts = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var action = parts.Skip(1).FirstOrDefault();
+        if (action is not ("approve" or "remove" or "edit") ||
+            !Guid.TryParse(parts.Skip(2).FirstOrDefault(), out var proposalId))
+            return new("Use /proposal approve <id>, /proposal remove <id>, or /proposal edit <id> <corrected text>.", run);
+        var proposals = (state.Proposals ?? []).ToArray();
+        var index = Array.FindIndex(proposals, item => item.Id == proposalId && item.RunId == run.Id);
+        if (index < 0) return new("No matching proposal for the selected run.", run);
+        if (action == "edit")
+        {
+            var corrected = string.Join(' ', parts.Skip(3));
+            if (corrected.Length == 0) return new("Provide the corrected proposal text.", run);
+            proposals[index] = proposals[index] with { Proposal = corrected, Note = "corrected before review" };
+            var editReply = new Reply($"Proposal {proposalId:D} corrected.", run);
+            Save(state with { Proposals = proposals, Receipts = new(state.Receipts) { [id] = editReply } });
+            return editReply;
+        }
+        if (proposals[index].Status != "pending")
+            return new("Only a pending proposal can be reviewed.", run);
+        Reply reply;
+        if (action == "approve")
+        {
+            run = Append(run, "Instruction accepted", proposals[index].Proposal, "planner", messageId: id);
+            proposals[index] = proposals[index] with
+            {
+                Status = "approved",
+                Note = string.Join(' ', parts.Skip(3)),
+                ReviewedAt = DateTimeOffset.UtcNow,
+                InstructionEvent = run.Events.Length
+            };
+            reply = new Reply($"Proposal {proposalId:D} approved as a durable user instruction.", run);
+        }
+        else
+        {
+            proposals[index] = proposals[index] with
+            {
+                Status = "removed",
+                Note = string.Join(' ', parts.Skip(3)) is { Length: > 0 } note ? note : "removed without review",
+                ReviewedAt = DateTimeOffset.UtcNow
+            };
+            reply = new Reply($"Proposal {proposalId:D} removed; it never became an instruction.", run);
+        }
+        Save(state with { Run = run, Proposals = proposals, Receipts = new(state.Receipts) { [id] = reply } });
+        return reply;
+    }
+
     private Reply InspectWorkflows()
     {
         var workflows = (state.Workflows ?? []).ToArray();
@@ -2818,6 +2927,15 @@ public sealed class FixtureJournal
                 (action.WorkspacePath?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false))
                 matches.Add($"action {action.Id:D} · {action.Operation} · {action.Target}" +
                     (action.ExpectedSha256 == null ? "" : $" · SHA-256 {action.ExpectedSha256[..12]}"));
+        foreach (var question in (state.SideQuestions ?? []).Where(item => item.RunId == run?.Id))
+            if (question.Question.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                question.Answer.Contains(query, StringComparison.OrdinalIgnoreCase))
+                matches.Add($"side question {question.Id:D} · {question.Question} · {question.Answer}");
+        foreach (var proposal in (state.Proposals ?? []).Where(item => item.RunId == run?.Id && item.Status != "removed"))
+            if (proposal.Proposal.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                proposal.Source.Contains(query, StringComparison.OrdinalIgnoreCase))
+                matches.Add($"proposal {proposal.Id:D} · {proposal.Proposal} · inferred from {proposal.Source}" +
+                    (proposal.Status == "pending" ? " · pending review" : " · approved as instruction"));
         if (matches.Count == 0) return new($"No matches for '{query}' in this project.", run);
         return new(string.Join(Environment.NewLine, matches) +
             $"{Environment.NewLine}{matches.Count} provenance-tagged matches for '{query}'.", run);
