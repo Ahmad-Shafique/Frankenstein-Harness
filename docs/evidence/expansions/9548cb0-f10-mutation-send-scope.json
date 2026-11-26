@@ -1,0 +1,21 @@
+{
+  "source": "9548cb0b0ec5e2b6f430b5fd036b6487b35e98ea",
+  "results": [
+    {
+      "mutant": "baseline",
+      "status": "passed",
+      "exitCode": 0,
+      "expected": null,
+      "stdout": "baseline/stdout.log",
+      "stderr": "baseline/stderr.log"
+    },
+    {
+      "mutant": "assistance-send-scope",
+      "status": "killed",
+      "exitCode": 1,
+      "expected": "a send to an origin outside the explicit scope is refused",
+      "stdout": "assistance-send-scope/stdout.log",
+      "stderr": "assistance-send-scope/stderr.log"
+    }
+  ]
+}

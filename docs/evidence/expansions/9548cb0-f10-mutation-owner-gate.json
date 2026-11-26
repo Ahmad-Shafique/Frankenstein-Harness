@@ -1,0 +1,21 @@
+{
+  "source": "9548cb0b0ec5e2b6f430b5fd036b6487b35e98ea",
+  "results": [
+    {
+      "mutant": "baseline",
+      "status": "passed",
+      "exitCode": 0,
+      "expected": null,
+      "stdout": "baseline/stdout.log",
+      "stderr": "baseline/stderr.log"
+    },
+    {
+      "mutant": "assistance-owner-gate",
+      "status": "killed",
+      "exitCode": 1,
+      "expected": "user takeover refuses the next adapter input before it is dispatched",
+      "stdout": "assistance-owner-gate/stdout.log",
+      "stderr": "assistance-owner-gate/stderr.log"
+    }
+  ]
+}

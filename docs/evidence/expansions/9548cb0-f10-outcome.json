@@ -1,0 +1,92 @@
+{
+  "status": "passed",
+  "feature": "F10",
+  "testedSource": "9548cb0b0ec5e2b6f430b5fd036b6487b35e98ea",
+  "quick": {
+    "status": "passed",
+    "scope": "Quick",
+    "milestone": "M1",
+    "dirty": false,
+    "commands": 34,
+    "receipt": "9548cb0-quick.json"
+  },
+  "acceptance": {
+    "status": "passed",
+    "target": "loopback-only disposable HTML fixture",
+    "record": "9548cb0-f10-acceptance.json",
+    "redactedCapture": "9548cb0-f10-local-ui.png",
+    "observed": [
+      "The out-of-process browser adapter selected an accessible target and clicked it once.",
+      "Navigation advanced the generation; the old reference was rejected before adapter input.",
+      "User takeover blocked the next adapter call.",
+      "A separate headless coding run completed while browser input remained paused.",
+      "Reconnect restored the same paused interaction without replaying input.",
+      "Explicitly scoped local upload, download, and send succeeded; out-of-scope requests were refused.",
+      "Redacted visual evidence was saved locally and Stop closed the interaction."
+    ]
+  },
+  "desktopWalkthrough": {
+    "entryPoint": "Normal WPF Assistance panel",
+    "target": "Disposable loopback browser target",
+    "observed": [
+      "The panel attached to the target and displayed accessible reference ax-33.",
+      "Take control showed user ownership, paused state, and input count 0.",
+      "The app composer refused /assist click ax-33 while the user held control; the adapter event count did not change.",
+      "Reconnect showed the same paused interaction, generation, URL, and input count.",
+      "The panel Stop action closed the interaction."
+    ],
+    "redactedTargetCapture": "465629b-f10-wpf-browser.png",
+    "qualification": "Manual walkthrough was completed on the F10 lane before the published F09 merge; the merge did not change the WPF Assistance window."
+  },
+  "focusedSuites": [
+    {
+      "check": "Assistance",
+      "status": "passed",
+      "assertions": 11,
+      "receipt": "9548cb0-f10-focused-assistance.json"
+    },
+    {
+      "check": "AssistanceRuntime",
+      "status": "passed",
+      "assertions": 8,
+      "receipt": "9548cb0-f10-focused-runtime.json"
+    }
+  ],
+  "mutations": [
+    {
+      "id": "stale-reference-guard",
+      "baseline": "passed",
+      "mutant": "killed",
+      "receipt": "9548cb0-f10-mutation-stale-reference.json"
+    },
+    {
+      "id": "assistance-owner-gate",
+      "baseline": "passed",
+      "mutant": "killed",
+      "receipt": "9548cb0-f10-mutation-owner-gate.json"
+    },
+    {
+      "id": "assistance-screen-lock-gate",
+      "baseline": "passed",
+      "mutant": "killed",
+      "receipt": "9548cb0-f10-mutation-screen-lock.json"
+    },
+    {
+      "id": "assistance-transfer-scope",
+      "baseline": "passed",
+      "mutant": "killed",
+      "receipt": "9548cb0-f10-mutation-transfer-scope.json"
+    },
+    {
+      "id": "assistance-send-scope",
+      "baseline": "passed",
+      "mutant": "killed",
+      "receipt": "9548cb0-f10-mutation-send-scope.json"
+    }
+  ],
+  "limits": [
+    "Browser, transfer, and send acceptance used local disposable fixtures; no external destination received data.",
+    "The screen-lock gate passed focused journal coverage and mutation testing, but a physical Windows lock event was not invoked.",
+    "The WPF panel Stop action was exercised; the tray menu item was not separately invoked."
+  ]
+}
