@@ -3,7 +3,8 @@ param(
     [ValidateSet('M0','M1','M2','M3','M4','M5')][string] $Milestone = 'M0',
     [ValidateSet('Policy','ProjectPlanning','ContextWindow','ProjectRecovery','ProviderSecrets','Zai','ExtensionTools')][string] $Check = 'Policy',
     [string] $EvidenceIndex,
-    [string] $Worktree
+    [string] $Worktree,
+    [ValidatePattern('^[0-9a-fA-F]{40}$')][string] $ExpectedCommit
 )
 $ErrorActionPreference = 'Stop'
 if ($PSBoundParameters.ContainsKey('Check') -and $Scope -ne 'Focused') { throw '-Check requires -Scope Focused.' }
@@ -19,6 +20,7 @@ if ($Worktree) {
 }
 Push-Location $root
 try {
+    if ($ExpectedCommit) { & "$PSScriptRoot/assert-clean-candidate.ps1" -Repository $root -ExpectedCommit $ExpectedCommit }
     $env:DOTNET_CLI_HOME = Join-Path $root 'artifacts/sdk'
     $env:MSBUILDDISABLENODEREUSE = 1
     $env:DOTNET_NOLOGO = '1'
@@ -41,12 +43,14 @@ try {
         commands = @()
     }
     $manifestPath = Join-Path $evidence 'manifest.json'
+    if ($ExpectedCommit) { $manifest.expectedCommit = $ExpectedCommit }
     $manifest | ConvertTo-Json -Depth 6 | Set-Content $manifestPath
     function Save-Manifest {
         $manifest | ConvertTo-Json -Depth 6 | Set-Content "$manifestPath.tmp"
         [IO.File]::Replace("$manifestPath.tmp", $manifestPath, "$manifestPath.previous")
     }
     function Assert-VerificationSource {
+        if ($ExpectedCommit) { & "$PSScriptRoot/assert-clean-candidate.ps1" -Repository $root -ExpectedCommit $ExpectedCommit }
         $currentSha = git rev-parse HEAD
         if ($LASTEXITCODE -ne 0 -or $currentSha -ne $manifest.sha) {
             throw 'The checkout commit changed during verification. Rerun verification for the current commit.'

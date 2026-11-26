@@ -10,6 +10,8 @@ For every feature and refactor, follow the [original engineering guidelines](doc
 2. [Build state](docs/BUILD-STATE.md) records the current checkpoint, available test credentials by target name, and the next checks. For provider setup and probe syntax, follow the linked sections of [README.md](README.md#shared-provider-catalog).
 3. [Release status](docs/RELEASE-STATUS.md) maps outstanding checks to the [original acceptance criteria](docs/HARNESS-HANDOVER.md). Follow the checkpoint or receipt linked for the item you pick.
 
+For current expansion counts, read the [Git-tracked acceptance register](docs/EXPANSION-STATUS.md). The [parallel handoff](docs/PARALLEL-HANDOFF.md) assigns the remaining rows, records the Docker prerequisite and shows the pinned qualification and integration commands.
+
 For the expansion work, choose an open assertion from the feature plan and its checkpoint. When qualifying a new original-release candidate, choose one open assertion from `docs/RELEASE-STATUS.md` and run the smallest check that exercises it. From the root, use `eng/verify.ps1 -Scope Focused -Check ProjectPlanning`, `Policy`, or `ContextWindow` for changes covered by those contracts. For other changes run the affected contract or fixture directly. Group related fixes before running the cumulative milestone or broad Quick suite.
 
 At a checkpoint record the assertion exercised, tested commit and dirty state, receipt path, and next open assertion or blocker. On resumption inspect the receipt and working diff. Reuse completed Release automation for the same candidate and package through `eng/release-acceptance.ps1`; the commands are in the README under Verification scopes.

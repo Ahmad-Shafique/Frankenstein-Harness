@@ -1,5 +1,7 @@
 **Milestone 1 is complete.** The [final evidence and acceptance index](evidence/milestone-1/README.md) record 14/14 original requirements and 2/2 supporting items on edf6341. Earlier entries below record the state at the time of each slice.
 
+**Current expansion work.** Use the [acceptance register](EXPANSION-STATUS.md) and [parallel worker handoff](PARALLEL-HANDOFF.md) for the two current assignments. The dated entries below describe earlier work.
+
 ## Active slice · F07-MEMORY-AND-PROPOSALS
 
 - **Identity:** branch `feature/f04-stale-edit` (rolling expansion branch). F07 slice 2 verified code is `dde4f5da3d24d67e30fef5b6ef0ea77953491643` (`Review document-inferred proposals and record side questions`).

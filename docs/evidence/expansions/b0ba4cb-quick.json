@@ -1,0 +1,327 @@
+{
+    "status":  "passed",
+    "scope":  "Quick",
+    "milestone":  "M1",
+    "runId":  "195fe45397b24bc3bd63255ff86b746b",
+    "mode":  "fixture",
+    "acceptance":  "automated evidence only",
+    "openRequirements":  [
+
+                         ],
+    "sha":  "b0ba4cb9c0588330e476fabebd4024936cad4e5b",
+    "dirty":  false,
+    "windows":  "Microsoft Windows NT 10.0.26300.0",
+    "started":  "2026-11-26T05:01:20.0415293+00:00",
+    "commands":  [
+                     {
+                         "executable":  "./eng/verify-tree.ps1",
+                         "arguments":  [
+
+                                       ],
+                         "exitCode":  0,
+                         "log":  "tree.log"
+                     },
+                     {
+                         "executable":  "./eng/test-tree.ps1",
+                         "arguments":  [
+
+                                       ],
+                         "exitCode":  0,
+                         "log":  "negative-tree.log"
+                     },
+                     {
+                         "executable":  "./eng/new-csv-fixture.ps1",
+                         "arguments":  [
+                                           "C:\\Users\\User\\Desktop\\Harnesses\\f08a\\artifacts\\evidence\\M1\\195fe45397b24bc3bd63255ff86b746b\\csv-project"
+                                       ],
+                         "exitCode":  0,
+                         "log":  "csv-fixture.log"
+                     },
+                     {
+                         "executable":  "dotnet",
+                         "arguments":  [
+                                           "--version"
+                                       ],
+                         "exitCode":  0,
+                         "log":  "sdk.log"
+                     },
+                     {
+                         "executable":  "dotnet",
+                         "arguments":  [
+                                           "restore",
+                                           "Harness.sln",
+                                           "--locked-mode",
+                                           "-m:1"
+                                       ],
+                         "exitCode":  0,
+                         "log":  "restore.log"
+                     },
+                     {
+                         "executable":  "dotnet",
+                         "arguments":  [
+                                           "build",
+                                           "Harness.sln",
+                                           "--no-restore",
+                                           "-m:1",
+                                           "-p:UseSharedCompilation=false"
+                                       ],
+                         "exitCode":  0,
+                         "log":  "build.log"
+                     },
+                     {
+                         "executable":  "dotnet",
+                         "arguments":  [
+                                           "run",
+                                           "--project",
+                                           "tests/ContractTests",
+                                           "--no-build",
+                                           "--",
+                                           "C:\\Users\\User\\Desktop\\Harnesses\\f08a\\artifacts\\evidence\\M1\\195fe45397b24bc3bd63255ff86b746b\\csv-project"
+                                       ],
+                         "exitCode":  0,
+                         "log":  "contracts.log"
+                     },
+                     {
+                         "executable":  "dotnet",
+                         "arguments":  [
+                                           "run",
+                                           "--project",
+                                           "src/Coordinator",
+                                           "--no-build",
+                                           "--",
+                                           "fixture"
+                                       ],
+                         "exitCode":  0,
+                         "log":  "fixture.log"
+                     },
+                     {
+                         "executable":  "./eng/test-pipe.ps1",
+                         "arguments":  [
+                                           "C:\\Users\\User\\Desktop\\Harnesses\\f08a\\artifacts\\evidence\\M1\\195fe45397b24bc3bd63255ff86b746b\\pipe-data"
+                                       ],
+                         "exitCode":  0,
+                         "log":  "pipe.log"
+                     },
+                     {
+                         "executable":  "./eng/test-csv-dispatch.ps1",
+                         "arguments":  [
+                                           "C:\\Users\\User\\Desktop\\Harnesses\\f08a\\artifacts\\evidence\\M1\\195fe45397b24bc3bd63255ff86b746b"
+                                       ],
+                         "exitCode":  0,
+                         "log":  "csv-dispatch.log"
+                     },
+                     {
+                         "executable":  "./eng/test-project-launch.ps1",
+                         "arguments":  [
+                                           "C:\\Users\\User\\Desktop\\Harnesses\\f08a\\artifacts\\evidence\\M1\\195fe45397b24bc3bd63255ff86b746b"
+                                       ],
+                         "exitCode":  0,
+                         "log":  "project-launch.log"
+                     },
+                     {
+                         "executable":  "./eng/test-project-text.ps1",
+                         "arguments":  [
+                                           "C:\\Users\\User\\Desktop\\Harnesses\\f08a\\artifacts\\evidence\\M1\\195fe45397b24bc3bd63255ff86b746b"
+                                       ],
+                         "exitCode":  0,
+                         "log":  "project-text.log"
+                     },
+                     {
+                         "executable":  "./eng/test-steering.ps1",
+                         "arguments":  [
+                                           "C:\\Users\\User\\Desktop\\Harnesses\\f08a\\artifacts\\evidence\\M1\\195fe45397b24bc3bd63255ff86b746b",
+                                           "workers"
+                                       ],
+                         "exitCode":  0,
+                         "log":  "workers.log"
+                     },
+                     {
+                         "executable":  "./eng/test-steering.ps1",
+                         "arguments":  [
+                                           "C:\\Users\\User\\Desktop\\Harnesses\\f08a\\artifacts\\evidence\\M1\\195fe45397b24bc3bd63255ff86b746b"
+                                       ],
+                         "exitCode":  0,
+                         "log":  "steering.log"
+                     },
+                     {
+                         "executable":  "./eng/test-acceptance.ps1",
+                         "arguments":  [
+                                           "C:\\Users\\User\\Desktop\\Harnesses\\f08a\\artifacts\\evidence\\M1\\195fe45397b24bc3bd63255ff86b746b"
+                                       ],
+                         "exitCode":  0,
+                         "log":  "command-acceptance.log"
+                     },
+                     {
+                         "executable":  "./eng/test-steering.ps1",
+                         "arguments":  [
+                                           "C:\\Users\\User\\Desktop\\Harnesses\\f08a\\artifacts\\evidence\\M1\\195fe45397b24bc3bd63255ff86b746b",
+                                           "before"
+                                       ],
+                         "exitCode":  0,
+                         "log":  "recovery-before.log"
+                     },
+                     {
+                         "executable":  "./eng/test-steering.ps1",
+                         "arguments":  [
+                                           "C:\\Users\\User\\Desktop\\Harnesses\\f08a\\artifacts\\evidence\\M1\\195fe45397b24bc3bd63255ff86b746b",
+                                           "after"
+                                       ],
+                         "exitCode":  0,
+                         "log":  "recovery-after.log"
+                     },
+                     {
+                         "executable":  "./eng/test-steering.ps1",
+                         "arguments":  [
+                                           "C:\\Users\\User\\Desktop\\Harnesses\\f08a\\artifacts\\evidence\\M1\\195fe45397b24bc3bd63255ff86b746b",
+                                           "export-before"
+                                       ],
+                         "exitCode":  0,
+                         "log":  "export-before.log"
+                     },
+                     {
+                         "executable":  "./eng/test-steering.ps1",
+                         "arguments":  [
+                                           "C:\\Users\\User\\Desktop\\Harnesses\\f08a\\artifacts\\evidence\\M1\\195fe45397b24bc3bd63255ff86b746b",
+                                           "export-after"
+                                       ],
+                         "exitCode":  0,
+                         "log":  "export-after.log"
+                     },
+                     {
+                         "executable":  "./eng/test-steering.ps1",
+                         "arguments":  [
+                                           "C:\\Users\\User\\Desktop\\Harnesses\\f08a\\artifacts\\evidence\\M1\\195fe45397b24bc3bd63255ff86b746b",
+                                           "import-before"
+                                       ],
+                         "exitCode":  0,
+                         "log":  "import-before.log"
+                     },
+                     {
+                         "executable":  "./eng/test-steering.ps1",
+                         "arguments":  [
+                                           "C:\\Users\\User\\Desktop\\Harnesses\\f08a\\artifacts\\evidence\\M1\\195fe45397b24bc3bd63255ff86b746b",
+                                           "import-after"
+                                       ],
+                         "exitCode":  0,
+                         "log":  "import-after.log"
+                     },
+                     {
+                         "executable":  "./eng/test-steering.ps1",
+                         "arguments":  [
+                                           "C:\\Users\\User\\Desktop\\Harnesses\\f08a\\artifacts\\evidence\\M1\\195fe45397b24bc3bd63255ff86b746b",
+                                           "import-first"
+                                       ],
+                         "exitCode":  0,
+                         "log":  "import-first.log"
+                     },
+                     {
+                         "executable":  "./eng/test-steering.ps1",
+                         "arguments":  [
+                                           "C:\\Users\\User\\Desktop\\Harnesses\\f08a\\artifacts\\evidence\\M1\\195fe45397b24bc3bd63255ff86b746b",
+                                           "format-before"
+                                       ],
+                         "exitCode":  0,
+                         "log":  "format-before.log"
+                     },
+                     {
+                         "executable":  "./eng/test-steering.ps1",
+                         "arguments":  [
+                                           "C:\\Users\\User\\Desktop\\Harnesses\\f08a\\artifacts\\evidence\\M1\\195fe45397b24bc3bd63255ff86b746b",
+                                           "format-after"
+                                       ],
+                         "exitCode":  0,
+                         "log":  "format-after.log"
+                     },
+                     {
+                         "executable":  "./eng/test-steering.ps1",
+                         "arguments":  [
+                                           "C:\\Users\\User\\Desktop\\Harnesses\\f08a\\artifacts\\evidence\\M1\\195fe45397b24bc3bd63255ff86b746b",
+                                           "ref-before"
+                                       ],
+                         "exitCode":  0,
+                         "log":  "ref-before.log"
+                     },
+                     {
+                         "executable":  "./eng/test-steering.ps1",
+                         "arguments":  [
+                                           "C:\\Users\\User\\Desktop\\Harnesses\\f08a\\artifacts\\evidence\\M1\\195fe45397b24bc3bd63255ff86b746b",
+                                           "ref-after"
+                                       ],
+                         "exitCode":  0,
+                         "log":  "ref-after.log"
+                     },
+                     {
+                         "executable":  "./eng/test-steering.ps1",
+                         "arguments":  [
+                                           "C:\\Users\\User\\Desktop\\Harnesses\\f08a\\artifacts\\evidence\\M1\\195fe45397b24bc3bd63255ff86b746b",
+                                           "ref-diverged"
+                                       ],
+                         "exitCode":  0,
+                         "log":  "ref-diverged.log"
+                     },
+                     {
+                         "executable":  "./eng/test-steering.ps1",
+                         "arguments":  [
+                                           "C:\\Users\\User\\Desktop\\Harnesses\\f08a\\artifacts\\evidence\\M1\\195fe45397b24bc3bd63255ff86b746b",
+                                           "pause"
+                                       ],
+                         "exitCode":  0,
+                         "log":  "pause-resume.log"
+                     },
+                     {
+                         "executable":  "./eng/test-steering.ps1",
+                         "arguments":  [
+                                           "C:\\Users\\User\\Desktop\\Harnesses\\f08a\\artifacts\\evidence\\M1\\195fe45397b24bc3bd63255ff86b746b",
+                                           "cancel"
+                                       ],
+                         "exitCode":  0,
+                         "log":  "cancellation.log"
+                     },
+                     {
+                         "executable":  "./eng/test-steering.ps1",
+                         "arguments":  [
+                                           "C:\\Users\\User\\Desktop\\Harnesses\\f08a\\artifacts\\evidence\\M1\\195fe45397b24bc3bd63255ff86b746b",
+                                           "approve"
+                                       ],
+                         "exitCode":  0,
+                         "log":  "approval-restart.log"
+                     },
+                     {
+                         "executable":  "./eng/test-steering.ps1",
+                         "arguments":  [
+                                           "C:\\Users\\User\\Desktop\\Harnesses\\f08a\\artifacts\\evidence\\M1\\195fe45397b24bc3bd63255ff86b746b",
+                                           "deny"
+                                       ],
+                         "exitCode":  0,
+                         "log":  "approval-denial.log"
+                     },
+                     {
+                         "executable":  "./eng/test-steering.ps1",
+                         "arguments":  [
+                                           "C:\\Users\\User\\Desktop\\Harnesses\\f08a\\artifacts\\evidence\\M1\\195fe45397b24bc3bd63255ff86b746b",
+                                           "cancel-child"
+                                       ],
+                         "exitCode":  0,
+                         "log":  "process-cancellation.log"
+                     },
+                     {
+                         "executable":  "./eng/test-steering.ps1",
+                         "arguments":  [
+                                           "C:\\Users\\User\\Desktop\\Harnesses\\f08a\\artifacts\\evidence\\M1\\195fe45397b24bc3bd63255ff86b746b",
+                                           "crash-child"
+                                       ],
+                         "exitCode":  0,
+                         "log":  "process-crash.log"
+                     },
+                     {
+                         "executable":  "./eng/test-steering.ps1",
+                         "arguments":  [
+                                           "C:\\Users\\User\\Desktop\\Harnesses\\f08a\\artifacts\\evidence\\M1\\195fe45397b24bc3bd63255ff86b746b",
+                                           "budget"
+                                       ],
+                         "exitCode":  0,
+                         "log":  "budget.log"
+                     }
+                 ],
+    "finished":  "2026-11-26T05:10:16.6176841+00:00"
+}
