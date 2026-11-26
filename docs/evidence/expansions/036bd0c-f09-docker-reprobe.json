@@ -1,0 +1,34 @@
+{
+  "checkedAt": "2026-11-26T20:53:28+06:00",
+  "dockerCli": {
+    "path": "C:\\Users\\User\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin\\docker.exe",
+    "version": "29.9.3",
+    "onCurrentPath": false,
+    "standardInstallPathExists": false,
+    "registeredUserPathContainsInstallDirectory": true
+  },
+  "dockerDesktopExecutableExists": true,
+  "dockerDesktopProcessRunning": false,
+  "selectedContext": "default",
+  "contexts": [
+    {
+      "name": "default",
+      "endpoint": "npipe:////./pipe/docker_engine",
+      "probe": "docker version",
+      "exitCode": 1,
+      "result": "daemon pipe not found"
+    },
+    {
+      "name": "desktop-linux",
+      "endpoint": "npipe:////./pipe/dockerDesktopLinuxEngine",
+      "probe": "docker --context desktop-linux version",
+      "exitCode": 1,
+      "result": "daemon pipe not found"
+    }
+  ],
+  "desktopLinuxInfoExitCode": 1,
+  "sdkImageInspectExitCode": 1,
+  "dockerNamedPipesFound": [],
+  "liveEngineAvailable": false,
+  "hostStartupOrRestartPerformed": false
+}
