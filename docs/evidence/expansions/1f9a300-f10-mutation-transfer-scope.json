@@ -1,0 +1,21 @@
+{
+  "source": "1f9a300cbaf0b38a56e63162f1a90ae0bbd094ce",
+  "results": [
+    {
+      "mutant": "baseline",
+      "status": "passed",
+      "exitCode": 0,
+      "expected": null,
+      "stdout": "baseline/stdout.log",
+      "stderr": "baseline/stderr.log"
+    },
+    {
+      "mutant": "assistance-transfer-scope",
+      "status": "killed",
+      "exitCode": 1,
+      "expected": "an out-of-scope transfer path is refused",
+      "stdout": "assistance-transfer-scope/stdout.log",
+      "stderr": "assistance-transfer-scope/stderr.log"
+    }
+  ]
+}

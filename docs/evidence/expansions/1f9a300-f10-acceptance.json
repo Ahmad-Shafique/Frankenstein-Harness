@@ -1,0 +1,185 @@
+{
+  "status": "passed",
+  "requirement": "F10",
+  "source": "1f9a300cbaf0b38a56e63162f1a90ae0bbd094ce",
+  "mode": "local-browser-and-pipe",
+  "target": "loopback-only disposable HTML fixture",
+  "observedTool": [
+    "A browser target is attached through the out-of-process adapter.",
+    "The adapter selected an accessible navigation target.",
+    "Navigation advanced the interaction generation and adopted a fresh observation.",
+    "A stale selection is refused before the adapter receives input.",
+    "The local UI target observed exactly one automated input.",
+    "Takeover stopped the next input before the browser adapter call.",
+    "A separate headless coding run completed while browser input stayed paused.",
+    "The independent worker did not release or advance the paused browser interaction.",
+    "Reconnect recovered the same paused browser interaction without replaying input.",
+    "An explicitly scoped file upload reached the local UI fixture.",
+    "An explicitly scoped local download was saved under the transfer root.",
+    "Redacted visual evidence was saved as a local run artifact.",
+    "An explicitly scoped send reached only the local fixture.",
+    "Accessibility target names and DevTools target ID returned by the external browser process",
+    "CDP click changed the local browser page and its action counter",
+    "Adapter event count did not change after stale-reference or takeover rejection",
+    "Explicitly scoped local upload, local download, and local form send",
+    "Same browser target ID, paused owner, generation and action count after coordinator restart"
+  ],
+  "journalAssertions": [
+    "The assistance run is held at a resumable boundary.",
+    "The product rejects a pre-navigation selection.",
+    "Takeover persisted paused ownership for the user.",
+    "Input is refused while the user owns the interaction.",
+    "The user explicitly returned control before further adapter actions.",
+    "An upload path outside the explicit local transfer root is refused.",
+    "A download path outside the explicit local transfer root is refused.",
+    "A local external-send action is refused when its origin has no explicit grant.",
+    "The stop action closed the active interaction."
+  ],
+  "interactionId": "72805d7c-4d81-40a4-88fb-44aa1699bd54",
+  "runId": "2e5610f9-7a9b-4b7d-846f-232338d07a91",
+  "headlessWorkerRunId": "9ef91ad2-fd04-42c2-adda-35a1a56a0591",
+  "adapterEvents": [
+    {
+      "at": "2026-11-26T22:10:23.5736031+06:00",
+      "method": "initialize",
+      "succeeded": true,
+      "error": null
+    },
+    {
+      "at": "2026-11-26T22:10:23.7169444+06:00",
+      "method": "assistance.start",
+      "succeeded": true,
+      "error": null
+    },
+    {
+      "at": "2026-11-26T22:10:24.0407658+06:00",
+      "method": "assistance.click",
+      "succeeded": true,
+      "error": null
+    },
+    {
+      "at": "2026-11-26T22:10:24.0487588+06:00",
+      "method": "assistance.observe",
+      "succeeded": true,
+      "error": null
+    },
+    {
+      "at": "2026-11-26T22:10:24.5203202+06:00",
+      "method": "assistance.click",
+      "succeeded": true,
+      "error": null
+    },
+    {
+      "at": "2026-11-26T22:10:24.5272216+06:00",
+      "method": "assistance.observe",
+      "succeeded": true,
+      "error": null
+    },
+    {
+      "at": "2026-11-26T22:10:31.8170046+06:00",
+      "method": "initialize",
+      "succeeded": true,
+      "error": null
+    },
+    {
+      "at": "2026-11-26T22:10:31.9301657+06:00",
+      "method": "assistance.reconnect",
+      "succeeded": true,
+      "error": null
+    },
+    {
+      "at": "2026-11-26T22:10:32.4894063+06:00",
+      "method": "assistance.upload",
+      "succeeded": false,
+      "error": "InvalidOperationException: Transfer refused: the path is outside the session's explicit local transfer root."
+    },
+    {
+      "at": "2026-11-26T22:10:32.8178812+06:00",
+      "method": "assistance.upload",
+      "succeeded": true,
+      "error": null
+    },
+    {
+      "at": "2026-11-26T22:10:32.8291625+06:00",
+      "method": "assistance.observe",
+      "succeeded": true,
+      "error": null
+    },
+    {
+      "at": "2026-11-26T22:10:33.1836106+06:00",
+      "method": "assistance.navigate",
+      "succeeded": true,
+      "error": null
+    },
+    {
+      "at": "2026-11-26T22:10:33.4473951+06:00",
+      "method": "assistance.download",
+      "succeeded": false,
+      "error": "InvalidOperationException: Transfer refused: the path is outside the session's explicit local transfer root."
+    },
+    {
+      "at": "2026-11-26T22:10:33.6989984+06:00",
+      "method": "assistance.download",
+      "succeeded": true,
+      "error": null
+    },
+    {
+      "at": "2026-11-26T22:10:33.7078779+06:00",
+      "method": "assistance.observe",
+      "succeeded": true,
+      "error": null
+    },
+    {
+      "at": "2026-11-26T22:10:33.9672534+06:00",
+      "method": "assistance.send",
+      "succeeded": false,
+      "error": "InvalidOperationException: Send refused: http://127.0.0.1:53824 is not in the session's explicit send scope."
+    },
+    {
+      "at": "2026-11-26T22:10:34.5595534+06:00",
+      "method": "assistance.capture",
+      "succeeded": true,
+      "error": null
+    },
+    {
+      "at": "2026-11-26T22:10:35.327909+06:00",
+      "method": "initialize",
+      "succeeded": true,
+      "error": null
+    },
+    {
+      "at": "2026-11-26T22:10:35.4828018+06:00",
+      "method": "assistance.start",
+      "succeeded": true,
+      "error": null
+    },
+    {
+      "at": "2026-11-26T22:10:35.8321713+06:00",
+      "method": "assistance.click",
+      "succeeded": true,
+      "error": null
+    },
+    {
+      "at": "2026-11-26T22:10:35.8421522+06:00",
+      "method": "assistance.observe",
+      "succeeded": true,
+      "error": null
+    },
+    {
+      "at": "2026-11-26T22:10:36.153706+06:00",
+      "method": "assistance.send",
+      "succeeded": true,
+      "error": null
+    },
+    {
+      "at": "2026-11-26T22:10:36.1623842+06:00",
+      "method": "assistance.observe",
+      "succeeded": true,
+      "error": null
+    }
+  ],
+  "screenshot": "1f9a300-f10-local-ui.png",
+  "startedAt": "2026-11-26T22:10:18.8013108+06:00",
+  "targetUrl": "http://127.0.0.1:53824/",
+  "finishedAt": "2026-11-26T22:10:36.281761+06:00"
+}
