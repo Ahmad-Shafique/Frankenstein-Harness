@@ -20,6 +20,12 @@ internal static class AssistanceContracts
             "an action on a current reference is recorded with its generation");
 
         var navigated = journal.NavigateAssistanceSession(session.Id, "page-2", ["node-3"]);
+        var stalePreflight = false;
+        try { journal.ValidateAssistanceInput(session.Id, "node-1"); }
+        catch (InvalidOperationException error) when (error.Message.Contains("Stale or unknown reference", StringComparison.Ordinal))
+        { stalePreflight = true; }
+        check(stalePreflight,
+            "a stale selection is refused during preflight before adapter input");
         var stale = false;
         try { journal.ActOnReference(session.Id, "node-1", "click"); }
         catch (InvalidOperationException error) when (error.Message.Contains("Stale or unknown reference", StringComparison.Ordinal))

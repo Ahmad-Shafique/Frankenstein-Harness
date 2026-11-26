@@ -183,6 +183,11 @@ $mutations = @(
        new = 'if (false && !candidate.StartsWith(root, StringComparison.OrdinalIgnoreCase))';
        expected = 'an out-of-scope transfer path is refused';
        suite = 'assistance-runtime' },
+    @{ id = 'assistance-send-scope'; path = 'src/Coordinator/AssistanceScopePolicy.cs';
+       old = 'if (!allowedOrigins.Contains(uri.GetLeftPart(UriPartial.Authority), StringComparer.OrdinalIgnoreCase))';
+       new = 'if (false && !allowedOrigins.Contains(uri.GetLeftPart(UriPartial.Authority), StringComparer.OrdinalIgnoreCase))';
+       expected = 'a send to an origin outside the explicit scope is refused';
+       suite = 'assistance-runtime' },
     @{ id = 'client-token-guard'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'if (session.Revoked) throw new InvalidOperationException("This device''s access was revoked.");';
        new = 'if (false && session.Revoked) throw new InvalidOperationException("This device''s access was revoked.");';
