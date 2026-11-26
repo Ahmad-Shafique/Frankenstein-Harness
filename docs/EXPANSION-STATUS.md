@@ -12,7 +12,7 @@ Milestone 1 is closed. Its [final acceptance decision](evidence/milestone-1/acce
 | [F06 Workflow replay and schedules](checkpoints/F06.md) | Accepted | [2d2d2fd](evidence/expansions/2d2d2fd-quick.json) |
 | [F07 Searchable sessions and proposals](checkpoints/F07.md) | Accepted | [dde4f5d](evidence/expansions/dde4f5d-quick.json) |
 | [F08 Extensions and compatibility](checkpoints/F08.md) | Accepted | [dde4f5d](evidence/expansions/dde4f5d-quick.json) · [contract results](evidence/expansions/dde4f5d-contracts.log) |
-| [F09 Execution isolation](checkpoints/F09.md) | In progress | Docker on Windows qualification outstanding |
+| [F09 Execution isolation](checkpoints/F09.md) | In progress | [036bd0c](evidence/expansions/036bd0c-f09-quick.json) · [sandbox contracts](evidence/expansions/036bd0c-f09-sandbox-contracts.log) · [policy mutations](evidence/expansions/036bd0c-f09-mutations.json) · real Docker build, access-denial, process-tree and Windows-engine qualification outstanding |
 | [F10 Browser and desktop assistance](checkpoints/F10.md) | In progress | Interactive tool and independent worker scenario outstanding |
 | [F11 Headless and remote clients](checkpoints/F11.md) | Accepted | [3bfb859](evidence/expansions/3bfb859-quick.json) |
 | [F12 Tool catalog discovery and diagnostics](checkpoints/F12.md) | Accepted | [12b7ae4](evidence/expansions/12b7ae4-quick.json) |
