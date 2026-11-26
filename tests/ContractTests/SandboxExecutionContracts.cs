@@ -11,7 +11,7 @@ internal static class SandboxExecutionContracts
     {
         await RunPolicyAsync(directory, check);
         await VerifyProductEntryPointAsync(Path.Combine(directory, "product-entry"), check);
-        await VerifyProductEntryPointAsync(Path.Combine(directory, "backend-loss-product-entry"), check,
+        await VerifyProductEntryPointAsync(Path.Combine(directory, "loss"), check,
             backendDisappearsOnExecute: true);
     }
 
