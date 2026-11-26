@@ -166,7 +166,7 @@ $mutations = @(
     @{ id = 'stale-reference-guard'; path = 'src/Infrastructure/FixtureJournal.cs';
        regex = '(?s)(public AssistanceSession ValidateAssistanceInput\(Guid sessionId, string reference\)\s*\{\s*lock \(gate\)\s*\{\s*var \(session, _\) = ActiveAssistanceSession\(sessionId\);\s*EnsureAssistanceControl\(session\);\s*)if \(!session\.KnownReferences\.Contains\(reference, StringComparer\.Ordinal\)\)';
        replacement = '$1if (false && !session.KnownReferences.Contains(reference, StringComparer.Ordinal))';
-       expected = 'a reference selected before navigation is rejected as stale';
+       expected = 'a stale selection is refused during preflight before adapter input';
        suite = 'assistance' },
     @{ id = 'assistance-owner-gate'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'if (session.Owner == ''user'')';
