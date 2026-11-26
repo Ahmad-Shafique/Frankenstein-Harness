@@ -1618,27 +1618,40 @@ public sealed class FixtureJournal
         return reply;
     }
 
-    /// <summary>Records an anchored plan comment, delivers it to its anchor task once as a durable direction event, and replays the stored receipt.</summary>
+    /// <summary>Records anchored plan comments — one anchor or a comma-separated recipient list — and delivers
+    /// each to its anchor task once as a durable direction event; the stored receipt replays after restart.</summary>
     private Reply CommentAction(Guid id, string text, FixtureRun? run)
     {
         var parts = text.Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length >= 2 && parts[1] == "resolve")
             return ResolveComment(id, run, parts.Length > 2 ? parts[2] : "");
-        if (parts.Length < 3 || !IsBindingTarget(parts[1]))
-            return new("Use /comment <task:id|role> <direction>, /comments, or /comment resolve <comment-id> <evidence>.", run);
+        var anchors = parts.Length >= 2
+            ? parts[1].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct().ToArray()
+            : [];
+        if (parts.Length < 3 || anchors.Length == 0 || anchors.Any(anchor => !IsBindingTarget(anchor)))
+            return new("Use /comment <task:id|role>[,task:<id>] <direction>, /comments, or /comment resolve <comment-id> <evidence>.", run);
         if (run is null || run.Steps == 20) return new("No active run.", run);
-        var comment = new PlanComment(Guid.NewGuid(), run.Id, state.PlanRevision, parts[1], parts[2]);
-        var delivered = Append(run, "Comment delivered",
-            $"comment {comment.Id:D} {comment.Anchor}@{comment.PlanRevision}: {comment.Direction}",
-            comment.Anchor, messageId: id);
-        var recorded = comment with { DeliveredEvent = delivered.Events.Length };
-        var reply = new Reply(
-            $"Comment {comment.Id:D} recorded for {comment.Anchor} at plan revision {comment.PlanRevision} and delivered as event {delivered.Events.Length}.",
-            delivered, Comments: [.. (state.Comments ?? []), recorded]);
+        var recorded = new List<PlanComment>();
+        var delivered = run;
+        foreach (var anchor in anchors)
+        {
+            var comment = new PlanComment(Guid.NewGuid(), run.Id, state.PlanRevision, anchor, parts[2]);
+            delivered = Append(delivered, "Comment delivered",
+                $"comment {comment.Id:D} {comment.Anchor}@{comment.PlanRevision}: {comment.Direction}",
+                comment.Anchor, messageId: id);
+            recorded.Add(comment with { DeliveredEvent = delivered.Events.Length });
+        }
+        var reply = anchors.Length == 1
+            ? new Reply(
+                $"Comment {recorded[0].Id:D} recorded for {anchors[0]} at plan revision {state.PlanRevision} and delivered as event {recorded[0].DeliveredEvent}.",
+                delivered, Comments: [.. (state.Comments ?? []), .. recorded])
+            : new Reply(
+                $"Comments recorded for {string.Join(", ", anchors)} at plan revision {state.PlanRevision} and delivered to each anchor once.",
+                delivered, Comments: [.. (state.Comments ?? []), .. recorded]);
         Save(state with
         {
             Run = delivered,
-            Comments = [.. (state.Comments ?? []), recorded],
+            Comments = [.. (state.Comments ?? []), .. recorded],
             Receipts = new(state.Receipts) { [id] = reply }
         });
         workQueue?.NotifyChanged();
@@ -1671,9 +1684,18 @@ public sealed class FixtureJournal
         var walkthrough = string.Join(Environment.NewLine, comments.Select(item =>
             $"{item.Id:D} {item.Anchor}@{item.PlanRevision} · {item.Direction}" +
             (item.DeliveredEvent is { } number ? $" · delivered event {number}" : " · not delivered") +
+            (RemovedAnchor(item) is { } removed ? $" · anchor removed at revision {removed}; resolve or re-anchor" : "") +
             (item.ResolutionEvidence == null ? " · unresolved" : $" · resolved with {item.ResolutionEvidence}")));
         var unresolved = comments.Count(item => item.ResolutionEvidence == null);
         return new($"{walkthrough}{Environment.NewLine}{unresolved} unresolved of {comments.Length}.", run, Comments: comments);
+    }
+
+    /// <summary>Returns the plan revision that removed a comment's task anchor, or null while the anchor
+    /// is still planned: an ambiguous or removed anchor stays visible for resolution instead of relinking.</summary>
+    private int? RemovedAnchor(PlanComment item)
+    {
+        if (state.Plan == null || !item.Anchor.StartsWith("task:", StringComparison.Ordinal)) return null;
+        return state.Plan.Any(task => $"task:{task.Id}" == item.Anchor) ? null : state.PlanRevision;
     }
 
     private Reply InspectArtifacts(FixtureRun? run)

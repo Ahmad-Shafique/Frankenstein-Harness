@@ -63,6 +63,16 @@ $mutations = @(
        new = 'var recorded = comment;';
        expected = 'a plan comment is durably delivered once and replays its receipt';
        suite = 'comments' },
+    @{ id = 'comment-fanout'; path = 'src/Infrastructure/FixtureJournal.cs';
+       regex = '(foreach \(var anchor in anchors\)\s*\{)';
+       replacement = '$1 if (anchor != anchors[0]) continue;';
+       expected = 'an instruction fans out to every recipient task once';
+       suite = 'comments' },
+    @{ id = 'removed-anchor-visibility'; path = 'src/Infrastructure/FixtureJournal.cs';
+       old = 'return state.Plan.Any(task => $"task:{task.Id}" == item.Anchor) ? null : state.PlanRevision;';
+       new = 'return null;';
+       expected = 'a removed anchor stays visible for resolution';
+       suite = 'comments' },
     @{ id = 'permission-ceiling'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'if (ceiling is { Decision: PermissionDecision.Block } && decision != PermissionDecision.Block)';
        new = 'if (false && ceiling is { Decision: PermissionDecision.Block } && decision != PermissionDecision.Block)';
