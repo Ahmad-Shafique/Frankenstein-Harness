@@ -169,13 +169,13 @@ $mutations = @(
        expected = 'a stale selection is refused during preflight before adapter input';
        suite = 'assistance' },
     @{ id = 'assistance-owner-gate'; path = 'src/Infrastructure/FixtureJournal.cs';
-       old = 'if (session.Owner == ''user'')';
-       new = 'if (false && session.Owner == ''user'')';
+       old = 'if (session.Owner == "user")';
+       new = 'if (false && session.Owner == "user")';
        expected = 'user takeover refuses the next adapter input before it is dispatched';
        suite = 'assistance' },
     @{ id = 'assistance-screen-lock-gate'; path = 'src/Infrastructure/FixtureJournal.cs';
-       old = 'if (session.Owner == ''screen-lock'')';
-       new = 'if (false && session.Owner == ''screen-lock'')';
+       old = 'if (session.Owner == "screen-lock")';
+       new = 'if (false && session.Owner == "screen-lock")';
        expected = 'screen lock pauses the session and refuses input before dispatch';
        suite = 'assistance' },
     @{ id = 'assistance-transfer-scope'; path = 'src/Coordinator/AssistanceScopePolicy.cs';
