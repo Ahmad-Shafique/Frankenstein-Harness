@@ -1,0 +1,41 @@
+{
+  "status": "passed",
+  "scope": "Focused",
+  "milestone": "M0",
+  "runId": "f40e4c32f53e4734ad0952725c11259f",
+  "mode": "fixture",
+  "acceptance": "automated evidence only",
+  "openRequirements": [],
+  "sha": "465629b38da70d7aed324962b6be10cb4cb8a55f",
+  "dirty": false,
+  "windows": "Microsoft Windows NT 10.0.26300.0",
+  "started": "2026-11-26T15:21:24.9893221+00:00",
+  "commands": [
+    {
+      "executable": "dotnet",
+      "arguments": [
+        "build",
+        "tests/ContractTests",
+        "--artifacts-path",
+        "C:\\Users\\User\\Desktop\\Harnesses\\L10\\artifacts\\evidence\\M0\\f40e4c32f53e4734ad0952725c11259f\\build",
+        "-m:1",
+        "-p:RestoreLockedMode=true",
+        "-p:UseSharedCompilation=false"
+      ],
+      "exitCode": 0,
+      "log": "build-contracts.log"
+    },
+    {
+      "executable": "dotnet",
+      "arguments": [
+        "C:\\Users\\User\\Desktop\\Harnesses\\L10\\artifacts\\evidence\\M0\\f40e4c32f53e4734ad0952725c11259f\\build\\bin\\ContractTests\\debug\\ContractTests.dll",
+        "--assistance-runtime",
+        "C:\\Users\\User\\Desktop\\Harnesses\\L10\\artifacts\\evidence\\M0\\f40e4c32f53e4734ad0952725c11259f\\journal"
+      ],
+      "exitCode": 0,
+      "log": "contract.log"
+    }
+  ],
+  "check": "AssistanceRuntime",
+  "finished": "2026-11-26T15:21:41.5622681+00:00"
+}

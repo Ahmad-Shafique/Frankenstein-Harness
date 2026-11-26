@@ -1,0 +1,21 @@
+{
+  "source": "465629b38da70d7aed324962b6be10cb4cb8a55f",
+  "results": [
+    {
+      "mutant": "baseline",
+      "status": "passed",
+      "exitCode": 0,
+      "expected": null,
+      "stdout": "baseline/stdout.log",
+      "stderr": "baseline/stderr.log"
+    },
+    {
+      "mutant": "stale-reference-guard",
+      "status": "killed",
+      "exitCode": 1,
+      "expected": "a stale selection is refused during preflight before adapter input",
+      "stdout": "stale-reference-guard/stdout.log",
+      "stderr": "stale-reference-guard/stderr.log"
+    }
+  ]
+}
