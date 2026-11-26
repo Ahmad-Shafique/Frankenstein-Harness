@@ -68,6 +68,16 @@ $mutations = @(
        new = 'if (false && ceiling is { Decision: PermissionDecision.Block } && decision != PermissionDecision.Block)';
        expected = 'a task rule cannot exceed the run authority ceiling';
        suite = 'permissions' },
+    @{ id = 'action-input-fence'; path = 'src/Infrastructure/FixtureJournal.cs';
+       old = 'if (actions.Any(action => action.AttemptId == attempt.Id && action.Operation == operation))';
+       new = 'if (false && actions.Any(action => action.AttemptId == attempt.Id && action.Operation == operation))';
+       expected = 'the approved grant does not extend to changed inputs on the same attempt';
+       suite = 'permissions' },
+    @{ id = 'permission-coverage-gate'; path = 'src/Infrastructure/FixtureJournal.cs';
+       old = 'else if (state.PermissionCoverageRequired)';
+       new = 'else if (false && state.PermissionCoverageRequired)';
+       expected = 'an uncovered operation stops dispatch while permission coverage is required';
+       suite = 'permissions' },
     @{ id = 'artifact-preservation'; path = 'src/Coordinator/TrackedModelTurns.cs';
        old = 'var artifact = journal.SaveArtifact("compacted-input", handoffInput, "full input preserved when the handoff exceeded the model context window");';
        new = 'var artifact = journal.SaveArtifact("compacted-input", "", "saved empty instead of the complete input");';

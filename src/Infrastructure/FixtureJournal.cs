@@ -20,7 +20,7 @@ public sealed class FixtureJournal
         bool GoalReviewRequired = false, AssistanceSession[]? AssistanceSessions = null,
         ClientSession[]? Clients = null, ToolCatalogEntry[]? ToolCatalog = null,
         BackgroundJob[]? BackgroundJobs = null, bool TelemetryOptIn = false,
-        ToolScriptRun[]? ToolScripts = null);
+        ToolScriptRun[]? ToolScripts = null, bool PermissionCoverageRequired = false);
 
     public sealed record WorkerCandidate(string Task, string Base, string Commit, string Worktree);
     public sealed record PlanRevisionSnapshot(int Revision, long PolicyRevision, string RequestId,
@@ -2442,6 +2442,17 @@ public sealed class FixtureJournal
             ?? rules.FirstOrDefault(rule => rule.Scope == "run" && rule.Operation == operation)?.Decision;
     }
 
+    /// <summary>Requires every requested operation to match an explicit permission rule; an uncovered
+    /// operation is unknown to the run policy and stops dispatch until a rule names it.</summary>
+    public void RequirePermissionCoverage(bool required = true)
+    {
+        lock (gate)
+        {
+            if (state.PermissionCoverageRequired == required) return;
+            Save(state with { PermissionCoverageRequired = required });
+        }
+    }
+
     /// <summary>Persists complete content as a referenced artifact next to the journal and returns its descriptor.</summary>
     public Artifact SaveArtifact(string name, string content, string? note = null)
     {
@@ -2670,6 +2681,9 @@ public sealed class FixtureJournal
                     throw new InvalidOperationException($"Permission blocked: {operation} is not allowed for {target} by the run policy.");
                 requireApproval = decision == PermissionDecision.Ask;
             }
+            else if (state.PermissionCoverageRequired)
+                throw new InvalidOperationException(
+                    $"Permission unknown: {operation} is not covered by the run policy for {target}; add a permission rule before requesting it.");
             if (readSha256 != null && workspacePath != null && !MatchesFileSha256(workspacePath, readSha256))
                 throw new InvalidOperationException("The file changed after the model read it; read it again before writing.");
             var generation = state.Bindings?.GetValueOrDefault(target)?.Generation;
