@@ -8,7 +8,7 @@ internal static class FixtureServer
 {
     public static async Task<int> RunAsync(string directory, string pipeName, string? csvRepository = null, string? scratch = null, string? hold = null,
         Func<ProviderConnection, IModelConnection>? providerFactory = null, CancellationToken serverToken = default,
-        bool steeringTest = false)
+        bool steeringTest = false, ISandboxExecutionBackend? sandboxBackend = null)
     {
         Directory.CreateDirectory(directory);
         using var singleton = new FileStream(
@@ -44,12 +44,13 @@ internal static class FixtureServer
             if (!OperatingSystem.IsWindows()) throw new IOException("Windows Credential Manager is unavailable.");
             return providerFactories.Create(configuration, new ProviderFactoryContext(http, WindowsCredential.ReadGenericPassword));
         }
+        var sandbox = sandboxBackend ?? new DockerSandboxBackend();
         var providers = new ProviderCommands(journal, Connect, providerFactories.Contains);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(serverToken);
         await providers.RefreshConfiguredAsync(stop.Token);
         using var runStop = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
         var progress = csvRepository == null
-            ? TickAsync(journal, directory, Connect, extensions, hold, steeringTest, stop.Token)
+            ? TickAsync(journal, directory, Connect, extensions, sandbox, hold, steeringTest, stop.Token)
             : RunCodingAsync(journal, csvRepository, scratch!, hold, steeringTest, extensions, runStop.Token, stop.Token);
         try
         {
@@ -73,7 +74,7 @@ internal static class FixtureServer
                     var line = await reader.ReadLineAsync(iteration.Token);
                     if (line != null && JsonSerializer.Deserialize<Command>(line) is { } command)
                     {
-                        var reply = await DispatchCommandAsync(journal, extensions, providers, command, iteration.Token);
+                        var reply = await DispatchCommandAsync(journal, extensions, providers, command, iteration.Token, sandbox);
                         if (reply.Run is { Lifecycle: RunLifecycle.Cancelled } cancelled)
                         {
                             if (csvRepository != null) await runStop.CancelAsync();
@@ -97,11 +98,21 @@ internal static class FixtureServer
     }
 
     internal static async Task<Reply> DispatchCommandAsync(FixtureJournal journal, ExtensionRuntime extensions,
-        ProviderCommands providers, Command command, CancellationToken cancellationToken)
+        ProviderCommands providers, Command command, CancellationToken cancellationToken,
+        ISandboxExecutionBackend? sandboxBackend = null)
     {
+        var text = command.Text.TrimStart();
+        if (command.SelectProject == null && (text == "/sandbox" || text.StartsWith("/sandbox ", StringComparison.Ordinal)))
+        {
+            var values = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (values.Length != 3 || values[1] != "discover")
+                return new("Use /sandbox discover <image>.", journal.Snapshot());
+            if (journal.FindReceipt(command.Id) is { } receipt) return receipt;
+            var backend = await (sandboxBackend ?? new DockerSandboxBackend()).DiscoverAsync(values[2], cancellationToken);
+            return journal.RecordSandboxDiscovery(command.Id, backend);
+        }
         if (command.SelectProject == null && command.Text.TrimStart().StartsWith("/provider ", StringComparison.Ordinal))
             return await providers.ExecuteAsync(command, cancellationToken);
-        var text = command.Text.TrimStart();
         if (command.SelectProject == null && (text == "/extension" || text.StartsWith("/extension ", StringComparison.Ordinal)))
             return await extensions.ExecuteAsync(command, cancellationToken);
         var priorRunId = journal.Snapshot()?.Id;
@@ -157,6 +168,7 @@ internal static class FixtureServer
 
     private static async Task TickAsync(FixtureJournal journal, string directory,
         Func<ProviderConnection, IModelConnection> connect, ExtensionRuntime extensions,
+        ISandboxExecutionBackend sandbox,
         string? hold, bool steeringTest, CancellationToken cancellationToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
@@ -166,6 +178,18 @@ internal static class FixtureServer
                 (run.ProjectCsv || run.TextEdit != null || run.ProjectPlanning &&
                     (journal.SavedPlan() == null || run.ProjectExecution)))
             {
+                if (run.ProjectPlanning && run.ProjectExecution && run.ExecutionCheck is { } check &&
+                    journal.SavedPlan() is { } planned)
+                {
+                    var holdReason = planned.Select(task => (Target: $"task:{task.Id}",
+                            Reason: journal.TaskIsolationHoldReason($"task:{task.Id}", check.SandboxImage)))
+                        .FirstOrDefault(item => item.Reason != null);
+                    if (holdReason.Reason != null)
+                    {
+                        journal.RecordSandboxHold(holdReason.Target, holdReason.Reason);
+                        continue;
+                    }
+                }
                 journal.PinExtensions(run.Id);
                 await extensions.RunHooksAsync("run.started", run, CancellationToken.None);
                 using var execution = journal.StartProjectExecution(run.Id, cancellationToken);
@@ -179,8 +203,10 @@ internal static class FixtureServer
                         else
                         {
                             var projectScratch = Path.Combine(directory, "runs", run.Id.ToString("N"));
-                            var completed = await ProjectExecutionWorkflow.RunAsync(run, journal, connect, projectScratch, execution.Token, hold);
-                            journal.RecordCodingEvent(completed ? "completed" : "Project task rejected", terminal: true);
+                            var outcome = await ProjectExecutionWorkflow.RunAsync(run, journal, connect, projectScratch,
+                                execution.Token, hold, sandbox);
+                            if (outcome == ProjectExecutionOutcome.Held) continue;
+                            journal.RecordCodingEvent(outcome == ProjectExecutionOutcome.Completed ? "completed" : "Project task rejected", terminal: true);
                         }
                         continue;
                     }
@@ -203,6 +229,10 @@ internal static class FixtureServer
                 catch (OperationCanceledException) when (journal.Snapshot()?.Lifecycle == RunLifecycle.Cancelled)
                 {
                     journal.RecordCodingEvent("cancel settled");
+                }
+                catch (SandboxBackendUnavailableException error)
+                {
+                    journal.RecordSandboxExecutionUnavailable(error.Target ?? "task:project-check", error.Backend);
                 }
                 catch (ModelCapabilityException error)
                 {

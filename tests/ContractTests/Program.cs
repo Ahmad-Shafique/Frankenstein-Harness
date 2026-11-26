@@ -119,6 +119,18 @@ try
         return;
     }
 
+    if (args is ["--sandbox-execution", var sandboxDirectory])
+    {
+        await SandboxExecutionContracts.RunAsync(sandboxDirectory, Check);
+        return;
+    }
+
+    if (args is ["--sandbox-policy", var sandboxPolicyDirectory])
+    {
+        await SandboxExecutionContracts.RunPolicyAsync(sandboxPolicyDirectory, Check);
+        return;
+    }
+
     if (args is ["--goal-judge", var goalJudgeDirectory])
     {
         await GoalJudgeContracts.RunAsync(goalJudgeDirectory, Check);
@@ -285,6 +297,7 @@ try
         WorkflowContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "workflow-contract"), Check);
         SessionSearchContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "session-search-contract"), Check);
         IsolationContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "isolation-contract"), Check);
+        await SandboxExecutionContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "sandbox-execution-contract"), Check);
         await GoalJudgeContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "goal-judge-contract"), Check);
         await ProviderReconnectionContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "provider-reconnection-contract"), Check);
         await CacheWarmingContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "cache-warming-contract"), Check);
