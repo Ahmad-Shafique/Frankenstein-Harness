@@ -164,8 +164,8 @@ $mutations = @(
        expected = 'the next turn for the binding target carries the resolved tool results to the model';
        suite = 'tool-results' },
     @{ id = 'stale-reference-guard'; path = 'src/Infrastructure/FixtureJournal.cs';
-       old = 'if (!session.KnownReferences.Contains(reference, StringComparer.Ordinal))';
-       new = 'if (false && !session.KnownReferences.Contains(reference, StringComparer.Ordinal))';
+       regex = '(?s)(public AssistanceSession ValidateAssistanceInput\(Guid sessionId, string reference\)\s*\{\s*lock \(gate\)\s*\{\s*var \(session, _\) = ActiveAssistanceSession\(sessionId\);\s*EnsureAssistanceControl\(session\);\s*)if \(!session\.KnownReferences\.Contains\(reference, StringComparer\.Ordinal\)\)';
+       replacement = '$1if (false && !session.KnownReferences.Contains(reference, StringComparer.Ordinal))';
        expected = 'a reference selected before navigation is rejected as stale';
        suite = 'assistance' },
     @{ id = 'assistance-owner-gate'; path = 'src/Infrastructure/FixtureJournal.cs';
