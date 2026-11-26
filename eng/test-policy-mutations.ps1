@@ -143,6 +143,29 @@ $mutations = @(
        new = 'if (false && IsolationHoldReason(target) is { } hold)';
        expected = 'a required-isolation task is held with a stated reason before any backend is discovered';
        suite = 'isolation' },
+    @{ id = 'sandbox-network-boundary'; path = 'src/Infrastructure/DockerSandboxBackend.cs';
+       old = '"--network", "none"'; new = '"--network", "bridge"';
+       expected = 'the Docker command grants only the task worktree, disables network, drops capabilities, and cleans up';
+       suite = 'sandbox-policy' },
+    @{ id = 'sandbox-workspace-boundary'; path = 'src/Infrastructure/DockerSandboxBackend.cs';
+       old = '$"type=bind,source={workspace},target=/workspace"';
+       new = '$"type=bind,source={Path.GetPathRoot(workspace)},target=/workspace"';
+       expected = 'the Docker command grants only the task worktree, disables network, drops capabilities, and cleans up';
+       suite = 'sandbox-policy' },
+    @{ id = 'sandbox-create-cancellation-cleanup'; path = 'src/Infrastructure/DockerSandboxBackend.cs';
+       old = 'if (createAttempted)'; new = 'if (false && createAttempted)';
+       expected = 'cancellation removes the container so its process tree cannot outlive the task';
+       suite = 'sandbox-policy' },
+    @{ id = 'sandbox-credential-boundary'; path = 'src/Infrastructure/DockerSandboxBackend.cs';
+       old = 'if (request.CredentialTargets is { Length: > 0 })';
+       new = 'if (false && request.CredentialTargets is { Length: > 0 })';
+       expected = 'a task cannot pass host credentials into the Docker backend';
+       suite = 'sandbox-policy' },
+    @{ id = 'sandbox-disappearance-hold'; path = 'src/Infrastructure/FixtureJournal.cs';
+       old = 'run = Append(run, "Task held", reason, target);';
+       new = 'if (backend.Available) run = Append(run, "Task held", reason, target);';
+       expected = 'backend loss durably holds the required task with its missing prerequisite';
+       suite = 'sandbox-policy' },
     @{ id = 'publication-gate'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'if (state.GoalReviewRequired && !(state.Verdicts ?? []).Any(item =>';
        new = 'if (false && state.GoalReviewRequired && !(state.Verdicts ?? []).Any(item =>';
@@ -278,6 +301,8 @@ foreach ($case in @(@{ id = 'baseline' }) + $selectedMutations) {
             @('"' + $dll + '"','--session-search', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } elseif ($case.suite -eq 'isolation') {
             @('"' + $dll + '"','--isolation', '"' + (Join-Path $directory.FullName 'fixture') + '"')
+        } elseif ($case.suite -eq 'sandbox-policy') {
+            @('"' + $dll + '"','--sandbox-policy', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } elseif ($case.suite -eq 'goal-judge') {
             @('"' + $dll + '"','--goal-judge', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } elseif ($case.suite -eq 'tool-results') {

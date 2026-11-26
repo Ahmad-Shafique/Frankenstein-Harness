@@ -15,8 +15,9 @@ internal static class ProjectExecutionWorkflow
 
     private sealed record FileValue(string Path, string Content);
 
-    public static async Task<bool> RunAsync(FixtureRun run, FixtureJournal journal,
-        Func<ProviderConnection, IModelConnection> connect, string scratch, CancellationToken cancellationToken, string? hold = null)
+    public static async Task<ProjectExecutionOutcome> RunAsync(FixtureRun run, FixtureJournal journal,
+        Func<ProviderConnection, IModelConnection> connect, string scratch, CancellationToken cancellationToken,
+        string? hold = null, ISandboxExecutionBackend? sandboxBackend = null)
     {
         if (!run.ProjectPlanning || !run.ProjectExecution || run.Project is not { } project ||
             run.Models is not { Workers.Length: > 0 } profile || run.RunProviders is not { Length: > 0 } providers ||
@@ -24,6 +25,16 @@ internal static class ProjectExecutionWorkflow
             journal.SavedPlan() is not { Length: > 0 } plan)
             throw new InvalidOperationException("The project execution snapshot is incomplete.");
         ValidateCheck(check);
+
+        var requiredTarget = journal.IsolationRequirements()
+            .Where(item => item.Value == IsolationRequirement.Required)
+            .Select(item => item.Key)
+            .FirstOrDefault(target => plan.Any(task => $"task:{task.Id}" == target));
+        if (requiredTarget != null && journal.TaskIsolationHoldReason(requiredTarget, check.SandboxImage) is { } holdReason)
+        {
+            journal.RecordSandboxHold(requiredTarget, holdReason);
+            return ProjectExecutionOutcome.Held;
+        }
 
         var connections = providers.Select(connect).ToArray();
         var catalog = new ModelCatalog();
@@ -140,17 +151,18 @@ internal static class ProjectExecutionWorkflow
                         connect, cancellationToken);
                     if (revised)
                         return await RunAsync(journal.Snapshot() ?? run, journal, connect, scratch,
-                            cancellationToken, hold);
+                            cancellationToken, hold, sandboxBackend);
                 }
-                return false;
+                return ProjectExecutionOutcome.Rejected;
             }
         }
 
         var current = await CodingRun.Git(project.Root, "rev-parse", "--verify", integrationRef);
-        if (!await RunFinalCheckAsync(project.Root, scratch, run.Id, current, check, journal, cancellationToken))
-            return false;
+        if (!await RunFinalCheckAsync(project.Root, scratch, run.Id, current, check, journal, cancellationToken,
+                sandboxBackend, requiredTarget))
+            return ProjectExecutionOutcome.Rejected;
         journal.RecordCodingEvent($"project plan integrated {current}");
-        return true;
+        return ProjectExecutionOutcome.Completed;
 
         async Task WorkAsync(string tree, PlannedTask assigned, ModelRoute workerRoute, string actionTarget,
             Func<Func<Task>, Task> waitWithoutSlot, CandidateRepairContext? repair = null)
@@ -322,6 +334,14 @@ internal static class ProjectExecutionWorkflow
 
     private static void ValidateCheck(ProjectCheck check)
     {
+        if (check.SandboxImage != null)
+        {
+            if (!DockerSandboxBackend.ValidImageReference(check.SandboxImage) ||
+                string.IsNullOrWhiteSpace(check.Executable) || check.Executable.Any(char.IsControl) ||
+                check.Arguments == null || check.Arguments.Any(argument => argument == null || argument.Any(char.IsControl)))
+                throw new InvalidDataException("Choose a valid sandbox image and command for the project check.");
+            return;
+        }
         if (!Path.IsPathFullyQualified(check.Executable) || !File.Exists(check.Executable) ||
             !string.Equals(Path.GetExtension(check.Executable), ".exe", StringComparison.OrdinalIgnoreCase) ||
             check.Arguments == null || check.Arguments.Any(argument => argument == null))
@@ -329,7 +349,8 @@ internal static class ProjectExecutionWorkflow
     }
 
     internal static async Task<bool> RunFinalCheckAsync(string repository, string scratch, Guid runId,
-        string revision, ProjectCheck check, FixtureJournal journal, CancellationToken cancellationToken)
+        string revision, ProjectCheck check, FixtureJournal journal, CancellationToken cancellationToken,
+        ISandboxExecutionBackend? sandboxBackend = null, string? requiredTarget = null)
     {
         var tree = FinalCheckTreePath(runId);
         await PrepareFinalCheckTreeAsync(repository, runId, tree);
@@ -341,12 +362,37 @@ internal static class ProjectExecutionWorkflow
             timeout.CancelAfter(TimeSpan.FromMinutes(2));
             try
             {
-                var start = SupervisedProcess.StartInfo(check.Executable, tree, check.Arguments);
-                var result = await SupervisedProcess.RunAsync(start, timeout.Token);
+                SandboxExecutionResult? sandboxResult = null;
+                var discovered = check.SandboxImage == null ? null : journal.SandboxBackends()
+                    .FirstOrDefault(item => item.Id == "docker" && item.Available &&
+                        (item.Configuration == null || item.Configuration == check.SandboxImage));
+                var useSandbox = sandboxBackend != null && check.SandboxImage != null && discovered != null;
+                if (requiredTarget != null && !useSandbox)
+                {
+                    var unavailable = discovered ?? new SandboxBackend("docker", false,
+                        ["required sandbox image is not available"], check.SandboxImage);
+                    throw new SandboxBackendUnavailableException(
+                        $"Docker sandbox for {requiredTarget} is unavailable.", unavailable, requiredTarget);
+                }
+                if (useSandbox)
+                    sandboxResult = await sandboxBackend!.ExecuteAsync(new SandboxExecutionRequest(
+                        requiredTarget ?? "task:project-check", tree, tree, check.SandboxImage!,
+                        check.Executable, check.Arguments, NetworkAccess: false, CredentialTargets: [], ProcessLimit: 64),
+                        timeout.Token);
+                else if (check.SandboxImage != null)
+                {
+                    var missing = journal.SandboxBackends().FirstOrDefault(item => item.Id == "docker")?.MissingPrerequisites ??
+                        ["sandbox backend has not been discovered"];
+                    journal.RecordCodingEvent($"optional sandbox unavailable for final project check ({string.Join("; ", missing)}); running on coordinator host");
+                }
+                var result = sandboxResult == null
+                    ? await SupervisedProcess.RunAsync(SupervisedProcess.StartInfo(check.Executable, tree, check.Arguments), timeout.Token)
+                    : new GitResult(sandboxResult.ExitCode, sandboxResult.Output, sandboxResult.Error);
                 var head = await CodingRun.Git(tree, "rev-parse", "HEAD");
                 var dirty = (await CodingRun.Git(tree, "status", "--porcelain")).Length != 0;
                 var passed = result.ExitCode == 0 && head == revision && !dirty;
                 journal.RecordCodingEvent($"final project check {revision} exit {result.ExitCode}" +
+                    (sandboxResult != null ? " sandbox docker" : "") +
                     (dirty ? " changed the verification worktree" : "") + (head != revision ? " changed HEAD" : ""));
                 return passed;
             }
@@ -581,3 +627,5 @@ internal static class ProjectExecutionWorkflow
         return fullPath.StartsWith(fullRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
     }
 }
+
+internal enum ProjectExecutionOutcome { Completed, Rejected, Held }

@@ -1,0 +1,44 @@
+{
+  "runId": "4ae464c9-5461-4237-892b-0ccde8c6ef94",
+  "baseCommit": "0d101fb347e786e43cfbab74c40936b79f4ed683",
+  "finalCommit": "b751ce1ddeb4d2d34d1836085e048086346114d8",
+  "checkoutStatus": "?? local-only.txt",
+  "checkoutHash": "3C87F2E623AA406DA2ED56384EAAC56567544F9B5D97F9209AABD7161CCB7265",
+  "heldBeforeRecovery": true,
+  "workerCallsBeforeRecovery": 0,
+  "sandbox": {
+    "Target": "task:build",
+    "Image": "mcr.microsoft.com/dotnet/sdk:9.0",
+    "Executable": "/bin/sh",
+    "Arguments": [
+      "-c",
+      "test -f people.csv"
+    ],
+    "NetworkAccess": false,
+    "ProcessLimit": 64
+  },
+  "eventKinds": [
+    "Goal",
+    "Coding",
+    "Plan accepted",
+    "Automatic worker limit",
+    "Sandbox backend discovered",
+    "Task isolation configured",
+    "Execution queued",
+    "Task held",
+    "Sandbox backend discovered",
+    "Coding",
+    "Coding",
+    "Tool intent",
+    "Approval Allowed",
+    "Tool settled",
+    "Worker candidate ready",
+    "Coding",
+    "Task integration intent",
+    "Task integration published",
+    "Coding",
+    "Coding",
+    "Coding",
+    "Coding"
+  ]
+}

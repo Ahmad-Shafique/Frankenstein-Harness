@@ -1,0 +1,24 @@
+PASS a required-isolation task is held with a stated reason before any backend is discovered
+PASS a discovered backend with missing prerequisites keeps the task held and names them
+PASS an available discovered backend releases the held task for dispatch
+PASS an optional-isolation task proceeds without a backend
+PASS clearing the requirement releases a task even with no available backend
+PASS isolation requirements and discovered backends persist across reopen
+PASS a sandbox backend disappearing is recorded as a durable event
+PASS the required-isolation task is held again with the disappearance as the reason
+PASS the backend returning releases the required-isolation task again
+PASS Docker discovery checks the selected engine, Linux mode, context, and local image
+PASS the Docker command grants only the task worktree, disables network, drops capabilities, and cleans up
+PASS a working directory outside the task workspace is denied
+PASS a task cannot grant network access to the Docker backend
+PASS a task cannot pass host credentials into the Docker backend
+PASS out-of-scope filesystem, network, and credential requests fail before starting Docker
+PASS cancellation removes the container so its process tree cannot outlive the task
+PASS cancellation during container creation is surfaced
+PASS cancellation attempts cleanup by the assigned container name even before its ID returns
+PASS an unreachable Docker engine is returned as an explicit missing prerequisite
+PASS a Docker engine that disappears during container startup is surfaced as unavailable
+PASS backend disappearance preserves the task target and attempts container cleanup
+PASS backend loss durably holds the required task with its missing prerequisite
+PASS the public project flow holds required isolation, resumes after discovery, checks in scope, and preserves checkout state
+PASS the product journal records the hold, backend recovery, and isolated final build once

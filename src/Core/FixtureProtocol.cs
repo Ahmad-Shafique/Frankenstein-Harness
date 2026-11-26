@@ -33,7 +33,7 @@ public sealed record ProviderConnection(string Id, string CredentialTarget, stri
 public sealed record ProviderCatalogStatus(string Id, CatalogSnapshot? Snapshot, string? Failure);
 
 public sealed record ProjectTextEdit(string Path, string Before, string After, string? Instruction = null, string? RequiredText = null, ProjectCheck? Check = null);
-public sealed record ProjectCheck(string Executable, string[] Arguments);
+public sealed record ProjectCheck(string Executable, string[] Arguments, string? SandboxImage = null);
 public sealed record ProjectSelection(string Directory, string Revision);
 public sealed record ProjectContext(string Root, string BaseCommit, bool HasLocalEdits);
 
@@ -83,7 +83,7 @@ public sealed record WorkflowSchedule(Guid Id, string WorkflowName, DateTimeOffs
 
 public enum IsolationRequirement { None, Optional, Required }
 
-public sealed record SandboxBackend(string Id, bool Available, string[] MissingPrerequisites);
+public sealed record SandboxBackend(string Id, bool Available, string[] MissingPrerequisites, string? Configuration = null);
 
 public sealed record AssistanceSession(Guid Id, Guid RunId, string Tool, string Scope, long Generation,
     string Owner, string[] KnownReferences, DateTimeOffset CreatedAt, DateTimeOffset? ClosedAt = null,

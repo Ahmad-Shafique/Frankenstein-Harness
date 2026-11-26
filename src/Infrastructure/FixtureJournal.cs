@@ -180,7 +180,7 @@ public sealed class FixtureJournal
                 Save(state with
                 {
                     Run = run, WorkerLimit = state.WorkerLimitManual ? state.WorkerLimit : 2, Plan = null, FinalIntegration = null, FinalPublished = false, FormatIntegration = null, FormatPublished = false, TaskPublications = null, WorkerCandidates = null,
-                    Bindings = null, TokenBudget = bounds == null ? null : new(bounds.TokenLimit, 0), Receipts = new(state.Receipts) { [command.Id] = launch }
+                    Bindings = null, IsolationRequirements = null, TokenBudget = bounds == null ? null : new(bounds.TokenLimit, 0), Receipts = new(state.Receipts) { [command.Id] = launch }
                 });
                 return launch;
             }
@@ -258,7 +258,7 @@ public sealed class FixtureJournal
                 {
                     Run = run, WorkerLimit = state.WorkerLimitManual ? state.WorkerLimit : 2, Plan = null, FinalIntegration = null, FinalPublished = false,
                     FormatIntegration = null, FormatPublished = false, TaskPublications = null, WorkerCandidates = null,
-                    Bindings = null, TokenBudget = new(bounds.TokenLimit, 0),
+                    Bindings = null, IsolationRequirements = null, TokenBudget = new(bounds.TokenLimit, 0),
                     Receipts = new(state.Receipts) { [command.Id] = launch }
                 });
                 return launch;
@@ -278,13 +278,31 @@ public sealed class FixtureJournal
                 if (state.Plan.Any(task => task.Files is not { Count: > 0 }))
                     return new("Every task must declare its tracked file ownership before dispatch.", run);
                 if (!TryParseProjectCheck(text, out var check))
-                    return new("Use /execute-plan \"<absolute .exe path>\" [arguments...]. The executable runs with the coordinator user's permissions.", run);
+                    return new("Use /execute-plan \"<absolute .exe path>\" [arguments...] or /execute-plan --sandbox <image> <command> [arguments...].", run);
+                if (check!.SandboxImage == null && (state.IsolationRequirements ?? []).Any(item =>
+                        item.Value == IsolationRequirement.Required && state.Plan.Any(task => item.Key == $"task:{task.Id}")))
+                    return new("Required-isolation tasks need /execute-plan --sandbox <image> <command> [arguments...].", run);
                 run = Append(run with { ProjectExecution = true, ExecutionCheck = check }, "Execution queued",
                     $"{state.Plan.Length} tasks · check {check!.Executable}");
                 var launch = new Reply("Project plan execution queued. Each worker proposal will wait for approval.", run,
                     Project: run.Project, Plan: state.Plan);
                 Save(state with { Run = run, Receipts = new(state.Receipts) { [command.Id] = launch } });
                 return launch;
+            }
+            if (text == "/isolation" || text.StartsWith("/isolation ", StringComparison.Ordinal))
+            {
+                var values = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (values.Length != 3 || values[1].Length <= 5 || !values[1].StartsWith("task:", StringComparison.Ordinal) ||
+                    !Enum.TryParse<IsolationRequirement>(values[2], true, out var requirement) || !Enum.IsDefined(requirement))
+                    return new("Use /isolation task:<accepted-task-id> required|optional|none.", run);
+                if (run is not { ProjectPlanning: true, Steps: < 20, ProjectExecution: false } ||
+                    state.Plan?.Any(task => task.Id == values[1][5..]) != true)
+                    return new("Isolation can be set only for a task in the current accepted plan before execution is queued.", run);
+                SetTaskIsolation(values[1], requirement);
+                run = Append(state.Run!, "Task isolation configured", $"{values[1]} · {requirement}", values[1]);
+                var configured = new Reply($"Isolation for {values[1]} set to {requirement}.", run, Plan: state.Plan);
+                Save(state with { Run = run, Receipts = new(state.Receipts) { [command.Id] = configured } });
+                return configured;
             }
             if (text == "/profile" || text.StartsWith("/profile ", StringComparison.Ordinal))
                 return ModelProfile(command.Id, text, run, application: false);
@@ -295,7 +313,8 @@ public sealed class FixtureJournal
             if (text == "/charge" || text.StartsWith("/charge ", StringComparison.Ordinal))
                 return ReconcileCharge(command.Id, text, run);
             if (text == "/help")
-                return new("/goal <text>, /run-csv, /run-csv-live, /plan-project <goal>, /execute-plan \"<absolute .exe>\" [args], /status, /tasks, /task <id>, /workers, /estimate task:<id> <remaining-minutes>, /estimate-review task:<id> <remaining-minutes>, /deadline, /planning, /usage, /price [list|history|set], /charge <attempt> <amount> <currency>, /report, /budget, /models, /model, /profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /app-profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /providers, /provider add-deepseek|add-deepseek-manual|add-zai <id> <credential-target>, /provider add|add-manual <factory> <id> <credential-target>, /provider set-models <id> [models], /provider capacity <id> <1..20|none>, /provider refresh <id>, /extension list|skills|skill load <contribution-id>|enable|disable|trust|untrust|deny|import|changes, /assist start|observe|navigate|click|upload|download|send|capture|takeover|release|reconnect|status|stop, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /undo <id>, /undo apply <id>, /comment <task:id|role> <text>, /comment resolve <id> <evidence>, /comments, /questions, /proposals, /proposal approve <id>, /proposal remove <id>, /proposal edit <id> <text>, /artifacts, /verdicts, /workflows, /search <text>, /help, /steer planner|task:<id> <message>. Use none to clear a fallback; project fallbacks otherwise inherit application settings. Plain text adds direction." + Announced(), run);
+                return new("/goal <text>, /run-csv, /run-csv-live, /plan-project <goal>, /isolation task:<id> required|optional|none, /sandbox discover <image>, /execute-plan \"<absolute .exe>\" [args] or /execute-plan --sandbox <image> <command> [args], /status, /tasks, /task <id>, /workers, /estimate task:<id> <remaining-minutes>, /estimate-review task:<id> <remaining-minutes>, /deadline, /planning, /usage, /price [list|history|set], /charge <attempt> <amount> <currency>, /report, /budget, /models, /model, /profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /app-profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /providers, /provider add-deepseek|add-deepseek-manual|add-zai <id> <credential-target>, /provider add|add-manual <factory> <id> <credential-target>, /provider set-models <id> [models], /provider capacity <id> <1..20|none>, /provider refresh <id>, /extension list|skills|skill load <contribution-id>|enable|disable|trust|untrust|deny|import|changes, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /undo <id>, /undo apply <id>, /comment <task:id|role> <text>, /comment resolve <id> <evidence>, /comments, /questions, /proposals, /proposal approve <id>, /proposal remove <id>, /proposal edit <id> <text>, /artifacts, /verdicts, /workflows, /search <text>, /help, /steer planner|task:<id> <message>. Use none to clear a fallback; project fallbacks otherwise inherit application settings. Plain text adds direction." + Announced(), run);
+                    return new("/goal <text>, /run-csv, /run-csv-live, /plan-project <goal>, /isolation task:<id> required|optional|none, /sandbox discover <image>, /execute-plan \"<absolute .exe>\" [args] or /execute-plan --sandbox <image> <command> [args], /status, /tasks, /task <id>, /workers, /estimate task:<id> <remaining-minutes>, /estimate-review task:<id> <remaining-minutes>, /deadline, /planning, /usage, /price [list|history|set], /charge <attempt> <amount> <currency>, /report, /budget, /models, /model, /profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /app-profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /providers, /provider add-deepseek|add-deepseek-manual|add-zai <id> <credential-target>, /provider add|add-manual <factory> <id> <credential-target>, /provider set-models <id> [models], /provider capacity <id> <1..20|none>, /provider refresh <id>, /extension list|skills|skill load <contribution-id>|enable|disable|trust|untrust|deny|import|changes, /assist start|observe|navigate|click|upload|download|send|capture|takeover|release|reconnect|status|stop, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /undo <id>, /undo apply <id>, /comment <task:id|role> <text>, /comment resolve <id> <evidence>, /comments, /questions, /proposals, /proposal approve <id>, /proposal remove <id>, /proposal edit <id> <text>, /artifacts, /verdicts, /workflows, /search <text>, /help, /steer planner|task:<id> <message>. Use none to clear a fallback; project fallbacks otherwise inherit application settings. Plain text adds direction." + Announced(), run);
             if (text == "/task" || text.StartsWith("/task ", StringComparison.Ordinal))
                 return InspectTask(text, run);
             if (text == "/workers" || text.StartsWith("/workers ", StringComparison.Ordinal))
@@ -3310,6 +3329,7 @@ public sealed class FixtureJournal
     /// <summary>Sets one target's sandbox-isolation requirement; Required holds dispatch until a backend is available.</summary>
     public void SetTaskIsolation(string target, IsolationRequirement requirement)
     {
+        if (!Enum.IsDefined(requirement)) throw new ArgumentOutOfRangeException(nameof(requirement));
         lock (gate)
         {
             var requirements = new Dictionary<string, IsolationRequirement>(
@@ -3320,15 +3340,92 @@ public sealed class FixtureJournal
         }
     }
 
-    /// <summary>Records one explicitly discovered sandbox backend and its missing prerequisites.</summary>
+    /// <summary>Records one explicitly discovered sandbox backend and its missing prerequisites; a
+    /// transition from available to unavailable is a durable event because required-isolation targets
+    /// are held again from that point.</summary>
     public void RecordSandboxBackend(SandboxBackend backend)
+    {
+        lock (gate)
+        {
+            var backends = (state.SandboxBackends ?? []).ToList();
+            var previous = backends.FirstOrDefault(item => item.Id == backend.Id);
+            backends.RemoveAll(item => item.Id == backend.Id);
+            backends.Add(backend);
+            var run = state.Run;
+            if (previous is { Available: true } && !backend.Available && run != null)
+                run = Append(run, "Sandbox backend unavailable",
+                    $"{backend.Id} is no longer available (missing: {string.Join(", ", backend.MissingPrerequisites)}); required-isolation targets are held.", null);
+            if (run != null)
+                run = Append(run, "Sandbox backend discovered",
+                    backend.Available
+                        ? $"{backend.Id} available for {backend.Configuration ?? "the selected image"}."
+                        : $"{backend.Id} unavailable (missing: {string.Join(", ", backend.MissingPrerequisites)}).",
+                    null);
+            Save(state with { SandboxBackends = [.. backends], Run = run });
+        }
+    }
+
+    public Reply RecordSandboxDiscovery(Guid commandId, SandboxBackend backend)
+    {
+        lock (gate)
+        {
+            if (state.Receipts.TryGetValue(commandId, out var saved)) return saved;
+            var backends = (state.SandboxBackends ?? []).ToList();
+            var previous = backends.FirstOrDefault(item => item.Id == backend.Id);
+            backends.RemoveAll(item => item.Id == backend.Id);
+            backends.Add(backend);
+            var run = state.Run;
+            if (run != null && previous is { Available: true } && !backend.Available)
+                run = Append(run, "Sandbox backend unavailable",
+                    $"{backend.Id} is no longer available (missing: {string.Join(", ", backend.MissingPrerequisites)}); required-isolation targets are held.", null);
+            if (run != null)
+                run = Append(run, "Sandbox backend discovered",
+                    backend.Available
+                        ? $"{backend.Id} available for {backend.Configuration ?? "the selected image"}."
+                        : $"{backend.Id} unavailable (missing: {string.Join(", ", backend.MissingPrerequisites)}).",
+                    null);
+            var reply = new Reply(backend.Available
+                ? $"Docker sandbox is available for image {backend.Configuration}."
+                : $"Docker sandbox is unavailable: {string.Join("; ", backend.MissingPrerequisites)}.", run);
+            Save(state with
+            {
+                SandboxBackends = [.. backends], Run = run,
+                Receipts = new(state.Receipts) { [commandId] = reply }
+            });
+            return reply;
+        }
+    }
+
+    public void RecordSandboxHold(string target, string reason)
+    {
+        lock (gate)
+        {
+            if (state.Run is not { } run) return;
+            var previous = run.Events.LastOrDefault(item => item.Kind == "Task held" && item.Target == target);
+            if (previous?.Text == reason) return;
+            Save(state with { Run = Append(run, "Task held", reason, target) });
+        }
+    }
+
+    public void RecordSandboxExecutionUnavailable(string target, SandboxBackend backend)
     {
         lock (gate)
         {
             var backends = (state.SandboxBackends ?? []).ToList();
             backends.RemoveAll(item => item.Id == backend.Id);
             backends.Add(backend);
-            Save(state with { SandboxBackends = [.. backends] });
+            var run = state.Run;
+            if (run != null)
+            {
+                run = Append(run, "Sandbox backend unavailable",
+                    $"{backend.Id} became unavailable during {target} (missing: {string.Join(", ", backend.MissingPrerequisites)}).", target);
+                if ((state.IsolationRequirements ?? []).GetValueOrDefault(target, IsolationRequirement.None) == IsolationRequirement.Required)
+                {
+                    var reason = $"isolation is required for {target} but {backend.Id} disappeared: {string.Join("; ", backend.MissingPrerequisites)}";
+                    run = Append(run, "Task held", reason, target);
+                }
+            }
+            Save(state with { SandboxBackends = [.. backends], Run = run });
         }
     }
 
@@ -3340,6 +3437,22 @@ public sealed class FixtureJournal
     public Dictionary<string, IsolationRequirement> IsolationRequirements()
     {
         lock (gate) return new(state.IsolationRequirements ?? [], StringComparer.Ordinal);
+    }
+
+    public string? TaskIsolationHoldReason(string target, string? image)
+    {
+        lock (gate)
+        {
+            if ((state.IsolationRequirements ?? []).GetValueOrDefault(target, IsolationRequirement.None) != IsolationRequirement.Required)
+                return null;
+            if (string.IsNullOrWhiteSpace(image))
+                return $"isolation is required for {target} but the execution check has no sandbox image";
+            var backend = (state.SandboxBackends ?? []).FirstOrDefault(item => item.Id == "docker");
+            if (backend is not { Available: true }) return IsolationHoldReason(target);
+            if (backend.Configuration != null && !string.Equals(backend.Configuration, image, StringComparison.Ordinal))
+                return $"isolation is required for {target} but Docker image {image} was not explicitly discovered";
+            return null;
+        }
     }
 
     /// <summary>Returns the hold reason when a target requires isolation and no discovered backend is available.</summary>
@@ -4150,6 +4263,13 @@ public sealed class FixtureJournal
         }
         if (quoted) return false;
         if (started) values.Add(token.ToString());
+        if (values.Count >= 3 && values[0] == "--sandbox" &&
+            DockerSandboxBackend.ValidImageReference(values[1]) &&
+            !string.IsNullOrWhiteSpace(values[2]) && !values[2].Any(char.IsControl))
+        {
+            check = new(values[2], values.Skip(3).ToArray(), values[1]);
+            return true;
+        }
         if (values.Count == 0 || values[0].Contains('"') || !Path.IsPathFullyQualified(values[0]) ||
             !string.Equals(Path.GetExtension(values[0]), ".exe", StringComparison.OrdinalIgnoreCase) ||
             !File.Exists(values[0])) return false;

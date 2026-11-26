@@ -1,0 +1,35 @@
+{
+  "source": "036bd0c1cd8a7f0d75a5f32aa0ccedba5fb9280d",
+  "mutants": [
+    {
+      "id": "sandbox-network-boundary",
+      "baseline": "passed",
+      "status": "killed",
+      "expected": "the Docker command grants only the task worktree, disables network, drops capabilities, and cleans up"
+    },
+    {
+      "id": "sandbox-workspace-boundary",
+      "baseline": "passed",
+      "status": "killed",
+      "expected": "the Docker command grants only the task worktree, disables network, drops capabilities, and cleans up"
+    },
+    {
+      "id": "sandbox-create-cancellation-cleanup",
+      "baseline": "passed",
+      "status": "killed",
+      "expected": "cancellation removes the container so its process tree cannot outlive the task"
+    },
+    {
+      "id": "sandbox-credential-boundary",
+      "baseline": "passed",
+      "status": "killed",
+      "expected": "a task cannot pass host credentials into the Docker backend"
+    },
+    {
+      "id": "sandbox-disappearance-hold",
+      "baseline": "passed",
+      "status": "killed",
+      "expected": "backend loss durably holds the required task with its missing prerequisite"
+    }
+  ]
+}
