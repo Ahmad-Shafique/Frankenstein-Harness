@@ -1,0 +1,21 @@
+{
+  "captured": "2026-11-26",
+  "host": "Windows 10.0.26300",
+  "cli": "Docker 29.9.3",
+  "desktop": "Docker Desktop 4.99.0 (245822)",
+  "engine": "29.9.3",
+  "enginePlatform": "linux/amd64",
+  "context": "desktop-linux",
+  "image": "mcr.microsoft.com/dotnet/sdk:9.0",
+  "imageDigest": "sha256:1dfdb27e9c2c345cb598925ccf6b13719ecfebea8467bd4745c23a3c108cdf84",
+  "liveChecks": [
+    "engine, Linux mode, context and image discovery",
+    "sibling host file read/write denial",
+    "host credential not inherited",
+    "outbound network denied",
+    "cancellation removes container child process tree",
+    "public project flow builds inside container",
+    "original checkout HEAD, status and local edit hash preserved"
+  ],
+  "result": "passed"
+}

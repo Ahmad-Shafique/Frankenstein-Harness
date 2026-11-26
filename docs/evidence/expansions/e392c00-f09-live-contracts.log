@@ -1,0 +1,10 @@
+PASS the live Docker backend discovers the selected Linux engine and local SDK image
+PASS the live Docker backend uses the selected desktop-linux context
+PASS a live container cannot read or write a sibling host path, inherit a host credential, or reach the network
+PASS live denied-access probes preserve the host sentinel and create no outside file
+PASS the live container is launched with one task-workspace mount and the expected host boundaries
+PASS the live cancellation fixture started a child process inside its container
+PASS cancelling the live sandbox surfaces cancellation to its caller
+PASS forced container removal stopped the live child process tree before it could write
+PASS the public product flow builds the disposable project in Docker and preserves the original checkout
+PASS the product build container receives the configured filesystem and process boundaries

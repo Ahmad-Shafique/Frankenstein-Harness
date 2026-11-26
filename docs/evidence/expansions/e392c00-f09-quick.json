@@ -1,0 +1,24 @@
+{
+  "status": "passed",
+  "scope": "Quick",
+  "milestone": "M1",
+  "runId": "a5cd8385ce4142daac548a1113e28b20",
+  "sha": "e392c00a3f1a025f257f287d617aafe16a7ba549",
+  "expectedCommit": "e392c00a3f1a025f257f287d617aafe16a7ba549",
+  "dirty": false,
+  "windows": "Microsoft Windows NT 10.0.26300.0",
+  "started": "2026-11-26T21:32:03.8694074+06:00",
+  "finished": "2026-11-26T21:44:40.9710916+06:00",
+  "commandsPassed": 34,
+  "contractPassAssertions": 505,
+  "buildWarnings": 0,
+  "buildErrors": 0,
+  "evidence": {
+    "mutations": "036bd0c-f09-mutations.json",
+    "liveProduct": "e392c00-f09-live-product.json",
+    "liveContracts": "e392c00-f09-live-contracts.log",
+    "backendLoss": "e392c00-f09-backend-loss-product.json",
+    "liveBuild": "e392c00-f09-live-build.log",
+    "pinnedReceipt": "artifacts/evidence/M1/a5cd8385ce4142daac548a1113e28b20/manifest.json"
+  }
+}

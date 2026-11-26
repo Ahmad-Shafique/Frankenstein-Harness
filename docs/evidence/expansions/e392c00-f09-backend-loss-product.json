@@ -1,0 +1,26 @@
+{
+  "baseCommit": "e289ed9eb80fac6c38dac3ec0db756d5a06a326e",
+  "checkoutStatus": "?? local-only.txt",
+  "checkoutHash": "3C87F2E623AA406DA2ED56384EAAC56567544F9B5D97F9209AABD7161CCB7265",
+  "backendUnavailable": {
+    "Number": 18,
+    "Kind": "Sandbox backend unavailable",
+    "Text": "docker became unavailable during task:build (missing: engine stopped during the final build).",
+    "Target": "task:build",
+    "MessageId": null,
+    "RequestId": null,
+    "ActionId": null,
+    "RecordedAt": "2026-11-26T15:31:02.8366086+00:00"
+  },
+  "taskHeld": {
+    "Number": 20,
+    "Kind": "Task held",
+    "Text": "isolation is required for task:build but no sandbox backend is available (docker (missing: engine stopped during the final build))",
+    "Target": "task:build",
+    "MessageId": null,
+    "RequestId": null,
+    "ActionId": null,
+    "RecordedAt": "2026-11-26T15:31:02.8389937+00:00"
+  },
+  "checkoutPreserved": true
+}
