@@ -1,5 +1,13 @@
 **Milestone 1 is complete.** The [final evidence and acceptance index](evidence/milestone-1/README.md) record 14/14 original requirements and 2/2 supporting items on edf6341. Earlier entries below record the state at the time of each slice.
 
+## Active slice · F01-JOURNEY-DELIVERY
+
+- **Identity:** branch `feature/f04-stale-edit` (rolling expansion branch). F01 slice 2 verified code is `b0ba4cb9c0588330e476fabebd4024936cad4e5b` (`Fan comments out to recipient tasks and mark removed anchors`).
+- **Acceptance (F01 row — acceptance example evidenced at the journal boundary):** (1) the first user journey's instruction fans out to the affected exporter and importer tasks exactly once per recipient while an unrelated task receives none, with delivery and resolution evidence visible after reopen (slices 1–2); (2) an anchor that is no longer planned stays visible for resolution instead of silently relinking, and an unambiguous anchor (durable task ID) carries forward unmarked (slice 2); (3) redelivery after restart replays the stored receipt, producing one effective instruction per worker (slice 2).
+- **Verification:** focused comments suite 12/12 (`artifacts/evidence/M0/f01-journey-20261126/stdout2.log`); dirty fixture-path suite 466 PASS (`artifacts/evidence/M0/f01-journey-fixture-green/contracts.log`); clean Quick/M1 at exactly `b0ba4cb` in `f08a` (34/34, dirty false, 466 contract PASS lines; receipt `../f08a/artifacts/evidence/M1/195fe45397b24bc3bd63255ff86b746b/manifest.json`); `comment-fanout`, `removed-anchor-visibility`, and the retargeted slice-1 `comment-delivery` mutant all killed with passing baselines (reports under `../f08a/artifacts/evidence/M1/f01-mut-*/policy-mutations.json`).
+- **Current limitation:** versioned-diff-hunk and verification-artifact anchors, planner-identified recipient selection, and the desktop walkthrough rendering are capability-column extensions (the visual-acceptance table covers desktop surfaces); the line-move sentence maps to durable task-ID anchors at this boundary.
+- **Next action:** F06's remaining acceptance sentences (schedules — in progress), then F07–F10.
+
 ## Active slice · F03-BOUNDED-CONTEXT
 
 - **Identity:** branch `feature/f04-stale-edit` (rolling expansion branch). F03 slices 2–3 verified code is `53c7271d6a4925a7cc55577390f77f42dd66e005` (`Add cache warming opt-in and unknown cache display`).
