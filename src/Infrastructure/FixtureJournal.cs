@@ -21,7 +21,8 @@ public sealed class FixtureJournal
         ClientSession[]? Clients = null, ToolCatalogEntry[]? ToolCatalog = null,
         BackgroundJob[]? BackgroundJobs = null, bool TelemetryOptIn = false,
         ToolScriptRun[]? ToolScripts = null, bool PermissionCoverageRequired = false,
-        Dictionary<string, string>? ProviderHolds = null, Dictionary<string, bool>? CacheWarmingOptIn = null);
+        Dictionary<string, string>? ProviderHolds = null, Dictionary<string, bool>? CacheWarmingOptIn = null,
+        WorkflowSchedule[]? Schedules = null);
 
     public sealed record WorkerCandidate(string Task, string Base, string Commit, string Worktree);
     public sealed record PlanRevisionSnapshot(int Revision, long PolicyRevision, string RequestId,
@@ -2643,7 +2644,7 @@ public sealed class FixtureJournal
                 planner, worker, reviewer);
             Save(state with
             {
-                Workflows = [.. existing, definition],
+                Workflows = [.. (state.Workflows ?? []), definition],
                 Run = state.Run == null ? null : Append(state.Run, "Workflow saved", $"{name} v{definition.Version}")
             });
             return definition;
@@ -2664,7 +2665,7 @@ public sealed class FixtureJournal
             if (state.Run is { Lifecycle: RunLifecycle.Running or RunLifecycle.Paused } && state.Run.Steps < 20)
                 throw new InvalidOperationException("Finish or cancel the active run before starting a workflow.");
             var run = new FixtureRun(Guid.NewGuid(), $"{definition.Name} v{definition.Version}", 0, [],
-                Staffing: NewRunStaffing());
+                Project: state.Project, Staffing: NewRunStaffing());
             var bindings = new Dictionary<string, ModelBinding>(StringComparer.Ordinal);
             if (definition.Planner != null) bindings["planner"] = new(definition.Planner, null, 0);
             if (definition.Worker != null) bindings["worker"] = new(definition.Worker, null, 0);
@@ -2688,6 +2689,86 @@ public sealed class FixtureJournal
             workQueue?.NotifyChanged();
             return run;
         }
+    }
+
+    /// <summary>Schedules one future occurrence of a saved workflow with an explicit missed-run policy
+    /// ("hold" keeps a blocked occurrence visible for retry; "skip" records it as missed).</summary>
+    public WorkflowSchedule ScheduleWorkflow(string name, DateTimeOffset dueAt, string missedRunPolicy)
+    {
+        lock (gate)
+        {
+            if (missedRunPolicy is not ("hold" or "skip"))
+                throw new InvalidOperationException("Choose a missed-run policy: hold or skip.");
+            if ((state.Workflows ?? []).All(item => item.Name != name))
+                throw new InvalidOperationException($"No saved workflow named {name}.");
+            var schedule = new WorkflowSchedule(Guid.NewGuid(), name, dueAt, missedRunPolicy, "scheduled");
+            Save(state with { Schedules = [.. (state.Schedules ?? []), schedule] });
+            return schedule;
+        }
+    }
+
+    /// <summary>Cancels a scheduled occurrence before it fires; fired, blocked and missed records are history.</summary>
+    public void CancelSchedule(Guid id)
+    {
+        lock (gate)
+        {
+            var schedules = (state.Schedules ?? []).ToArray();
+            var index = Array.FindIndex(schedules, item => item.Id == id);
+            if (index < 0) throw new InvalidOperationException("No matching schedule.");
+            if (schedules[index].Status != "scheduled")
+                throw new InvalidOperationException("Only a scheduled occurrence can be cancelled.");
+            schedules[index] = schedules[index] with { Status = "cancelled" };
+            Save(state with { Schedules = schedules });
+        }
+    }
+
+    /// <summary>
+    /// Fires every due scheduled occurrence exactly once: one occurrence starts one fresh run with the
+    /// definition's own budget and authority. A workflow whose worker provider has no saved credential is
+    /// held visible as blocked (or marked missed under a skip policy) instead of silently starting.
+    /// Restart replays the durable schedule records, so firing again after a restart duplicates nothing.
+    /// </summary>
+    public void FireDueSchedules(DateTimeOffset now)
+    {
+        lock (gate)
+        {
+            var schedules = (state.Schedules ?? []).ToArray();
+            var changed = false;
+            for (var index = 0; index < schedules.Length; index++)
+            {
+                var schedule = schedules[index];
+                if (schedule.Status != "scheduled" || schedule.DueAt > now) continue;
+                var definition = (state.Workflows ?? []).Where(item => item.Name == schedule.WorkflowName)
+                    .MaxBy(item => item.Version);
+                var connectionId = definition?.Worker?.ConnectionId;
+                // Fixture-routed workers are always available; an external worker provider needs its
+                // configured connection (credential) before the occurrence can start.
+                if (connectionId != null && !fixtureRoutes.Any(route => route.ConnectionId == connectionId) &&
+                    (state.Providers ?? []).All(provider => provider.Id != connectionId))
+                {
+                    schedules[index] = schedule with
+                    {
+                        Status = schedule.MissedRunPolicy == "skip" ? "missed" : "blocked",
+                        Detail = $"credential unavailable for {connectionId}; add the provider to fire the occurrence."
+                    };
+                    changed = true;
+                    continue;
+                }
+                var run = default(FixtureRun);
+                if (state.Run is { Steps: < 20, Lifecycle: RunLifecycle.Running or RunLifecycle.Paused })
+                    continue; // one occurrence at a time: a due occurrence waits while a run is active
+                run = StartWorkflow(schedule.WorkflowName);
+                schedules[index] = schedule with { Status = "fired", RunId = run.Id, FiredAt = DateTimeOffset.UtcNow };
+                changed = true;
+            }
+
+            if (changed) Save(state with { Schedules = schedules });
+        }
+    }
+
+    public WorkflowSchedule[] SchedulesSnapshot()
+    {
+        lock (gate) return (state.Schedules ?? []).ToArray();
     }
 
     private Reply InspectWorkflows()

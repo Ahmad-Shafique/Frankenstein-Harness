@@ -71,6 +71,9 @@ public sealed record Artifact(Guid Id, Guid RunId, string Name, long Bytes, stri
 public sealed record WorkflowDefinition(string Name, int Version, PlannedTask[] Tasks, TokenBudget Budget,
     string ContentHash, ModelRoute? Planner = null, ModelRoute? Worker = null, ModelRoute? Reviewer = null);
 
+public sealed record WorkflowSchedule(Guid Id, string WorkflowName, DateTimeOffset DueAt, string MissedRunPolicy,
+    string Status, Guid? RunId = null, DateTimeOffset? FiredAt = null, string? Detail = null);
+
 public enum IsolationRequirement { None, Optional, Required }
 
 public sealed record SandboxBackend(string Id, bool Available, string[] MissingPrerequisites);
