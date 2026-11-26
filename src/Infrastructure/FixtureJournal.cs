@@ -21,7 +21,7 @@ public sealed class FixtureJournal
         ClientSession[]? Clients = null, ToolCatalogEntry[]? ToolCatalog = null,
         BackgroundJob[]? BackgroundJobs = null, bool TelemetryOptIn = false,
         ToolScriptRun[]? ToolScripts = null, bool PermissionCoverageRequired = false,
-        Dictionary<string, string>? ProviderHolds = null);
+        Dictionary<string, string>? ProviderHolds = null, Dictionary<string, bool>? CacheWarmingOptIn = null);
 
     public sealed record WorkerCandidate(string Task, string Base, string Commit, string Worktree);
     public sealed record PlanRevisionSnapshot(int Revision, long PolicyRevision, string RequestId,
@@ -2494,6 +2494,28 @@ public sealed class FixtureJournal
             workQueue?.NotifyChanged();
         }
     }
+
+    /// <summary>Opts one discovered provider in or out of cache warming; enabling an unknown provider is
+    /// refused, so warming never sends requests through an unconfigured connection.</summary>
+    public void SetCacheWarming(string providerId, bool enabled)
+    {
+        lock (gate)
+        {
+            if (state.Run == null) throw new InvalidOperationException("No coding run.");
+            if (enabled && !RunRoutes().Any(route => route.ConnectionId == providerId))
+                throw new InvalidOperationException(
+                    $"Provider {providerId} is not configured for this run; cache warming needs a discovered provider.");
+            var optIn = new Dictionary<string, bool>(state.CacheWarmingOptIn ?? [], StringComparer.Ordinal);
+            if (optIn.TryGetValue(providerId, out var current) && current == enabled) return;
+            optIn[providerId] = enabled;
+            Save(state with { CacheWarmingOptIn = optIn });
+        }
+    }
+
+    /// <summary>Returns whether a provider is opted in for cache warming; callers issue the warm turn
+    /// themselves, so every warm request stays a metered tracked attempt.</summary>
+    public bool CacheWarmingEnabled(string providerId) =>
+        (state.CacheWarmingOptIn ?? []).TryGetValue(providerId, out var enabled) && enabled;
 
     /// <summary>Persists complete content as a referenced artifact next to the journal and returns its descriptor.</summary>
     public Artifact SaveArtifact(string name, string content, string? note = null)

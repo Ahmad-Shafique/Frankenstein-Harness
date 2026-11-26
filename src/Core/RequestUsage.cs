@@ -133,8 +133,8 @@ public static class UsageText
         $" · input {usage.Input?.ToString() ?? "unavailable"}, output {usage.Output?.ToString() ?? "unavailable"}" +
         $" · sources {(usage.Sources.Length == 0 ? "unavailable" : string.Join(", ", usage.Sources))}" +
         $" · reported total {Available(usage.TokenDetails?.ProviderTotal)}" +
-        $" · cache hits in input {Available(usage.TokenDetails?.CacheHitsIncludedInInput)}" +
-        $" · cache misses in input {Available(usage.TokenDetails?.CacheMissesIncludedInInput)}" +
+        $" · cache hits in input {usage.TokenDetails?.CacheHitsIncludedInInput?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "unknown"}" +
+        $" · cache misses in input {usage.TokenDetails?.CacheMissesIncludedInInput?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "unknown"}" +
         $" · reasoning in output {Available(usage.TokenDetails?.ReasoningIncludedInOutput)}" +
         $" · {Cost(usage.Cost)}";
 

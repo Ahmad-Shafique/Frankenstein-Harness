@@ -68,6 +68,50 @@ internal static class ArtifactContracts
         check(reopenedArtifact != null && reopenedArtifact.Id == artifact.Id &&
             reopened.LoadArtifact(reopenedArtifact.Id) == original,
             "the artifact reference and its complete content survive a journal reopen");
+
+        // A provider that does not report cache metadata displays unknown rather than unavailable.
+        var unknownCache = new UsageSummary(1, 1, 0, 0, 0, 0, 120, 40, ["scripted"]);
+        check(UsageText.Detailed(unknownCache).Contains("cache hits in input unknown", StringComparison.Ordinal) &&
+            UsageText.Detailed(unknownCache).Contains("cache misses in input unknown", StringComparison.Ordinal),
+            "a provider with unknown cache metadata displays unknown");
+
+        // Switch a task with a very large build log to a smaller model mid-task: the next turn compacts
+        // against the new target's window, keeps the failure and the pending user correction, and the
+        // original log stays retrievable as the referenced artifact.
+        var switchDirectory = Path.Combine(directory, "switch", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(switchDirectory);
+        var switchJournal = new FixtureJournal(switchDirectory, coding: true);
+        switchJournal.StartCoding();
+        switchJournal.ConfigureBudget(new(10_000, 100));
+        switchJournal.SavePlan([new PlannedTask("export", "Write the export", [], "Export preserves the quoted public CSV format.")]);
+        var largeRoute = new ModelRoute("large-context", "worker-v1");
+        var largeConnection = new ScriptedConnection(largeRoute.ConnectionId, largeRoute.ModelId, input =>
+        {
+            Interlocked.Increment(ref dispatches);
+            prompt = input;
+            return "ready";
+        }, contextWindow: 8_000, maxOutputTokens: 100);
+        await catalog.RefreshAsync(largeConnection);
+        switchJournal.SetCatalog([route, largeRoute]);
+        var switchRouter = new ModelRouter(catalog, [largeConnection, connection]);
+        var switchTurns = new TrackedModelTurns(switchRouter, switchJournal,
+            new ProviderRunBounds(10_000, 100), "Return one JSON array.");
+        var (largeActual, _) = await switchTurns.TurnAsync(largeRoute, original, "worker", "export");
+        check(largeActual == largeRoute && prompt!.Contains("buildLog", StringComparison.Ordinal) &&
+            (switchJournal.Execute(new(Guid.NewGuid(), "/artifacts")).Artifacts ?? []).Length == 0,
+            "the large-window turn carries the full build log without compaction");
+        check(switchJournal.Execute(new(Guid.NewGuid(), "/model task:export small-context/planner-v1")).Message.Contains("queued", StringComparison.Ordinal),
+            "the task switches to the smaller model for its next turn");
+        var (_, smallTurn) = await switchTurns.TurnAsync(largeRoute, original, "worker", "export", compactInput: _ => compact);
+        var switchedArtifact = (switchJournal.Execute(new(Guid.NewGuid(), "/artifacts")).Artifacts ?? []).SingleOrDefault();
+        check(smallTurn.Text == "ready" && switchedArtifact != null &&
+            switchedArtifact.Sha256 == expectedSha && prompt!.Contains("full input preserved as artifact", StringComparison.Ordinal) &&
+            !prompt.Contains("buildLog", StringComparison.Ordinal) &&
+            prompt.Contains(failure, StringComparison.Ordinal) &&
+            prompt.Contains(pendingCorrection, StringComparison.Ordinal),
+            "the next turn on the smaller model fits, retains the failure and correction, and drops the raw log");
+        check(switchJournal.LoadArtifact(switchedArtifact!.Id) == original,
+            "the original log stays retrievable after the model switch");
     }
 
     private static int dispatches;

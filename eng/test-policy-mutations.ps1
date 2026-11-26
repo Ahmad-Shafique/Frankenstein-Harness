@@ -83,10 +83,20 @@ $mutations = @(
        new = 'if (false && (state.ProviderHolds ?? []).TryGetValue(target, out var heldConnection))';
        expected = 'the disconnected provider''s target waits for reconnection';
        suite = 'provider-reconnection' },
+    @{ id = 'cache-warming-opt-in'; path = 'src/Infrastructure/FixtureJournal.cs';
+       old = '(state.CacheWarmingOptIn ?? []).TryGetValue(providerId, out var enabled) && enabled;';
+       new = 'false && (state.CacheWarmingOptIn ?? []).TryGetValue(providerId, out var enabled) && enabled;';
+       expected = 'an opted-in provider enables cache warming';
+       suite = 'cache-warming' },
     @{ id = 'artifact-preservation'; path = 'src/Coordinator/TrackedModelTurns.cs';
        old = 'var artifact = journal.SaveArtifact("compacted-input", handoffInput, "full input preserved when the handoff exceeded the model context window");';
        new = 'var artifact = journal.SaveArtifact("compacted-input", "", "saved empty instead of the complete input");';
        expected = 'a compacted handoff keeps the complete input as one referenced artifact and sends only the excerpt plus its reference';
+       suite = 'artifacts' },
+    @{ id = 'cache-unknown-display'; path = 'src/Core/RequestUsage.cs';
+       old = 'CacheHitsIncludedInInput?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "unknown"';
+       new = 'CacheHitsIncludedInInput?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "unavailable"';
+       expected = 'a provider with unknown cache metadata displays unknown';
        suite = 'artifacts' },
     @{ id = 'resolved-tool-unblock'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = '(action.Approval == ApprovalDecision.Allowed && !ResolvedToolOutcome(action))';
@@ -244,6 +254,8 @@ foreach ($case in @(@{ id = 'baseline' }) + $selectedMutations) {
             @('"' + $dll + '"','--tool-scripts', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } elseif ($case.suite -eq 'provider-reconnection') {
             @('"' + $dll + '"','--provider-reconnection', '"' + (Join-Path $directory.FullName 'fixture') + '"')
+        } elseif ($case.suite -eq 'cache-warming') {
+            @('"' + $dll + '"','--cache-warming', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } else {
             @('"' + $dll + '"','--critical-policy', '"' + $journal + '"')
         }
