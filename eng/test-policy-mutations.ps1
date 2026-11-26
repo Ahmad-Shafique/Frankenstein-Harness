@@ -126,8 +126,13 @@ $mutations = @(
     @{ id = 'schedule-once-guard'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'if (schedule.Status != "scheduled" || schedule.DueAt > now) continue;';
        new = 'if (schedule.DueAt > now) continue;';
-       expected = 'restarting across a scheduled firing still shows one occurrence and one run';
+       expected = 'a workflow on a credentialed provider fires once the previous run finishes';
        suite = 'workflows' },
+    @{ id = 'proposal-review-gate'; path = 'src/Infrastructure/FixtureJournal.cs';
+       old = 'if (proposals[index].Status != "pending")';
+       new = 'if (false && proposals[index].Status != "pending")';
+       expected = 'a removed proposal cannot become an instruction';
+       suite = 'proposals' },
     @{ id = 'search-provenance'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'matches.Add($"event {item.Number} at {item.RecordedAt:HH:mm:ss} ({item.Kind}): {item.Text}" +';
        new = 'matches.Add(item.Text +';
@@ -271,6 +276,8 @@ foreach ($case in @(@{ id = 'baseline' }) + $selectedMutations) {
             @('"' + $dll + '"','--provider-reconnection', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } elseif ($case.suite -eq 'cache-warming') {
             @('"' + $dll + '"','--cache-warming', '"' + (Join-Path $directory.FullName 'fixture') + '"')
+        } elseif ($case.suite -eq 'proposals') {
+            @('"' + $dll + '"','--proposals', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } else {
             @('"' + $dll + '"','--critical-policy', '"' + $journal + '"')
         }
