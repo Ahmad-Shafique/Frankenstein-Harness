@@ -103,10 +103,15 @@ $mutations = @(
        new = 'if (false && state.GoalReviewRequired && !(state.Verdicts ?? []).Any(item =>';
        expected = 'final publication is refused before an accepted judge verdict';
        suite = 'goal-judge' },
-    @{ id = 'judge-budget-admission'; path = 'src/Coordinator/GoalJudge.cs';
-       old = 'await new TrackedModelTurns(router, journal, bounds, Instruction)';
-       new = 'await new TrackedModelTurns(router, journal, null, Instruction); _ = bounds;';
+    @{ id = 'judge-budget-admission'; path = 'src/Coordinator/TrackedModelTurns.cs';
+       old = 'return bounds == null ? null : required;';
+       new = 'return null;';
        expected = 'a judge call is refused like any attempt when the run budget is exhausted';
+       suite = 'goal-judge' },
+    @{ id = 'judge-recovery-reconciliation'; path = 'src/Infrastructure/FixtureJournal.cs';
+       old = 'if (!providersConfigured && attempt.BindingTarget != "judge") continue;';
+       new = 'if (!providersConfigured && attempt.BindingTarget != "reconciliation-role") continue;';
+       expected = 'recovery reconciles the uncertain judge dispatch without retry';
        suite = 'goal-judge' },
     @{ id = 'tool-result-delivery'; path = 'src/Coordinator/TrackedModelTurns.cs';
        old = 'input = BuildToolResultTranscript(pendingResults) + "\n\n" + input;';

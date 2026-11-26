@@ -3590,13 +3590,17 @@ public sealed class FixtureJournal
     {
         lock (gate)
         {
-            if (state.Run is not { Steps: < 20, RunProviders: { Length: > 0 } } run) return;
+            var providersConfigured = state.Run is { RunProviders: { Length: > 0 } };
+            if (state.Run is not { Steps: < 20 } run) return;
             var attempts = (state.Attempts ?? []).ToArray();
             for (var index = 0; index < attempts.Length; index++)
             {
                 var attempt = attempts[index];
                 if (attempt.RunId != run.Id || attempt.Outcome is not (AttemptOutcome.Invoked or AttemptOutcome.Unknown))
                     continue;
+                // Provider runs reconcile every uncertain dispatch; fixture-only coding runs reconcile the
+                // judge's read-only review dispatch, whose verdict cannot resume after a crash.
+                if (!providersConfigured && attempt.BindingTarget != "judge") continue;
                 attempts[index] = attempt with { Outcome = AttemptOutcome.Unknown };
                 run = Append(run, "Provider reconciliation required",
                     $"Attempt {attempt.Id:D} has no confirmed result.", attempt.BindingTarget);
