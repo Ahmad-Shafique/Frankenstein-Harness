@@ -3320,15 +3320,22 @@ public sealed class FixtureJournal
         }
     }
 
-    /// <summary>Records one explicitly discovered sandbox backend and its missing prerequisites.</summary>
+    /// <summary>Records one explicitly discovered sandbox backend and its missing prerequisites; a
+    /// transition from available to unavailable is a durable event because required-isolation targets
+    /// are held again from that point.</summary>
     public void RecordSandboxBackend(SandboxBackend backend)
     {
         lock (gate)
         {
             var backends = (state.SandboxBackends ?? []).ToList();
+            var previous = backends.FirstOrDefault(item => item.Id == backend.Id);
             backends.RemoveAll(item => item.Id == backend.Id);
             backends.Add(backend);
-            Save(state with { SandboxBackends = [.. backends] });
+            var run = state.Run;
+            if (previous is { Available: true } && !backend.Available && run != null)
+                run = Append(run, "Sandbox backend unavailable",
+                    $"{backend.Id} is no longer available (missing: {string.Join(", ", backend.MissingPrerequisites)}); required-isolation targets are held.", null);
+            Save(state with { SandboxBackends = [.. backends], Run = run });
         }
     }
 

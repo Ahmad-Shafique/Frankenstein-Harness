@@ -53,6 +53,33 @@ internal static class IsolationContracts
         { reopenedHeld = true; }
         check(reopenedHeld && reopened.SandboxBackends().Single(backend => backend.Id == "docker").Id == "docker",
             "isolation requirements and discovered backends persist across reopen");
+
+        // If isolation is required and its backend disappears, the disappearance is a durable event and
+        // the task is held again with the disappearance as the reason until the backend returns.
+        var disappearDirectory = Path.Combine(directory, "disappear", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(disappearDirectory);
+        var disappear = new FixtureJournal(disappearDirectory, coding: true);
+        disappear.StartCoding();
+        disappear.SetCatalog([model]);
+        disappear.SetTaskIsolation("task:guarded", IsolationRequirement.Required);
+        disappear.RecordSandboxBackend(new SandboxBackend("docker", true, []));
+        _ = BeginSucceededAttempt(disappear, model, "guarded");
+        disappear.RecordSandboxBackend(new SandboxBackend("docker", false, ["engine stopped mid-build"]));
+        check(disappear.Snapshot()!.Events.Any(item => item.Kind == "Sandbox backend unavailable" &&
+                item.Text.Contains("docker", StringComparison.Ordinal) &&
+                item.Text.Contains("engine stopped mid-build", StringComparison.Ordinal)),
+            "a sandbox backend disappearing is recorded as a durable event");
+        var reHeld = false;
+        try { BeginSucceededAttempt(disappear, model, "guarded"); }
+        catch (InvalidOperationException error) when (error.Message.Contains("engine stopped mid-build", StringComparison.Ordinal))
+        { reHeld = true; }
+        check(reHeld && disappear.Snapshot()!.Events.Any(item => item.Kind == "Task held" &&
+                item.Text.Contains("engine stopped mid-build", StringComparison.Ordinal)),
+            "the required-isolation task is held again with the disappearance as the reason");
+        disappear.RecordSandboxBackend(new SandboxBackend("docker", true, []));
+        _ = BeginSucceededAttempt(disappear, model, "guarded");
+        check(disappear.SandboxBackends().Single(backend => backend.Id == "docker").Available,
+            "the backend returning releases the required-isolation task again");
     }
 
     private static ModelAttempt BeginSucceededAttempt(FixtureJournal journal, ModelRoute model, string task)
