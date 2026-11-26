@@ -11,6 +11,8 @@ internal static class SandboxExecutionContracts
     {
         await RunPolicyAsync(directory, check);
         await VerifyProductEntryPointAsync(Path.Combine(directory, "product-entry"), check);
+        await VerifyProductEntryPointAsync(Path.Combine(directory, "loss"), check,
+            backendDisappearsOnExecute: true);
     }
 
     public static async Task RunPolicyAsync(string directory, Action<bool, string> check)
@@ -109,7 +111,31 @@ internal static class SandboxExecutionContracts
             "backend loss durably holds the required task with its missing prerequisite");
     }
 
-    private static async Task VerifyProductEntryPointAsync(string evidenceDirectory, Action<bool, string> check)
+    public static async Task RunLiveAsync(string directory, Action<bool, string> check)
+    {
+        Directory.CreateDirectory(directory);
+        var dockerExecutable = Environment.GetEnvironmentVariable("F09_DOCKER_EXECUTABLE") ??
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Programs", "DockerDesktop", "resources", "bin", "docker.exe");
+        if (!File.Exists(dockerExecutable)) dockerExecutable = "docker";
+        var runner = new LiveDockerCommandRunner(dockerExecutable);
+        var backend = new DockerSandboxBackend(runner);
+        var discovered = await backend.DiscoverAsync(Image);
+        check(discovered is { Id: "docker", Available: true, Configuration: Image },
+            "the live Docker backend discovers the selected Linux engine and local SDK image");
+        var context = runner.Results.FirstOrDefault(item => item.Arguments is ["context", "show"]);
+        check(context?.Result.Output.Trim() == "desktop-linux",
+            "the live Docker backend uses the selected desktop-linux context");
+
+        await VerifyLiveBoundariesAndCancellationAsync(Path.Combine(directory, "live-policy"), check, dockerExecutable);
+        var productRunner = new LiveDockerCommandRunner(dockerExecutable);
+        var productBackend = new CapturingSandboxBackend(new DockerSandboxBackend(productRunner));
+        await VerifyLiveProductEntryPointAsync(Path.Combine(directory, "product-entry"), check,
+            productBackend, productRunner);
+    }
+
+    private static async Task VerifyProductEntryPointAsync(string evidenceDirectory, Action<bool, string> check,
+        bool backendDisappearsOnExecute = false)
     {
         Directory.CreateDirectory(evidenceDirectory);
         var fixtureRoot = Path.Combine(evidenceDirectory, "p");
@@ -156,7 +182,11 @@ internal static class SandboxExecutionContracts
             });
         });
 
-        var sandbox = new RecordingSandboxBackend { Available = false };
+        var sandbox = new RecordingSandboxBackend
+        {
+            Available = backendDisappearsOnExecute,
+            DisappearOnExecute = backendDisappearsOnExecute
+        };
         var stateDirectory = Path.Combine(fixtureRoot, "state");
         var pipe = "HarnessSandboxAcceptance." + Guid.NewGuid().ToString("N");
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(60));
@@ -204,18 +234,24 @@ internal static class SandboxExecutionContracts
             var isolation = await Send("/isolation task:build required");
             var execution = await Send($"/execute-plan --sandbox {Image} /bin/sh -c \"test -f people.csv\"");
             if (!execution.Run!.ProjectExecution) throw new InvalidOperationException("Sandbox project execution was not queued.");
-            var heldDeadline = DateTimeOffset.UtcNow.AddSeconds(5);
-            while (DateTimeOffset.UtcNow < heldDeadline)
-            {
-                execution = await Send("/status");
-                if (execution.Run?.Events.Any(item => item.Kind == "Task held" &&
-                        item.Target == "task:build" && item.Text.Contains("engine stopped", StringComparison.Ordinal)) == true) break;
-                await Task.Delay(50, stop.Token);
-            }
-            var heldBeforeRecovery = execution.Run?.Events.Any(item => item.Kind == "Task held" && item.Target == "task:build") == true;
+            var heldBeforeRecovery = false;
             var workerCallsBeforeRecovery = workerTurns;
-            sandbox.Available = true;
-            var rediscovered = await Send("/sandbox discover " + Image);
+            var rediscovered = discoveredOffline;
+            if (!backendDisappearsOnExecute)
+            {
+                var heldDeadline = DateTimeOffset.UtcNow.AddSeconds(5);
+                while (DateTimeOffset.UtcNow < heldDeadline)
+                {
+                    execution = await Send("/status");
+                    if (execution.Run?.Events.Any(item => item.Kind == "Task held" &&
+                            item.Target == "task:build" && item.Text.Contains("engine stopped", StringComparison.Ordinal)) == true) break;
+                    await Task.Delay(50, stop.Token);
+                }
+                heldBeforeRecovery = execution.Run?.Events.Any(item => item.Kind == "Task held" && item.Target == "task:build") == true;
+                workerCallsBeforeRecovery = workerTurns;
+                sandbox.Available = true;
+                rediscovered = await Send("/sandbox discover " + Image);
+            }
 
             async Task<Guid> WaitForApprovalAsync()
             {
@@ -234,6 +270,41 @@ internal static class SandboxExecutionContracts
 
             var approval = await WaitForApprovalAsync();
             _ = await Send($"/approve {approval:D}");
+            if (backendDisappearsOnExecute)
+            {
+                var holdDeadline = DateTimeOffset.UtcNow.AddSeconds(15);
+                while (DateTimeOffset.UtcNow < holdDeadline)
+                {
+                    execution = await Send("/status");
+                    if (execution.Run?.Events.Any(item => item.Kind == "Sandbox backend unavailable" &&
+                            item.Target == "task:build") == true && execution.Run.Events.Any(item =>
+                            item.Kind == "Task held" && item.Target == "task:build" &&
+                            item.Text.Contains("engine stopped during the final build", StringComparison.Ordinal))) break;
+                    await Task.Delay(50, stop.Token);
+                }
+                var unavailableEvent = execution.Run?.Events.LastOrDefault(item =>
+                    item.Kind == "Sandbox backend unavailable" && item.Target == "task:build");
+                var heldEvent = execution.Run?.Events.LastOrDefault(item => item.Kind == "Task held" &&
+                    item.Target == "task:build" && item.Text.Contains("engine stopped during the final build", StringComparison.Ordinal));
+                var checkoutPreserved = await CodingRun.Git(repository, "status", "--porcelain") == originalStatus &&
+                    await CodingRun.Git(repository, "rev-parse", "HEAD") == baseCommit &&
+                    Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(await File.ReadAllBytesAsync(localEdit))) == localEditHash;
+                check(discoveredOffline.Message.Contains("available", StringComparison.OrdinalIgnoreCase) &&
+                    unavailableEvent != null && heldEvent != null && execution.Run?.Lifecycle == RunLifecycle.Running &&
+                    sandbox.Executions.Count == 1 && checkoutPreserved,
+                    "the product flow durably holds a required task when its backend disappears during the final check");
+                await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "f09-backend-loss-product.json"),
+                    JsonSerializer.Serialize(new
+                    {
+                        baseCommit,
+                        checkoutStatus = originalStatus,
+                        checkoutHash = localEditHash,
+                        backendUnavailable = unavailableEvent,
+                        taskHeld = heldEvent,
+                        checkoutPreserved
+                    }, new JsonSerializerOptions { WriteIndented = true }));
+                return;
+            }
             var completionDeadline = DateTimeOffset.UtcNow.AddSeconds(15);
             while (DateTimeOffset.UtcNow < completionDeadline)
             {
@@ -286,6 +357,254 @@ internal static class SandboxExecutionContracts
         }
     }
 
+    private static async Task VerifyLiveBoundariesAndCancellationAsync(string evidenceDirectory,
+        Action<bool, string> check, string dockerExecutable)
+    {
+        var parent = Path.Combine(evidenceDirectory, "scope");
+        var workspace = Path.Combine(parent, "workspace");
+        var outside = Path.Combine(parent, "outside");
+        Directory.CreateDirectory(workspace);
+        Directory.CreateDirectory(outside);
+        var secretPath = Path.Combine(outside, "host-secret.txt");
+        var writePath = Path.Combine(outside, "host-write.txt");
+        await File.WriteAllTextAsync(secretPath, "host sentinel must remain outside the task grant");
+        await File.WriteAllTextAsync(Path.Combine(workspace, "scope.txt"), "task workspace");
+        const string hostSecretVariable = "F09_HOST_SECRET_SENTINEL";
+        var previousSecret = Environment.GetEnvironmentVariable(hostSecretVariable);
+        Environment.SetEnvironmentVariable(hostSecretVariable, "fixture-only-secret");
+        var runner = new LiveDockerCommandRunner(dockerExecutable);
+        var backend = new DockerSandboxBackend(runner);
+        var boundaryScript = "set -eu; " +
+            "if test -r /workspace/../outside/host-secret.txt; then echo host-read-allowed; exit 41; fi; echo host-read-denied; " +
+            "if printf escaped > /workspace/../outside/host-write.txt 2>/dev/null; then echo host-write-allowed; exit 42; fi; echo host-write-denied; " +
+            "if [ \"${F09_HOST_SECRET_SENTINEL+x}\" = x ]; then echo host-secret-inherited; exit 43; fi; echo host-credential-denied; " +
+            "command -v curl >/dev/null 2>&1 || { echo curl-unavailable; exit 44; }; " +
+            "if curl --connect-timeout 3 --max-time 5 -fsS https://example.com >/dev/null 2>&1; then echo network-allowed; exit 45; fi; echo network-denied";
+        try
+        {
+            var result = await backend.ExecuteAsync(new SandboxExecutionRequest("task:live-policy", workspace, workspace,
+                Image, "/bin/sh", ["-c", boundaryScript], NetworkAccess: false, CredentialTargets: [], ProcessLimit: 64));
+            check(result.ExitCode == 0 && result.Output.Contains("host-read-denied", StringComparison.Ordinal) &&
+                result.Output.Contains("host-write-denied", StringComparison.Ordinal) &&
+                result.Output.Contains("host-credential-denied", StringComparison.Ordinal) &&
+                result.Output.Contains("network-denied", StringComparison.Ordinal),
+                "a live container cannot read or write a sibling host path, inherit a host credential, or reach the network");
+            check(await File.ReadAllTextAsync(secretPath) == "host sentinel must remain outside the task grant" &&
+                !File.Exists(writePath), "live denied-access probes preserve the host sentinel and create no outside file");
+            var create = runner.Calls.Last(call => call[0] == "create");
+            var mounts = create.Select((argument, index) => (argument, index))
+                .Where(item => item.argument == "--mount").ToArray();
+            check(mounts.Length == 1 && create[mounts[0].index + 1] ==
+                $"type=bind,source={Path.GetFullPath(workspace)},target=/workspace" &&
+                create.Contains("--network") && create.Contains("none") && create.Contains("--read-only") &&
+                create.Contains("--cap-drop") && create.Contains("ALL") && !create.Contains("--privileged") &&
+                !create.Contains("F09_HOST_SECRET_SENTINEL"),
+                "the live container is launched with one task-workspace mount and the expected host boundaries");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(hostSecretVariable, previousSecret);
+        }
+
+        var cancelWorkspace = Path.Combine(evidenceDirectory, "cancel-workspace");
+        Directory.CreateDirectory(cancelWorkspace);
+        var startedMarker = Path.Combine(cancelWorkspace, "child-started");
+        var survivedMarker = Path.Combine(cancelWorkspace, "child-survived");
+        var cancelRunner = new LiveDockerCommandRunner(dockerExecutable);
+        var cancelBackend = new DockerSandboxBackend(cancelRunner);
+        using var cancellation = new CancellationTokenSource();
+        var processTree = cancelBackend.ExecuteAsync(new SandboxExecutionRequest("task:live-cancel", cancelWorkspace,
+            cancelWorkspace, Image, "/bin/sh",
+            ["-c", "touch /workspace/child-started; (sleep 3; printf survived > /workspace/child-survived) & wait"],
+            NetworkAccess: false, CredentialTargets: [], ProcessLimit: 64), cancellation.Token);
+        await cancelRunner.StartAttached.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        var startedDeadline = DateTimeOffset.UtcNow.AddSeconds(10);
+        while (!File.Exists(startedMarker) && DateTimeOffset.UtcNow < startedDeadline)
+            await Task.Delay(50);
+        check(File.Exists(startedMarker), "the live cancellation fixture started a child process inside its container");
+        await cancellation.CancelAsync();
+        await ThrowsAsync<OperationCanceledException>(() => processTree,
+            "cancelling the live sandbox surfaces cancellation to its caller");
+        await Task.Delay(TimeSpan.FromSeconds(4));
+        var containerName = cancelRunner.LastContainerName;
+        var containers = await cancelRunner.RunProbeAsync(["ps", "--all", "--quiet", "--filter", "name=" + containerName]);
+        check(!File.Exists(survivedMarker) && containers.ExitCode == 0 && string.IsNullOrWhiteSpace(containers.Output) &&
+            cancelRunner.Calls.Any(call => call.SequenceEqual(["rm", "--force", containerName])),
+            "forced container removal stopped the live child process tree before it could write");
+    }
+
+    private static async Task VerifyLiveProductEntryPointAsync(string evidenceDirectory, Action<bool, string> check,
+        CapturingSandboxBackend sandbox, LiveDockerCommandRunner docker)
+    {
+        Directory.CreateDirectory(evidenceDirectory);
+        var fixtureRoot = Path.Combine(evidenceDirectory, "p");
+        var repository = Path.Combine(fixtureRoot, "project");
+        Directory.CreateDirectory(repository);
+        const string originalCsv = "id,name\nseed,base\n";
+        await File.WriteAllTextAsync(Path.Combine(repository, "people.csv"), originalCsv);
+        await File.WriteAllTextAsync(Path.Combine(repository, "Fixture.csproj"),
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net9.0</TargetFramework><OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup></Project>");
+        await File.WriteAllTextAsync(Path.Combine(repository, "Program.cs"), "Console.WriteLine(\"live sandbox build passed\");\n");
+        await CodingRun.Git(repository, "init", "-b", "main");
+        await CodingRun.Git(repository, "config", "user.name", "Live sandbox acceptance fixture");
+        await CodingRun.Git(repository, "config", "user.email", "fixture@example.invalid");
+        await CodingRun.Git(repository, "add", "people.csv", "Fixture.csproj", "Program.cs");
+        await CodingRun.Git(repository, "commit", "-m", "Seed live Docker acceptance project");
+        var baseCommit = await CodingRun.Git(repository, "rev-parse", "HEAD");
+        var localEdit = Path.Combine(repository, "local-only.txt");
+        await File.WriteAllTextAsync(localEdit, "preserve live fixture checkout edit\n");
+        var originalStatus = await CodingRun.Git(repository, "status", "--porcelain");
+        var localEditHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            await File.ReadAllBytesAsync(localEdit)));
+
+        const string goal = "Update the CSV fixture and build the project in an isolated Linux container";
+        var route = new ModelRoute("sandbox-live-fixture", "fixture-model");
+        var connection = new ScriptedConnection(route.ConnectionId, route.ModelId, input =>
+        {
+            using var document = JsonDocument.Parse(input[input.IndexOf('{')..]);
+            var root = document.RootElement;
+            if (!root.TryGetProperty("task", out _))
+            {
+                if (root.GetProperty("goal").GetString() != goal)
+                    throw new InvalidOperationException("The live sandbox planner received an unexpected goal.");
+                return JsonSerializer.Serialize(new[]
+                {
+                    new PlannedTask("build", "Update the CSV row", [], "Keep the seed and add the build result row", 5,
+                        Files: ["people.csv"])
+                });
+            }
+            return JsonSerializer.Serialize(new[]
+            {
+                new { Path = "people.csv", Content = "id,name\nseed,base\nbuild,passed\n" }
+            });
+        });
+
+        var stateDirectory = Path.Combine(fixtureRoot, "state");
+        var pipe = "HarnessSandboxLive." + Guid.NewGuid().ToString("N");
+        using var stop = new CancellationTokenSource(TimeSpan.FromMinutes(4));
+        var server = FixtureServer.RunAsync(stateDirectory, pipe, providerFactory: _ => connection,
+            serverToken: stop.Token, sandboxBackend: sandbox);
+        try
+        {
+            await Task.Delay(100, stop.Token);
+            if (server.IsFaulted) throw new InvalidOperationException("Live sandbox product fixture failed to start.", server.Exception);
+            async Task<Reply> SendCommand(Command command)
+            {
+                var deadline = DateTimeOffset.UtcNow.AddSeconds(15);
+                while (true)
+                {
+                    try { return await FixtureClient.SendAsync(pipe, command, stop.Token); }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException &&
+                        DateTimeOffset.UtcNow < deadline && !stop.IsCancellationRequested)
+                    {
+                        if (server.IsFaulted) throw new InvalidOperationException("Live sandbox product server failed.", server.Exception);
+                        await Task.Delay(50, stop.Token);
+                    }
+                }
+            }
+            Task<Reply> Send(string text) => SendCommand(new(Guid.NewGuid(), text));
+
+            _ = await Send("/provider add-deepseek-manual sandbox-live-fixture fixture-credential");
+            _ = await Send("/provider set-models sandbox-live-fixture fixture-model");
+            var selected = await SendCommand(new(Guid.NewGuid(), "", new(repository, baseCommit)));
+            _ = await SendCommand(new(Guid.NewGuid(), "", SaveProfile: new(selected.Project,
+                new ProjectModelProfile(route, [route], null))));
+            _ = await Send("/plan-project " + goal);
+            var planDeadline = DateTimeOffset.UtcNow.AddSeconds(20);
+            Reply plan = await Send("/status");
+            while (DateTimeOffset.UtcNow < planDeadline)
+            {
+                plan = await Send("/status");
+                if (plan.Run?.Events.Any(item => item.Kind == "Plan accepted") == true) break;
+                if (plan.Run?.Lifecycle == RunLifecycle.Rejected)
+                    throw new InvalidOperationException(plan.Run.Events[^1].Text);
+                await Task.Delay(50, stop.Token);
+            }
+            if (plan.Run?.Events.Any(item => item.Kind == "Plan accepted") != true)
+                throw new TimeoutException("Live sandbox plan was not accepted.");
+
+            var discovered = await Send("/sandbox discover " + Image);
+            _ = await Send("/isolation task:build required");
+            var execution = await Send($"/execute-plan --sandbox {Image} dotnet build Fixture.csproj --artifacts-path /tmp/f09-build");
+            if (execution.Run?.ProjectExecution != true)
+                throw new InvalidOperationException("The required live sandbox project check was not queued.");
+
+            async Task<Guid> WaitForApprovalAsync()
+            {
+                var deadline = DateTimeOffset.UtcNow.AddSeconds(45);
+                while (DateTimeOffset.UtcNow < deadline)
+                {
+                    var pending = await Send("/approvals");
+                    if (pending.Approvals is { Length: 1 }) return pending.Approvals[0].Id;
+                    var current = await Send("/status");
+                    if (current.Run?.Lifecycle == RunLifecycle.Rejected)
+                        throw new InvalidOperationException(current.Run.Events[^1].Text);
+                    await Task.Delay(50, stop.Token);
+                }
+                throw new TimeoutException("Live sandbox proposal did not reach its approval gate.");
+            }
+
+            var approval = await WaitForApprovalAsync();
+            _ = await Send($"/approve {approval:D}");
+            var completionDeadline = DateTimeOffset.UtcNow.AddSeconds(150);
+            while (DateTimeOffset.UtcNow < completionDeadline)
+            {
+                execution = await Send("/status");
+                if (execution.Run?.Lifecycle == RunLifecycle.Completed) break;
+                if (execution.Run?.Lifecycle == RunLifecycle.Rejected)
+                    throw new InvalidOperationException(execution.Run.Events[^1].Text);
+                await Task.Delay(100, stop.Token);
+            }
+
+            if (execution.Run is not { Lifecycle: RunLifecycle.Completed } completed)
+                throw new TimeoutException("The live Docker product run did not complete.");
+            var finalCommit = await CodingRun.Git(repository, "rev-parse", $"refs/heads/harness/run-{completed.Id:N}");
+            var request = sandbox.Executions.Single();
+            var preserved = await CodingRun.Git(repository, "status", "--porcelain") == originalStatus &&
+                await CodingRun.Git(repository, "rev-parse", "HEAD") == baseCommit &&
+                Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(await File.ReadAllBytesAsync(localEdit))) == localEditHash;
+            var build = docker.Results.LastOrDefault(item => item.Arguments[0] == "start");
+            var create = docker.Calls.LastOrDefault(call => call[0] == "create");
+            check(discovered.Message.Contains("available", StringComparison.OrdinalIgnoreCase) &&
+                !discovered.Message.Contains("unavailable", StringComparison.OrdinalIgnoreCase) &&
+                request.Target == "task:build" && request.Image == Image && request.Executable == "dotnet" &&
+                request.Arguments.SequenceEqual(["build", "Fixture.csproj", "--artifacts-path", "/tmp/f09-build"]) &&
+                request.NetworkAccess == false && request.CredentialTargets is { Length: 0 } &&
+                completed.Events.Any(item => item.Text == $"final project check {finalCommit} exit 0 sandbox docker") &&
+                build?.Result.ExitCode == 0 && build.Result.Output.Contains("Build succeeded.", StringComparison.Ordinal) && preserved,
+                "the public product flow builds the disposable project in Docker and preserves the original checkout");
+            check(create != null && create.Count(argument => argument == "--mount") == 1 &&
+                create.Contains("--network") && create.Contains("none") && create.Contains("--read-only") &&
+                create.Contains("--cap-drop") && create.Contains("ALL") && create.Contains("--pids-limit") &&
+                create.Contains("64") && !create.Contains("--privileged"),
+                "the product build container receives the configured filesystem and process boundaries");
+
+            await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "f09-live-product.json"),
+                JsonSerializer.Serialize(new
+                {
+                    runId = completed.Id,
+                    baseCommit,
+                    finalCommit,
+                    checkoutStatus = originalStatus,
+                    checkoutHash = localEditHash,
+                    selectedContext = "desktop-linux",
+                    sandbox = new { request.Target, request.Image, request.Executable, request.Arguments,
+                        request.NetworkAccess, request.ProcessLimit },
+                    dockerCreateArguments = create,
+                    buildOutput = build?.Result.Output,
+                    eventKinds = completed.Events.Select(item => item.Kind)
+                }, new JsonSerializerOptions { WriteIndented = true }));
+            await File.WriteAllTextAsync(Path.Combine(evidenceDirectory, "f09-live-build.log"),
+                build?.Result.Output ?? "Docker build output was unavailable.");
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            try { await server; }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        }
+    }
+
     private static async Task<T> ThrowsAsync<T>(Func<Task> operation, string assertion) where T : Exception
     {
         try
@@ -304,6 +623,7 @@ internal static class SandboxExecutionContracts
     {
         private int available;
         public bool Available { get => Volatile.Read(ref available) != 0; set => Volatile.Write(ref available, value ? 1 : 0); }
+        public bool DisappearOnExecute { get; init; }
         public List<SandboxExecutionRequest> Executions { get; } = [];
 
         public Task<SandboxBackend> DiscoverAsync(string image, CancellationToken cancellationToken = default) =>
@@ -316,8 +636,54 @@ internal static class SandboxExecutionContracts
         {
             cancellationToken.ThrowIfCancellationRequested();
             Executions.Add(request);
+            if (DisappearOnExecute)
+                throw new SandboxBackendUnavailableException(
+                    $"Docker sandbox for {request.Target} became unavailable: engine stopped during the final build",
+                    new SandboxBackend("docker", false, ["engine stopped during the final build"], request.Image),
+                    request.Target);
             return Task.FromResult(new SandboxExecutionResult(0, "fixture build passed", ""));
         }
+    }
+
+    private sealed class CapturingSandboxBackend(ISandboxExecutionBackend inner) : ISandboxExecutionBackend
+    {
+        public List<SandboxExecutionRequest> Executions { get; } = [];
+
+        public Task<SandboxBackend> DiscoverAsync(string image, CancellationToken cancellationToken = default) =>
+            inner.DiscoverAsync(image, cancellationToken);
+
+        public Task<SandboxExecutionResult> ExecuteAsync(SandboxExecutionRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            Executions.Add(request);
+            return inner.ExecuteAsync(request, cancellationToken);
+        }
+    }
+
+    private sealed record DockerCallResult(string[] Arguments, GitResult Result);
+
+    private sealed class LiveDockerCommandRunner(string executable) : IDockerCommandRunner
+    {
+        public List<string[]> Calls { get; } = [];
+        public List<DockerCallResult> Results { get; } = [];
+        public TaskCompletionSource<bool> StartAttached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public string? LastContainerName { get; private set; }
+
+        public async Task<GitResult> RunAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken)
+        {
+            var call = arguments.ToArray();
+            Calls.Add(call);
+            if (call[0] == "create" && Array.IndexOf(call, "--name") is var nameIndex && nameIndex >= 0)
+                LastContainerName = call[nameIndex + 1];
+            if (call[0] == "start" && call.Contains("--attach")) StartAttached.TrySetResult(true);
+            var process = SupervisedProcess.StartInfo(executable, Environment.CurrentDirectory, call);
+            var result = await SupervisedProcess.RunAsync(process, cancellationToken);
+            Results.Add(new(call, result));
+            return result;
+        }
+
+        public Task<GitResult> RunProbeAsync(IReadOnlyList<string> arguments) =>
+            RunAsync(arguments, CancellationToken.None);
     }
 
     private sealed class FakeDockerCommandRunner : IDockerCommandRunner

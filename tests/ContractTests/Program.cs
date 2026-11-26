@@ -131,6 +131,12 @@ try
         return;
     }
 
+    if (args is ["--sandbox-live", var sandboxLiveDirectory])
+    {
+        await SandboxExecutionContracts.RunLiveAsync(sandboxLiveDirectory, Check);
+        return;
+    }
+
     if (args is ["--goal-judge", var goalJudgeDirectory])
     {
         await GoalJudgeContracts.RunAsync(goalJudgeDirectory, Check);
