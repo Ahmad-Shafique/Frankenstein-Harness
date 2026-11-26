@@ -1,6 +1,6 @@
 **Milestone 1 is complete.** The [final evidence and acceptance index](evidence/milestone-1/README.md) record 14/14 original requirements and 2/2 supporting items on edf6341. Earlier entries below record the state at the time of each slice.
 
-**Current expansion work.** Use the [acceptance register](EXPANSION-STATUS.md) and [parallel worker handoff](PARALLEL-HANDOFF.md) for the two current assignments. The dated entries below describe earlier work.
+**Current plan, 27 November 2026.** Milestone 2 closed with [12/12 accepted expansions](EXPANSION-STATUS.md) on a788109. [Milestone 3](MILESTONE-3.md) is ready to start, with eleven planned acceptance rows. Its register is the source for progress. The entries below preserve earlier build history.
 
 ## Active slice · F07-MEMORY-AND-PROPOSALS
 
