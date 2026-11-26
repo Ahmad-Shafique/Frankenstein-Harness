@@ -10,11 +10,23 @@ if (args is ["fixture-process-leaf"])
     return 0;
 }
 
+if (args is ["f10-browser-host", var debuggerEndpoint, var adapterEventLog])
+    return await F10BrowserHost.RunAsync(debuggerEndpoint, adapterEventLog);
+
+if (args is ["f10-local-target", var targetEvidence, var targetPort] && int.TryParse(targetPort, out var port))
+    return await F10LocalTarget.RunAsync(Path.GetFullPath(targetEvidence), port);
+
 if ((args.Length == 3 || args.Length == 4) && args[0] == "serve" &&
     (args.Length == 3 || args[3] == "--steering-test"))
 {
     CoordinatorProcessLifetime.Bind();
     return await FixtureServer.RunAsync(args[1], args[2], steeringTest: args.Length == 4);
+}
+
+if (args is ["serve", var directory, var pipe, "--assistance-cdp", var assistanceCdp])
+{
+    CoordinatorProcessLifetime.Bind();
+    return await FixtureServer.RunAsync(directory, pipe, assistanceCdp: assistanceCdp);
 }
 
 if (args is ["serve-project-fixture", var fixtureDirectory, var fixturePipe, "--hold-before-ref" or "--hold-after-ref"])
@@ -94,7 +106,7 @@ if (args is ["extension-conformance", var manifestPath])
 
 if (args is not ["fixture"])
 {
-    Console.Error.WriteLine("Usage: Coordinator fixture | probe-deepseek <credential-target> [model-id] | probe-zai <credential-target> [model-id] | extension-conformance <manifest.json> | csv-fixture <repository> <scratch> [--regression|--reject-review] | serve <directory> <pipe> [--steering-test] | serve-csv <state> <pipe> <repository> <scratch> [hold-option] [--steering-test] | send <pipe> <id> <command>");
+    Console.Error.WriteLine("Usage: Coordinator fixture | probe-deepseek <credential-target> [model-id] | probe-zai <credential-target> [model-id] | extension-conformance <manifest.json> | csv-fixture <repository> <scratch> [--regression|--reject-review] | serve <directory> <pipe> [--steering-test|--assistance-cdp <loopback-url>] | serve-csv <state> <pipe> <repository> <scratch> [hold-option] [--steering-test] | send <pipe> <id> <command> | f10-local-target <evidence-dir> <port>");
     return 2;
 }
 

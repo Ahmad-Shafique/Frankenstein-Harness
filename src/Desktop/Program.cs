@@ -8,6 +8,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Microsoft.Win32;
 using Harness.Core;
 using Harness.Infrastructure;
 using Forms = System.Windows.Forms;
@@ -108,6 +109,7 @@ internal static class Program
             BorderBrush = new SolidColorBrush(Color.FromRgb(221, 225, 216)), BorderThickness = new Thickness(0, 0, 0, 1) };
 
         var navigation = new WrapPanel { Margin = new Thickness(8) };
+        Guid? currentRun = null;
         foreach (var label in new[] { "Conversation", "Plan", "Activity" })
         {
             var button = new Button { Content = label, Margin = new Thickness(2), Padding = new Thickness(5, 2, 5, 2) };
@@ -117,6 +119,8 @@ internal static class Program
         usageDetails.Margin = planning.Margin = new Thickness(2);
         navigation.Children.Add(usageDetails);
         navigation.Children.Add(planning);
+        var assistance = new Button { Content = "Assistance", Margin = new Thickness(2), Padding = new Thickness(5, 2, 5, 2) };
+        navigation.Children.Add(assistance);
         var rail = new Border { Child = navigation, Background = new SolidColorBrush(Color.FromRgb(236, 239, 231)) };
         var workspace = new DockPanel();
         DockPanel.SetDock(headerSurface, Dock.Top);
@@ -144,7 +148,6 @@ internal static class Program
         var exiting = false;
         var busy = false;
         var latestEvent = 0;
-        Guid? currentRun = null;
         Command? pending = null;
         Command? projectRequest = null;
 
@@ -269,6 +272,7 @@ internal static class Program
         applicationModels.Click += async (_, _) => await OpenModelSettingsAsync(applicationModels, application: true);
         usageDetails.Click += (_, _) => new UsageWindow(window, pipe).ShowDialog();
         planning.Click += (_, _) => new PlanningWindow(window, pipe).ShowDialog();
+        assistance.Click += (_, _) => new AssistanceWindow(window, pipe, () => currentRun).Show();
         automaticWorkers.Click += async (_, _) => await ExchangeAsync(new Command(Guid.NewGuid(), "/workers auto"), true);
         applyWorkers.Click += async (_, _) =>
         {
@@ -288,7 +292,20 @@ internal static class Program
         };
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         timer.Tick += async (_, _) => await ExchangeAsync(new Command(Guid.NewGuid(), "/status"), false);
+        SessionSwitchEventHandler sessionSwitch = (_, eventArgs) =>
+        {
+            if (eventArgs.Reason != SessionSwitchReason.SessionLock || currentRun is not { } runId) return;
+            _ = window.Dispatcher.BeginInvoke(new Action(async () =>
+                await ExchangeAsync(new Command(Guid.NewGuid(), "/assist lock", ExpectedRunId: runId), false)));
+        };
+        SystemEvents.SessionSwitch += sessionSwitch;
+        app.Exit += (_, _) => SystemEvents.SessionSwitch -= sessionSwitch;
         tray.ContextMenuStrip.Items.Add("Open Harness", null, (_, _) => Open());
+        tray.ContextMenuStrip.Items.Add("Stop browser assistance", null, async (_, _) =>
+        {
+            if (currentRun is { } runId)
+                await ExchangeAsync(new Command(Guid.NewGuid(), "/assist stop", ExpectedRunId: runId), true);
+        });
         tray.ContextMenuStrip.Items.Add("Exit dashboard", null, (_, _) =>
         {
             exiting = true;

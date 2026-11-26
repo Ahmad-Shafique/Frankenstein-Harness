@@ -29,12 +29,26 @@ internal static class AssistanceContracts
 
         journal.ActOnReference(session.Id, "node-3", "read");
         var taken = journal.SetAssistanceOwner(session.Id, "user");
+        var preflightStopped = false;
+        try { journal.ValidateAssistanceInput(session.Id, "node-3"); }
+        catch (InvalidOperationException error) when (error.Message.Contains("user has control", StringComparison.Ordinal))
+        { preflightStopped = true; }
+        check(preflightStopped,
+            "user takeover refuses the next adapter input before it is dispatched");
         var userControl = false;
         try { journal.ActOnReference(session.Id, "node-3", "click"); }
         catch (InvalidOperationException error) when (error.Message.Contains("user has control", StringComparison.Ordinal))
         { userControl = true; }
         check(taken.Owner == "user" && userControl,
             "user takeover stops tool input before the next action");
+
+        var screenLock = journal.SetAssistanceOwner(session.Id, "screen-lock");
+        var screenLockStopped = false;
+        try { journal.ValidateAssistanceInput(session.Id, "node-3"); }
+        catch (InvalidOperationException error) when (error.Message.Contains("screen is locked", StringComparison.Ordinal))
+        { screenLockStopped = true; }
+        check(screenLock.Owner == "screen-lock" && screenLock.Paused && screenLockStopped,
+            "screen lock pauses the session and refuses input before dispatch");
 
         journal.SetAssistanceOwner(session.Id, run.Id.ToString());
         journal.ActOnReference(session.Id, "node-3", "read");

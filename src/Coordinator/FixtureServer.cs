@@ -8,12 +8,13 @@ internal static class FixtureServer
 {
     public static async Task<int> RunAsync(string directory, string pipeName, string? csvRepository = null, string? scratch = null, string? hold = null,
         Func<ProviderConnection, IModelConnection>? providerFactory = null, CancellationToken serverToken = default,
-        bool steeringTest = false)
+        bool steeringTest = false, string? assistanceCdp = null)
     {
         Directory.CreateDirectory(directory);
         using var singleton = new FileStream(
             Path.Combine(directory, "coordinator.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         var journal = new FixtureJournal(directory, csvRepository != null);
+        using var assistance = new AssistanceRuntime(journal, directory, assistanceCdp);
         journal.Register(JournalTextCommands.Tasks(journal));
         var informationalVersion = (System.Reflection.CustomAttributeExtensions.GetCustomAttribute(
                 typeof(FixtureServer).Assembly, typeof(System.Reflection.AssemblyInformationalVersionAttribute))
@@ -73,7 +74,7 @@ internal static class FixtureServer
                     var line = await reader.ReadLineAsync(iteration.Token);
                     if (line != null && JsonSerializer.Deserialize<Command>(line) is { } command)
                     {
-                        var reply = await DispatchCommandAsync(journal, extensions, providers, command, iteration.Token);
+                        var reply = await DispatchCommandAsync(journal, extensions, providers, command, iteration.Token, assistance);
                         if (reply.Run is { Lifecycle: RunLifecycle.Cancelled } cancelled)
                         {
                             if (csvRepository != null) await runStop.CancelAsync();
@@ -97,8 +98,11 @@ internal static class FixtureServer
     }
 
     internal static async Task<Reply> DispatchCommandAsync(FixtureJournal journal, ExtensionRuntime extensions,
-        ProviderCommands providers, Command command, CancellationToken cancellationToken)
+        ProviderCommands providers, Command command, CancellationToken cancellationToken, AssistanceRuntime? assistance = null)
     {
+        if (journal.FindReceipt(command.Id) is { } replay) return replay;
+        var assistanceReply = assistance == null ? null : await assistance.TryExecuteAsync(command, cancellationToken);
+        if (assistanceReply != null) return assistanceReply;
         if (command.SelectProject == null && command.Text.TrimStart().StartsWith("/provider ", StringComparison.Ordinal))
             return await providers.ExecuteAsync(command, cancellationToken);
         var text = command.Text.TrimStart();
@@ -113,7 +117,9 @@ internal static class FixtureServer
             journal.PinExtensions(run.Id);
             if (run.Id != priorRunId) await extensions.RunHooksAsync("run.started", run, cancellationToken);
         }
-        return reply;
+        return command.Text.Trim() == "/status"
+            ? reply with { Assistance = journal.AssistanceSessions() }
+            : reply;
     }
 
     private static async Task RunCodingAsync(FixtureJournal journal, string repository, string scratch, string? hold, bool steeringTest,

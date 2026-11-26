@@ -137,6 +137,12 @@ try
         return;
     }
 
+    if (args is ["--assistance-runtime", var assistanceRuntimeDirectory])
+    {
+        AssistanceScopeContracts.Run(assistanceRuntimeDirectory, Check);
+        return;
+    }
+
     if (args is ["--clients", var clientDirectory])
     {
         ClientContracts.Run(clientDirectory, Check);
@@ -291,6 +297,7 @@ try
         await ProposalContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "proposal-contract"), Check);
         await ToolResultContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "tool-result-contract"), Check);
         AssistanceContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "assistance-contract"), Check);
+        AssistanceScopeContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "assistance-scope-contract"), Check);
         ClientContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "client-contract"), Check);
         await CatalogContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "catalog-contract"), Check);
         await ToolScriptContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "tool-script-contract"), Check);

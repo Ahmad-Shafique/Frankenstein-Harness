@@ -15,7 +15,8 @@ public sealed record Reply(string Message, FixtureRun? Run, UsageSummary? Usage 
     UsageBreakdown? Breakdown = null, RunReport? Report = null, ModelRoute[]? Models = null, ProjectModelProfile? Profile = null,
     ModelBinding? PlannerBinding = null, PlannedTask[]? Plan = null, ModelProfileRevision[]? ProfileHistory = null,
     PlanComment[]? Comments = null, Artifact[]? Artifacts = null, GoalVerdict[]? Verdicts = null,
-    WorkflowDefinition[]? Workflows = null, SideQuestion[]? SideQuestions = null, InstructionProposal[]? Proposals = null);
+    WorkflowDefinition[]? Workflows = null, SideQuestion[]? SideQuestions = null, InstructionProposal[]? Proposals = null,
+    AssistanceSession[]? Assistance = null);
 
 public sealed record ModelFallbackProfile(ModelRoute? Planner = null, ModelRoute? Worker = null, ModelRoute? Reviewer = null);
 public sealed record ProjectModelProfile(ModelRoute? Planner = null, ModelRoute[]? Workers = null, ModelRoute? Reviewer = null,
@@ -85,7 +86,10 @@ public enum IsolationRequirement { None, Optional, Required }
 public sealed record SandboxBackend(string Id, bool Available, string[] MissingPrerequisites);
 
 public sealed record AssistanceSession(Guid Id, Guid RunId, string Tool, string Scope, long Generation,
-    string Owner, string[] KnownReferences, DateTimeOffset CreatedAt, DateTimeOffset? ClosedAt = null);
+    string Owner, string[] KnownReferences, DateTimeOffset CreatedAt, DateTimeOffset? ClosedAt = null,
+    string? TargetId = null, string? Url = null, string? Title = null, bool Paused = false,
+    string? TransferRoot = null, string[]? AllowedSendOrigins = null, string? ArtifactDirectory = null,
+    string[]? ReferenceLabels = null, int? UiActionCount = null);
 
 public sealed record ClientSession(Guid Id, string Device, string Token, bool Revoked, DateTimeOffset RegisteredAt);
 

@@ -168,6 +168,21 @@ $mutations = @(
        new = 'if (false && !session.KnownReferences.Contains(reference, StringComparer.Ordinal))';
        expected = 'a reference selected before navigation is rejected as stale';
        suite = 'assistance' },
+    @{ id = 'assistance-owner-gate'; path = 'src/Infrastructure/FixtureJournal.cs';
+       old = 'if (session.Owner == ''user'')';
+       new = 'if (false && session.Owner == ''user'')';
+       expected = 'user takeover refuses the next adapter input before it is dispatched';
+       suite = 'assistance' },
+    @{ id = 'assistance-screen-lock-gate'; path = 'src/Infrastructure/FixtureJournal.cs';
+       old = 'if (session.Owner == ''screen-lock'')';
+       new = 'if (false && session.Owner == ''screen-lock'')';
+       expected = 'screen lock pauses the session and refuses input before dispatch';
+       suite = 'assistance' },
+    @{ id = 'assistance-transfer-scope'; path = 'src/Coordinator/AssistanceScopePolicy.cs';
+       old = 'if (!candidate.StartsWith(root, StringComparison.OrdinalIgnoreCase))';
+       new = 'if (false && !candidate.StartsWith(root, StringComparison.OrdinalIgnoreCase))';
+       expected = 'an out-of-scope transfer path is refused';
+       suite = 'assistance-runtime' },
     @{ id = 'client-token-guard'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'if (session.Revoked) throw new InvalidOperationException("This device''s access was revoked.");';
        new = 'if (false && session.Revoked) throw new InvalidOperationException("This device''s access was revoked.");';
@@ -264,6 +279,8 @@ foreach ($case in @(@{ id = 'baseline' }) + $selectedMutations) {
             @('"' + $dll + '"','--tool-results', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } elseif ($case.suite -eq 'assistance') {
             @('"' + $dll + '"','--assistance', '"' + (Join-Path $directory.FullName 'fixture') + '"')
+        } elseif ($case.suite -eq 'assistance-runtime') {
+            @('"' + $dll + '"','--assistance-runtime', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } elseif ($case.suite -eq 'clients') {
             @('"' + $dll + '"','--clients', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } elseif ($case.suite -eq 'tool-catalog') {
