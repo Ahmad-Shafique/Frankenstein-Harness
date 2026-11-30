@@ -1,6 +1,6 @@
 # Milestone 3 tactical runbook
 
-**M3-plan-r2 · 30 November 2026.** The [strategy and acceptance register](MILESTONE-3.md) defines the user examples. Use this runbook on any host to carry a claimed slice through its checks. [Build state](BUILD-STATE.md) · [Plan changes](BUILD-PLAN-CHANGES.md) · [Decisions](BUILD-DECISIONS.md)
+**M3-plan-r3 · 30 November 2026 · plan only.** The [strategy and acceptance register](MILESTONE-3.md) defines the user examples. The steps below are ready for a future explicit build request. Plan delivery ends with publication of the plans and their change log. [Build state](BUILD-STATE.md) · [Plan changes](BUILD-PLAN-CHANGES.md) · [Decisions](BUILD-DECISIONS.md)
 
 ## Choose the execution mode
 

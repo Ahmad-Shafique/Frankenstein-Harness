@@ -1,12 +1,12 @@
 # Milestone 3 · Unattended builds, handoffs and operator visibility
 
-**Strategy and acceptance register · M3-plan-r2 · 30 November 2026.** The original Windows release passed 14/14 requirements and 2/2 supporting checks. The cross-harness expansion passed 12/12 acceptance examples on local main at a788109. These are the entry criteria for this milestone. The older M0–M5 labels in build scripts identify verification stages. [Original acceptance receipt](evidence/milestone-1/acceptance-31e22045771e404d9aac76201bfffb11.json) · [Expansion acceptance register](EXPANSION-STATUS.md)
+**Strategy and acceptance register · M3-plan-r3 · 30 November 2026 · plan only.** Implementation and qualification start on a future explicit build request. The original Windows release passed 14/14 requirements and 2/2 supporting checks. The cross-harness expansion passed 12/12 acceptance examples on local main at a788109. These are the entry criteria for this milestone. The older M0–M5 labels in build scripts identify verification stages. [Original acceptance receipt](evidence/milestone-1/acceptance-31e22045771e404d9aac76201bfffb11.json) · [Expansion acceptance register](EXPANSION-STATUS.md)
 
 The user can hand over a goal, close the desktop and return to the same project's conversation, review its changes, and collect a verified deliverable or one actionable decision. A replacement agent can resume from evidence in a fresh checkout. M3-01 through M3-11 retain their original scope. M3-12 through M3-14 cover the project session, Git review and desktop journey. The [tactical runbook](BUILD-RUNBOOK.md), [revision history](BUILD-PLAN-CHANGES.md), [decision register](BUILD-DECISIONS.md) and [build state](BUILD-STATE.md) share this baseline.
 
 ## Acceptance register
 
-**0/14 signed off at r2.** All rows target local `main`. Each status cell holds the tested SHA, integrated SHA and relative link to the passing receipt when signed off. An open row has no sign-off receipt. Record partial, failed and blocked attempts in the slice receipt identified in the runbook. Passing a source check, integrating a commit and qualifying the shipped package are distinct observations.
+**0/14 signed off at r3.** All rows target local `main`. Each status cell holds the tested SHA, integrated SHA and relative link to the passing receipt when signed off. An open row has no sign-off receipt. Record partial, failed and blocked attempts in the slice receipt identified in the runbook. Passing a source check, integrating a commit and qualifying the shipped package are distinct observations.
 
 | ID | Deliverable | Status | Acceptance check |
 |---|---|---|---|

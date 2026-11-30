@@ -6,7 +6,7 @@ Verify the root with `git rev-parse --show-toplevel`. Inspect Git status and wor
 
 Give the next AI this repository at the intended revision, including any checkpoint commit or saved patch with unfinished work. The following handoff works in Codex or another coding assistant.
 
-> Continue Custom Windows Harness from this checkout. Read AGENTS.md and the current handoff at the top of docs/BUILD-STATE.md. Follow its published strategy, tactical runbook, decisions and receipts. Reconcile the working tree and any previous claim, pick one ready slice within my request, run its checks, and leave the tested revision, evidence and next step for the next AI. Use the documented Astra/Luna roles for Codex Software Build. On another host use its available tools and record the actual execution mode.
+> Read AGENTS.md and the current handoff at the top of docs/BUILD-STATE.md in this checkout. Use the published strategy, tactical runbook and decisions. The current handoff is plan only. When I explicitly ask you to build, reconcile outstanding claims, choose one ready slice within that request, run its checks and leave a tested revision, evidence and next step. Use the documented Astra/Luna roles for Codex Software Build. On another host record the actual execution mode.
 
 Discover the project from the checkout. All current plan and receipt paths are relative to its Git root. The [runbook's execution modes](docs/BUILD-RUNBOOK.md#choose-the-execution-mode) explain how a single assistant can carry a slice or several can coordinate ownership. Plans, acceptance and evidence are readable from Git. Private chat history, an installed skill and another machine's worktree paths are optional context for a new contributor.
 

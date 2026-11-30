@@ -19,3 +19,11 @@ This log covers both the [strategy and acceptance register](MILESTONE-3.md) and 
 | Recoverable versions | r1 is `07785ad97f62ca4972c6a4347da19d26fd46e2c0`. Find r2 with `git log -1 --format=%H --grep='^M3-plan-r2$' -- docs/BUILD-PLAN-CHANGES.md`. In either revision, retrieve the pair using `git show <sha>:docs/MILESTONE-3.md` and `git show <sha>:docs/BUILD-RUNBOOK.md`. |
 | Change and decision | The user requested a handoff that supports both Codex with Astra/Luna and other coding assistants. The strategy links the two execution modes. The runbook adds direct assignment and capability reporting, portable claims, evidence and checkout discovery. AGENTS.md supplies the copyable handoff linked from the README. [D03](BUILD-DECISIONS.md) |
 | Impact and verification | S12/S13/S14a can hand back work under their existing checks. S14b collects their results and any packaged observations. Existing claims retain their criteria. Verify in a fresh Git checkout that the handoff resolves, each acceptance ID maps to a slice, and both plan versions are retrievable. A host without native goals can use a recorded, independently verifiable assignment. |
+
+## M3-plan-r3 · 30 November 2026, 15:34 UTC · strategist
+
+| Field | Publication |
+|---|---|
+| Recoverable versions | r2 is `3bad231ed5f2d3a01914a8a5b92a11f665aa26f1`. Find r3 with `git log -1 --format=%H --grep='^M3-plan-r3$' -- docs/BUILD-PLAN-CHANGES.md` and use the two `git show` commands above. |
+| Change and decision | The user clarified that the current task is plan only. The strategy, tactical runbook, handoff and current state now identify a future explicit build request as the starting point for execution. [D04](BUILD-DECISIONS.md) |
+| Impact and verification | All fourteen rows remain open for a future build. The handoff records zero active implementation claims and zero build-owned schedules. Verify the Markdown links, slice coverage and recoverability of the plan versions from the delivered Git revision. |
