@@ -153,11 +153,15 @@ internal static class Program
 
         var sessionList = new ListBox
         {
-            DisplayMemberPath = nameof(SessionItem.Label),
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             BorderThickness = new Thickness(1),
             MinHeight = 80
         };
+        var sessionTextFactory = new FrameworkElementFactory(typeof(TextBlock));
+        sessionTextFactory.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding(nameof(SessionItem.Label)));
+        sessionTextFactory.SetValue(TextBlock.TextWrappingProperty, TextWrapping.Wrap);
+        sessionTextFactory.SetValue(FrameworkElement.MarginProperty, new Thickness(2, 3, 2, 3));
+        sessionList.ItemTemplate = new DataTemplate { VisualTree = sessionTextFactory };
         AutomationProperties.SetName(sessionList, "Workspace sessions");
         ScrollViewer.SetHorizontalScrollBarVisibility(sessionList, ScrollBarVisibility.Disabled);
 
@@ -443,10 +447,16 @@ internal static class Program
 
         bool IsWideEnoughForSideDetail() => window.ActualWidth >= 840;
 
+        bool lastWasNarrow = false;
         void ArrangePanels()
         {
             var sideDetail = IsWideEnoughForSideDetail() && detailVisible;
             var narrow = window.ActualWidth < 660;
+            if (narrow != lastWasNarrow)
+            {
+                lastWasNarrow = narrow;
+                navManuallyToggled = false;
+            }
             if (!navManuallyToggled)
                 navVisible = !narrow;
 
