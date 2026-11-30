@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
@@ -6,15 +7,29 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Harness.Core;
+using Harness.Desktop;
 
+/// <summary>
+/// Renders Conversation, Run Activity, and Accepted Plan lists with per-run incremental replay
+/// so switching between active and archived sessions never collides sequence numbers or loses
+/// scroll/focus state.
+/// </summary>
 internal sealed class WorkspaceTimeline : Grid
 {
     private readonly ListBox conversation = NewList("Conversation");
     private readonly ListBox activity = NewList("Run activity");
     private readonly ListBox plan = NewList("Accepted plan");
-    private Guid? runId;
-    private int eventCount;
+    private readonly SessionReplayTracker replayTracker = new();
+    private readonly Dictionary<Guid, List<RunEvent>> cachedEvents = [];
+    private Guid? displayedRunId;
+    private int renderedEventCount;
     private string[] planRows = [];
+    private ThemePalette palette = new();
+
+    public Control ConversationControl => conversation;
+    public Control ActivityControl => activity;
+    public Control PlanControl => plan;
+    public string ActiveView { get; private set; } = "Conversation";
 
     public WorkspaceTimeline()
     {
@@ -24,55 +39,115 @@ internal sealed class WorkspaceTimeline : Grid
         Show("Conversation");
     }
 
+    public int CursorFor(Guid runId) => replayTracker.CursorFor(runId);
+
+    public void ApplyTheme(ThemePalette next)
+    {
+        palette = next;
+        conversation.Foreground = next.Text;
+        activity.Foreground = next.Text;
+        plan.Foreground = next.Text;
+    }
+
     public void Show(string view)
     {
+        ActiveView = view;
         conversation.Visibility = view == "Conversation" ? Visibility.Visible : Visibility.Collapsed;
         activity.Visibility = view == "Activity" ? Visibility.Visible : Visibility.Collapsed;
         plan.Visibility = view == "Plan" ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    public void Update(FixtureRun run, PlannedTask[]? tasks, bool updatePlan)
+    public void ShowEmpty(string message)
     {
-        if (runId != run.Id)
+        displayedRunId = null;
+        renderedEventCount = 0;
+        planRows = [];
+        conversation.Items.Clear();
+        activity.Items.Clear();
+        plan.Items.Clear();
+        conversation.Items.Add(Text(message));
+        activity.Items.Add(Text("No activity recorded yet."));
+        plan.Items.Add(Text("Waiting for an accepted plan."));
+    }
+
+    public void UpdateSession(Guid runId, RunEvent[] fullEvents, PlannedTask[]? tasks, bool updatePlan)
+    {
+        var switched = displayedRunId != runId;
+        var replay = new SessionEventReplay(runId, fullEvents, fullEvents.Length, Archived: false);
+        var fresh = replayTracker.Apply(replay);
+
+        if (!cachedEvents.TryGetValue(runId, out var history))
         {
-            runId = run.Id;
-            eventCount = 0;
+            history = [];
+            cachedEvents[runId] = history;
+        }
+        foreach (var item in fresh)
+            history.Add(item);
+
+        if (switched)
+        {
+            displayedRunId = runId;
+            renderedEventCount = 0;
             conversation.Items.Clear();
             activity.Items.Clear();
             plan.Items.Clear();
             planRows = [];
         }
 
-        if (run.Events.Length > eventCount)
+        if (history.Count > renderedEventCount)
         {
             var followActivity = AtEnd(activity);
             var followConversation = AtEnd(conversation);
-            foreach (var item in run.Events.Skip(eventCount))
+            foreach (var item in history.Skip(renderedEventCount))
             {
-                activity.Items.Add(Text($"{item.Number}. {item.Kind} · {item.Text}"));
-                if (item.Kind is "Goal" or "Direction recorded")
-                    conversation.Items.Add(Text($"You\n{item.Text}"));
-                else if (item.Kind == "Plan accepted")
-                    conversation.Items.Add(Text($"Planner\nAccepted {item.Text}."));
-                else if (item.Kind is "Planning policy" or "Delivery target" or "Automatic worker limit" or "Task effort estimate")
-                    conversation.Items.Add(Text($"{item.Kind}\n{item.Text}"));
+                var targetTag = string.IsNullOrEmpty(item.Target) ? "" : $" [{item.Target}]";
+                activity.Items.Add(Text($"{item.Number}. {item.Kind}{targetTag} · {item.Text}"));
+                AppendConversationItem(item);
             }
-            eventCount = run.Events.Length;
+            renderedEventCount = history.Count;
             if (followActivity && activity.Items.Count > 0) activity.ScrollIntoView(activity.Items[^1]);
             if (followConversation && conversation.Items.Count > 0) conversation.ScrollIntoView(conversation.Items[^1]);
         }
 
-        if (!updatePlan) return;
+        if (updatePlan || switched)
+            UpdatePlan(history, tasks);
+    }
+
+    public void Update(FixtureRun run, PlannedTask[]? tasks, bool updatePlan) =>
+        UpdateSession(run.Id, run.Events, tasks, updatePlan);
+
+    private void AppendConversationItem(RunEvent item)
+    {
+        if (item.Kind == "Goal")
+            conversation.Items.Add(Text($"Goal\n{item.Text}", boldHeader: true));
+        else if (item.Kind == "Direction recorded")
+        {
+            var recipient = string.IsNullOrEmpty(item.Target) ? "planner" : item.Target;
+            conversation.Items.Add(Text($"You -> {recipient}\n{item.Text}"));
+        }
+        else if (item.Kind == "Plan accepted")
+            conversation.Items.Add(Text($"Planner\nAccepted {item.Text}."));
+        else if (item.Kind is "Model switch queued" or "Model switch applied")
+        {
+            var target = string.IsNullOrEmpty(item.Target) ? "role" : item.Target;
+            conversation.Items.Add(Text($"{item.Kind} ({target})\n{item.Text}"));
+        }
+        else if (item.Kind is "Planning policy" or "Delivery target" or "Automatic worker limit" or "Task effort estimate" or "Coding")
+            conversation.Items.Add(Text($"{item.Kind}\n{item.Text}"));
+    }
+
+    private void UpdatePlan(IReadOnlyList<RunEvent> events, PlannedTask[]? tasks)
+    {
         var rows = (tasks ?? []).Select(task =>
         {
-            var integrated = run.Events.Any(item =>
+            var integrated = events.Any(item =>
                 (item.Kind == "Task integration published" && item.Target == task.Id) ||
                 (item.Kind == "Coding" && item.Text.StartsWith($"integrated {task.Id} ", StringComparison.Ordinal)));
-            var started = run.Events.Any(item => item.Kind == "Coding" &&
+            var started = events.Any(item => item.Kind == "Coding" &&
                 item.Text.StartsWith($"started {task.Id} ", StringComparison.Ordinal));
             var status = integrated ? "Integrated" : started ? "Started" : "Waiting";
             var dependency = task.Prerequisites.Count == 0 ? "" : $" · after {string.Join(", ", task.Prerequisites)}";
-            var revisedRemaining = started || run.Events.Any(item => item.Kind == "Task effort estimate" && item.Target == task.Id);
+            var revisedRemaining = started || events.Any(item => item.Kind == "Task effort estimate" && item.Target == task.Id);
             var estimate = task.EstimatedMinutes is { } minutes
                 ? revisedRemaining ? $" · {minutes} min remaining" : $" · {minutes} min estimated"
                 : "";
@@ -104,16 +179,24 @@ internal sealed class WorkspaceTimeline : Grid
 
     private static ListBox NewList(string name)
     {
-        var list = new ListBox { Background = Brushes.Transparent, BorderThickness = new Thickness(0),
-            HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        var list = new ListBox
+        {
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            HorizontalContentAlignment = HorizontalAlignment.Stretch
+        };
         AutomationProperties.SetName(list, name);
         ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
         return list;
     }
 
-    private static TextBlock Text(string text) => new()
+    private TextBlock Text(string text, bool boldHeader = false) => new()
     {
-        Text = text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 6, 2, 6)
+        Text = text,
+        TextWrapping = TextWrapping.Wrap,
+        Margin = new Thickness(4, 6, 4, 6),
+        Foreground = palette.Text,
+        FontWeight = boldHeader ? FontWeights.SemiBold : FontWeights.Normal
     };
 
     private static bool AtEnd(DependencyObject control)
