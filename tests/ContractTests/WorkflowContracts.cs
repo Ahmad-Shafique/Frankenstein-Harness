@@ -158,5 +158,104 @@ internal static class WorkflowContracts
         catch (InvalidOperationException error) when (error.Message.Contains("missed-run policy", StringComparison.Ordinal))
         { badPolicy = true; }
         check(badPolicy, "a schedule needs an explicit missed-run policy");
+
+        VerifyModelComparison(Path.Combine(directory, "comparison"), check);
+    }
+
+    private static void VerifyModelComparison(string directory, Action<bool, string> check)
+    {
+        Directory.CreateDirectory(directory);
+        var repo = Path.Combine(directory, "repo");
+        Directory.CreateDirectory(repo);
+        RunGit(repo, "init", "-b", "main");
+        RunGit(repo, "config", "user.name", "Harness Test");
+        RunGit(repo, "config", "user.email", "test@example.invalid");
+        File.WriteAllText(Path.Combine(repo, "people.csv"), "id,name\n1,Ada\n");
+        RunGit(repo, "add", "people.csv");
+        RunGit(repo, "commit", "-m", "Seed comparison baseline");
+        var baseCommit = RunGit(repo, "rev-parse", "HEAD").Trim();
+
+        var routeA = new ModelRoute("route-a", "fast-v1");
+        var routeB = new ModelRoute("route-b", "priced-v2");
+        var observedWorktrees = new List<string>();
+        var spec = new ComparisonSpec(
+            Name: "csv-worker-eval",
+            VariableUnderTest: "worker",
+            BaselineCommit: baseCommit,
+            FixturePath: repo,
+            AcceptanceCheck: "people.csv valid",
+            CandidateRoutes: [routeA, routeB],
+            TrialsPerRoute: 3,
+            TotalTokenBudgetCap: 2500);
+
+        // Route A: 1 accepted (priced), 1 failed (fast failure), 1 stopped by budget cap -> denominator MUST be 2 (50%), not 100%!
+        // Route B: 1 accepted with unknown price, 1 failed -> cost/accepted MUST report unknown!
+        var report = ModelComparisonRunner.Run(spec, Path.Combine(directory, "scratch"), reserveTokensPerTrial: 600,
+            (route, trialIndex, worktree) =>
+            {
+                observedWorktrees.Add(worktree);
+                var head = RunGit(worktree, "rev-parse", "HEAD").Trim();
+                if (head != baseCommit) throw new InvalidOperationException("Worktree did not start at pinned baseline.");
+                if (route == routeA)
+                {
+                    var ok = trialIndex == 1;
+                    return new ModelComparisonRunner.TrialOutcome(ok, ok ? 200 : 40, ok ? 0 : 2, ok ? 0 : 1, 600,
+                        0.012m, "USD", "configured-price", ok ? null : "fast failure");
+                }
+                else
+                {
+                    var ok = trialIndex == 1;
+                    return new ModelComparisonRunner.TrialOutcome(ok, 180, 1, 0, 600,
+                        null, null, "unknown", ok ? null : "unpriced failure");
+                }
+            });
+
+        var sumA = report.Summaries.Single(s => s.Route == routeA);
+        var sumB = report.Summaries.Single(s => s.Route == routeB);
+        check(observedWorktrees.Distinct(StringComparer.OrdinalIgnoreCase).Count() == observedWorktrees.Count &&
+              report.StoppedByBudgetCap && report.BudgetCapRespected && report.TotalTokensSpent == 2400 &&
+              sumA.SampleSize == 2 && sumA.AcceptedCount == 1 && sumA.FailedCount == 1 && Math.Abs(sumA.AcceptanceRate - 0.5) < 0.001 &&
+              sumA.TotalRetries == 2 && sumA.TotalHumanInterventions == 1 && sumA.CostPerAcceptedDisplay.Contains("0.0240 USD", StringComparison.Ordinal) &&
+              sumB.HasUnknownPrices && sumB.CostPerAcceptedDisplay.Contains("unknown", StringComparison.Ordinal),
+            "controlled comparison isolates worktrees, caps total spend, includes failures in denominator, and marks unknown prices");
+
+        // Zero accepted trials: neither route can win, no divide-by-zero, fast failure cannot win!
+        var zeroSpec = spec with { Name = "all-failed", TrialsPerRoute = 1, TotalTokenBudgetCap = 2000 };
+        var zeroReport = ModelComparisonRunner.Run(zeroSpec, Path.Combine(directory, "scratch-zero"), reserveTokensPerTrial: 400,
+            (_, _, _) => new ModelComparisonRunner.TrialOutcome(false, 25, 1, 0, 400, 0.005m, "USD", "configured-price", "failed check"));
+        check(zeroReport.Leader.Contains("zero accepted", StringComparison.Ordinal) &&
+              zeroReport.Summaries.All(s => s.AcceptedCount == 0 && s.CostPerAcceptedDisplay.Contains("N/A (0 accepted)", StringComparison.Ordinal)),
+            "zero accepted trials report N/A cost per accepted and prevent a fast failed run from winning");
+
+        // Persist through /compare command and survive journal reopen!
+        var journalDir = Path.Combine(directory, "journal");
+        var journal = new FixtureJournal(journalDir, coding: true);
+        journal.SetCatalog([routeA, routeB]);
+        journal.Execute(new(Guid.NewGuid(), "", SelectProject: new(repo, "HEAD")), new ProjectContext(repo, baseCommit, false));
+        var compareReply = journal.Execute(new(Guid.NewGuid(), $"/compare {routeA.ConnectionId}/{routeA.ModelId} {routeB.ConnectionId}/{routeB.ModelId} 2 2500"));
+        var reopened = new FixtureJournal(journalDir, coding: true);
+        var inspectReply = reopened.Execute(new(Guid.NewGuid(), "/compare"));
+        check(compareReply.Comparison != null && inspectReply.Comparison != null &&
+              inspectReply.Comparison.Id == compareReply.Comparison.Id &&
+              inspectReply.Message.Contains("cost/accepted", StringComparison.Ordinal),
+            "/compare runs two configured routes on the selected project and persists across reopen");
+    }
+
+    private static string RunGit(string directory, params string[] args)
+    {
+        var info = new System.Diagnostics.ProcessStartInfo("git")
+        {
+            WorkingDirectory = directory,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        foreach (var arg in args) info.ArgumentList.Add(arg);
+        using var process = System.Diagnostics.Process.Start(info)!;
+        var output = process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+        if (process.ExitCode != 0) throw new IOException($"git failed: {process.StandardError.ReadToEnd()}");
+        return output;
     }
 }

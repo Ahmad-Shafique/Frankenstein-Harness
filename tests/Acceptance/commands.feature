@@ -34,3 +34,8 @@ Feature: Coordinator commands keep the active run consistent
     When I set a delivery target, manual worker limit, and planning instructions
     And I change those settings and restart the coordinator
     Then /explain still cites the original decision inputs for the earlier turns
+
+  Scenario: Compare two configured model routes on the pinned project worktree
+    Given a selected CSV project is waiting for planner repair
+    When I run /compare across two configured routes within a shared token cap
+    Then the comparison report records separate trials, failure denominators, and unknown pricing

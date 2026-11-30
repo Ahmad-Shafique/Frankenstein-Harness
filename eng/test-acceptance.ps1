@@ -53,6 +53,7 @@ $expectedSteps = @{
     'Export a completed run and inspect it offline' = 5
     'The doctor reports an unavailable engine while local pipes work' = 4
     'Explain historical staffing and planning decisions after settings change' = 4
+    'Compare two configured model routes on the pinned project worktree' = 3
 }
 try {
     $scenario = $null
@@ -246,6 +247,22 @@ try {
                 }
                 if (!$skillExplain.Explanations -or $skillExplain.Explanations[0].PolicyOrSkillDisplay -notlike '*Keep CSV quoting strict.*') {
                     throw 'Original planning explanation did not preserve original instructions across restart.'
+                }
+                $null = Send "/cancel $runId"
+                Stop-CoordinatorSession
+            }
+            'I run /compare across two configured routes within a shared token cap' {
+                $script:compareReply = Send '/compare fixture-planner/shared fixture-repair/shared 2 2500'
+                if (!$script:compareReply.Comparison -or $script:compareReply.Comparison.Trials.Count -ne 4) {
+                    throw "Expected 4 comparison trials across 2 routes; got: $($script:compareReply.Message)"
+                }
+            }
+            'the comparison report records separate trials, failure denominators, and unknown pricing' {
+                $report = (Send '/compare').Comparison
+                if (!$report -or !$report.BudgetCapRespected -or $report.Summaries.Count -ne 2 -or
+                    $report.Summaries[0].SampleSize -ne 2 -or $report.Summaries[1].FailedCount -ne 1 -or
+                    !$report.Summaries[0].HasUnknownPrices) {
+                    throw 'Comparison report did not record expected sample size, failure denominator, or unknown pricing.'
                 }
                 $null = Send "/cancel $runId"
                 Stop-CoordinatorSession

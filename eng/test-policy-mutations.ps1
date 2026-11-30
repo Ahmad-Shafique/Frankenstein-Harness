@@ -261,6 +261,11 @@ $mutations = @(
        new = 'return true;';
        expected = 'cleanup refuses user-owned processes and mismatched creation times';
        suite = 'assistance-runtime' },
+    @{ id = 'compare-denominator-includes-failures'; path = 'src/Core/ModelComparisonProtocol.cs';
+       old = 'var denominator = Math.Max(1, sampleSize);';
+       new = 'var denominator = Math.Max(1, accepted);';
+       expected = 'controlled comparison isolates worktrees, caps total spend, includes failures in denominator, and marks unknown prices';
+       suite = 'workflows' },
     @{ id = 'changes-diff-bound'; path = 'src/Infrastructure/WorktreeChanges.cs';
        old = 'if (bytes > GitChangesLimits.MaxDiffBytes)';
        new = 'if (bytes < 0)';

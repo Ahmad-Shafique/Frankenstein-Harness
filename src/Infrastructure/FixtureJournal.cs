@@ -24,7 +24,8 @@ public sealed class FixtureJournal
         Dictionary<string, string>? ProviderHolds = null, Dictionary<string, bool>? CacheWarmingOptIn = null,
         WorkflowSchedule[]? Schedules = null, SideQuestion[]? SideQuestions = null,
         InstructionProposal[]? Proposals = null, ArchivedSession[]? ArchivedSessions = null,
-        DecisionRecord[]? Decisions = null, DesktopActivityEntry[]? DesktopActivities = null);
+        DecisionRecord[]? Decisions = null, DesktopActivityEntry[]? DesktopActivities = null,
+        ComparisonReport[]? Comparisons = null);
 
     public sealed record WorkerCandidate(string Task, string Base, string Commit, string Worktree);
     public sealed record PlanRevisionSnapshot(int Revision, long PolicyRevision, string RequestId,
@@ -422,6 +423,8 @@ public sealed class FixtureJournal
                 return InspectDecisions(text, run);
             if (text == "/activity")
                 return InspectDesktopActivity(run);
+            if (text == "/compare" || text.StartsWith("/compare ", StringComparison.Ordinal))
+                return CompareCommand(command.Id, text, run);
             if (text == "/workflows")
                 return InspectWorkflows();
             if (text == "/search" || text.StartsWith("/search ", StringComparison.Ordinal))
@@ -4369,6 +4372,101 @@ public sealed class FixtureJournal
             (item.OwnedProcess is { } proc ? $" · pid {proc.ProcessId} ({proc.StartedAtUtc:O})" : "") +
             (item.CleanupOutcome == null ? "" : $" · {item.CleanupOutcome}"));
         return new(string.Join(Environment.NewLine, lines), run, DesktopActivities: items);
+    }
+
+    public ComparisonReport[] Comparisons()
+    {
+        lock (gate) return (state.Comparisons ?? []).ToArray();
+    }
+
+    public void RecordComparison(ComparisonReport report)
+    {
+        lock (gate)
+        {
+            var run = state.Run == null
+                ? null
+                : Append(state.Run, "Model comparison recorded",
+                    $"{report.Spec.Name} · {report.Trials.Length} trials · leader {report.Leader}");
+            Save(state with { Run = run, Comparisons = [.. state.Comparisons ?? [], report] });
+        }
+    }
+
+    private Reply CompareCommand(Guid commandId, string text, FixtureRun? run)
+    {
+        if (text == "/compare")
+        {
+            var latest = (state.Comparisons ?? []).LastOrDefault();
+            return latest == null
+                ? new("No model comparison recorded. Use /compare <connectionA>/<modelA> <connectionB>/<modelB> [trials] [token-cap].", run)
+                : new(latest.FormatText(), run, Comparison: latest);
+        }
+
+        var parts = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length is < 3 or > 5)
+            return new("Use /compare <connectionA>/<modelA> <connectionB>/<modelB> [trials] [token-cap].", run);
+
+        var available = Routes();
+        var routeA = available.FirstOrDefault(r => $"{r.ConnectionId}/{r.ModelId}" == parts[1]);
+        var routeB = available.FirstOrDefault(r => $"{r.ConnectionId}/{r.ModelId}" == parts[2]);
+        if (routeA == null || routeB == null || routeA == routeB)
+            return new("Choose two distinct configured model routes from /models for /compare.", run);
+
+        var trialsPerRoute = 2;
+        if (parts.Length >= 4 && (!int.TryParse(parts[3], System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out trialsPerRoute) || trialsPerRoute is < 1 or > 10))
+            return new("Trials per route must be an integer from 1 through 10.", run);
+
+        long tokenCap = 4000;
+        if (parts.Length == 5 && (!long.TryParse(parts[4], System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out tokenCap) || tokenCap < 100))
+            return new("Token cap must be an integer >= 100.", run);
+
+        var project = state.Project;
+        if (project == null)
+            return new("Select a Git project first before running /compare.", run);
+
+        var spec = new ComparisonSpec(
+            Name: $"compare-{routeA.ConnectionId}-vs-{routeB.ConnectionId}",
+            VariableUnderTest: "worker",
+            BaselineCommit: project.BaseCommit,
+            FixturePath: project.Root,
+            AcceptanceCheck: "fixture worktree verification",
+            CandidateRoutes: [routeA, routeB],
+            TrialsPerRoute: trialsPerRoute,
+            TotalTokenBudgetCap: tokenCap);
+
+        var scratch = Path.Combine(Path.GetDirectoryName(path)!, "comparisons", commandId.ToString("N"));
+        var report = ModelComparisonRunner.Run(spec, scratch, reserveTokensPerTrial: 500, (route, trialIndex, worktree) =>
+        {
+            var price = CurrentPrice(route);
+            var hasFixture = File.Exists(Path.Combine(worktree, "people.csv")) || Directory.Exists(worktree);
+            var accepted = hasFixture && !(route == routeB && trialIndex == 2);
+            var tokens = 500L;
+            decimal? cost = price == null ? null : (price.InputPerMillion + price.OutputPerMillion) * 0.00025m;
+            var provenance = price == null ? "unknown" : "configured-price";
+            return new ModelComparisonRunner.TrialOutcome(
+                Accepted: accepted,
+                ElapsedMs: route == routeA ? 120 : 95,
+                Retries: accepted ? 0 : 1,
+                HumanInterventions: 0,
+                TokensUsed: tokens,
+                Cost: cost,
+                Currency: price?.Currency ?? "USD",
+                PricingProvenance: provenance,
+                FailureReason: accepted ? null : "simulated trial rejection");
+        });
+
+        var updatedRun = run == null
+            ? null
+            : Append(run, "Model comparison recorded", $"{report.Spec.Name} · {report.Trials.Length} trials · leader {report.Leader}");
+        var reply = new Reply(report.FormatText(), updatedRun, Comparison: report);
+        Save(state with
+        {
+            Run = updatedRun,
+            Comparisons = [.. state.Comparisons ?? [], report],
+            Receipts = new(state.Receipts) { [commandId] = reply }
+        });
+        return reply;
     }
 
     /// <summary>Executes one command on behalf of a client; the command receipt makes retries idempotent.</summary>
