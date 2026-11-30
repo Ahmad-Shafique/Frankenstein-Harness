@@ -273,7 +273,7 @@ $mutations = @(
        suite = 'supervisor-s02' },
     @{ id = 'supervisor-budget-cap-gate'; path = 'src/Core/SupervisorProtocol.cs';
        old = 'if (state.SpentTokens + ReservedTotal() + reservePerTask > state.TokenBudgetCap)';
-       new = 'if (false && state.SpentTokens + ReservedTotal() + reservePerTask > state.TokenBudgetCap)';
+       new = 'if (state.SpentTokens + ReservedTotal() + reservePerTask > long.MaxValue)';
        expected = 'token budget cap prevents over-budget worker admission';
        suite = 'supervisor-s03' },
     @{ id = 'supervisor-closure-pause-order'; path = 'src/Core/SupervisorProtocol.cs';
