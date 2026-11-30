@@ -75,6 +75,7 @@ internal static class FixtureServer
                     var line = await reader.ReadLineAsync(iteration.Token);
                     if (line != null && JsonSerializer.Deserialize<Command>(line) is { } command)
                     {
+                        iteration.CancelAfter(TimeSpan.FromSeconds(30));
                         var reply = await DispatchCommandAsync(journal, extensions, providers, command, iteration.Token, assistance, sandbox);
                         if (reply.Run is { Lifecycle: RunLifecycle.Cancelled } cancelled)
                         {
