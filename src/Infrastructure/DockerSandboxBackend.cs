@@ -55,6 +55,37 @@ public sealed class DockerSandboxBackend : ISandboxExecutionBackend
         }
     }
 
+    /// <summary>
+    /// Harmless doctor probe (S06): asks the engine for its version and OS type only. Unlike
+    /// <see cref="DiscoverAsync"/> it never inspects images or contexts, and its failure details are
+    /// curated phrases without command output, so doctor receipts stay redacted.
+    /// </summary>
+    public async Task<SandboxBackend> ProbeEngineAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var version = await RunBoundedAsync(["version", "--format", "{{.Server.Version}}"], cancellationToken);
+            if (version.ExitCode != 0 || string.IsNullOrWhiteSpace(version.Output))
+                return Unavailable(null!, version.ExitCode == 0
+                    ? "the engine returned no version"
+                    : $"the engine query failed with exit {version.ExitCode}");
+            var engine = await RunBoundedAsync(["info", "--format", "{{.OSType}}"], cancellationToken);
+            if (engine.ExitCode != 0)
+                return Unavailable(null!, $"the engine query failed with exit {engine.ExitCode}");
+            if (!engine.Output.Trim().Equals("linux", StringComparison.OrdinalIgnoreCase))
+                return Unavailable(null!, $"the engine uses {engine.Output.Trim()}; the sandbox requires a Linux engine");
+            return new(Id, true, [], null);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return Unavailable(null!, "the engine probe timed out");
+        }
+        catch (Exception error) when (error is Win32Exception or IOException)
+        {
+            return Unavailable(null!, "the Docker CLI is not reachable: " + error.Message);
+        }
+    }
+
     public async Task<SandboxExecutionResult> ExecuteAsync(SandboxExecutionRequest request,
         CancellationToken cancellationToken = default)
     {

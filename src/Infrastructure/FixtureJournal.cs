@@ -313,7 +313,7 @@ public sealed class FixtureJournal
             if (text == "/charge" || text.StartsWith("/charge ", StringComparison.Ordinal))
                 return ReconcileCharge(command.Id, text, run);
             if (text == "/help")
-                    return new("/goal <text>, /run-csv, /run-csv-live, /plan-project <goal>, /isolation task:<id> required|optional|none, /sandbox discover <image>, /execute-plan \"<absolute .exe>\" [args] or /execute-plan --sandbox <image> <command> [args], /status, /tasks, /task <id>, /workers, /estimate task:<id> <remaining-minutes>, /estimate-review task:<id> <remaining-minutes>, /deadline, /planning, /usage, /price [list|history|set], /charge <attempt> <amount> <currency>, /report, /budget, /models, /model, /profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /app-profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /providers, /provider add-deepseek|add-deepseek-manual|add-zai <id> <credential-target>, /provider add|add-manual <factory> <id> <credential-target>, /provider set-models <id> [models], /provider capacity <id> <1..20|none>, /provider refresh <id>, /extension list|skills|skill load <contribution-id>|enable|disable|trust|untrust|deny|import|changes, /assist start|observe|navigate|click|upload|download|send|capture|takeover|release|reconnect|status|stop, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /undo <id>, /undo apply <id>, /comment <task:id|role> <text>, /comment resolve <id> <evidence>, /comments, /questions, /proposals, /proposal approve <id>, /proposal remove <id>, /proposal edit <id> <text>, /handoff export <directory>|inspect <directory>|preview, /changes, /artifacts, /verdicts, /workflows, /search <text>, /help, /steer planner|task:<id> <message>. Use none to clear a fallback; project fallbacks otherwise inherit application settings. Plain text adds direction." + Announced(), run);
+                    return new("/goal <text>, /run-csv, /run-csv-live, /plan-project <goal>, /isolation task:<id> required|optional|none, /sandbox discover <image>, /execute-plan \"<absolute .exe>\" [args] or /execute-plan --sandbox <image> <command> [args], /status, /tasks, /task <id>, /workers, /estimate task:<id> <remaining-minutes>, /estimate-review task:<id> <remaining-minutes>, /deadline, /planning, /usage, /price [list|history|set], /charge <attempt> <amount> <currency>, /report, /budget, /models, /model, /profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /app-profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /providers, /provider add-deepseek|add-deepseek-manual|add-zai <id> <credential-target>, /provider add|add-manual <factory> <id> <credential-target>, /provider set-models <id> [models], /provider capacity <id> <1..20|none>, /provider refresh <id>, /extension list|skills|skill load <contribution-id>|enable|disable|trust|untrust|deny|import|changes, /assist start|observe|navigate|click|upload|download|send|capture|takeover|release|reconnect|status|stop, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /undo <id>, /undo apply <id>, /comment <task:id|role> <text>, /comment resolve <id> <evidence>, /comments, /questions, /proposals, /proposal approve <id>, /proposal remove <id>, /proposal edit <id> <text>, /handoff export <directory>|inspect <directory>|preview, /changes, /doctor, /artifacts, /verdicts, /workflows, /search <text>, /help, /steer planner|task:<id> <message>. Use none to clear a fallback; project fallbacks otherwise inherit application settings. Plain text adds direction." + Announced(), run);
             if (text == "/task" || text.StartsWith("/task ", StringComparison.Ordinal))
                 return InspectTask(text, run);
             if (text == "/workers" || text.StartsWith("/workers ", StringComparison.Ordinal))
@@ -405,6 +405,8 @@ public sealed class FixtureJournal
                 return HandoffAction(command.Id, text, run);
             if (text == "/changes" || text.StartsWith("/changes ", StringComparison.Ordinal))
                 return InspectChanges(text, run);
+            if (text == "/doctor" || text.StartsWith("/doctor ", StringComparison.Ordinal))
+                return RunDoctor(command.Id, text, run);
             if (text == "/workflows")
                 return InspectWorkflows();
             if (text == "/search" || text.StartsWith("/search ", StringComparison.Ordinal))
@@ -3038,6 +3040,73 @@ public sealed class FixtureJournal
     private string ResolveLocalPath(string candidate) => Path.IsPathRooted(candidate)
         ? candidate
         : Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!, candidate));
+
+    /// <summary>
+    /// Doctor (S06): probes each planned task's prerequisites under the coordinator's identity with
+    /// harmless operations only. A failed required-isolation probe records the backend as
+    /// unavailable and holds just that task with a retry condition; independent tasks stay
+    /// runnable. The reply is the redacted receipt, saved for idempotent replay. Contracts inject
+    /// <see cref="DoctorDockerRunner"/> to make the Docker probe deterministic.
+    /// </summary>
+    public IDockerCommandRunner? DoctorDockerRunner { get; set; }
+
+    private Reply RunDoctor(Guid id, string text, FixtureRun? run)
+    {
+        if (text.Trim() != "/doctor") return new("Use /doctor without arguments.", run);
+        var identity = ReadinessDoctor.Identity();
+        var docker = new DockerSandboxBackend(DoctorDockerRunner);
+        var (dockerBackend, dockerRow) = ReadinessDoctor.ProbeDockerAsync("docker", docker, identity).Result;
+        var pipeRow = ReadinessDoctor.ProbeLocalPipe("project", identity);
+        var requirements = new Dictionary<string, IsolationRequirement>(
+            state.IsolationRequirements ?? [], StringComparer.Ordinal);
+        var probes = new List<ReadinessProbeResult>();
+        var holds = new List<string>();
+        var runnable = new List<string>();
+        foreach (var task in state.Plan ?? [])
+        {
+            if (requirements.GetValueOrDefault(task.Id, IsolationRequirement.None) == IsolationRequirement.Required)
+            {
+                var row = dockerRow with { Target = task.Id };
+                probes.Add(row);
+                if (row.Ready) runnable.Add(task.Id);
+                else holds.Add(task.Id);
+            }
+            else
+            {
+                probes.Add(pipeRow with { Target = task.Id });
+                runnable.Add(task.Id);
+            }
+        }
+        if ((state.Plan ?? []).Length == 0)
+        {
+            probes.Add(dockerRow);
+            probes.Add(pipeRow);
+        }
+        var existing = (state.SandboxBackends ?? []).FirstOrDefault(item => item.Id == dockerBackend.Id);
+        if (!ReadinessDoctor.SameBackend(existing, dockerBackend)) RecordSandboxBackend(dockerBackend);
+        foreach (var target in holds)
+            RecordSandboxHold(target, $"isolation is required for {target} but the doctor probe failed: " +
+                $"{string.Join("; ", dockerBackend.MissingPrerequisites)}; retry when the engine answers and rerun /doctor");
+        var blocked = dockerRow.Ready ? null :
+            "restoring the engine and repeating its probe stays blocked until observed; rerun /doctor after starting the Docker engine";
+        var report = new ReadinessReport(identity, probes.ToArray(), holds.ToArray(), runnable.ToArray(), blocked);
+        var reply = new Reply(DescribeDoctor(report), run, Readiness: report);
+        Save(state with { Receipts = new(state.Receipts) { [id] = reply } });
+        return reply;
+    }
+
+    private static string DescribeDoctor(ReadinessReport report)
+    {
+        var lines = new List<string> { $"Doctor — identity {report.Identity} · {report.Probes.Length} probes" };
+        foreach (var probe in report.Probes)
+            lines.Add($"  task {probe.Target} · {probe.Prerequisite} · {probe.Probe} · " +
+                (probe.Ready ? "ready" : $"failed: {probe.Detail}") +
+                (probe.Remediation == null ? "" : $" · retry condition: {probe.Remediation}"));
+        if (report.Holds.Length > 0) lines.Add("Held: " + string.Join(", ", report.Holds));
+        if (report.Runnable.Length > 0) lines.Add("Runnable: " + string.Join(", ", report.Runnable));
+        if (report.BlockedQualification != null) lines.Add("Blocked: " + report.BlockedQualification);
+        return string.Join('\n', lines);
+    }
 
     /// <summary>
     /// Read-only Git change inspection (S13) for the selected project worktree. Inspection never

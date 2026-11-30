@@ -51,6 +51,7 @@ $expectedSteps = @{
     'Revise and reconnect to a CSV run' = 7
     'Export a stopped run and inspect a portable handoff' = 5
     'Export a completed run and inspect it offline' = 5
+    'The doctor reports an unavailable engine while local pipes work' = 4
 }
 try {
     $scenario = $null
@@ -122,6 +123,30 @@ try {
                 $null = Send '/help'
                 $after = (Send '/usage').Usage.Attempts
                 if ($before -lt 1 -or $after -ne $before) { throw 'Read commands changed provider usage.' }
+            }
+            'I ask the doctor to probe the workspace before planning' {
+                $doctor = Send '/doctor'
+                if (!$doctor.Readiness) { throw 'The doctor returned no readiness report.' }
+                if ($doctor.Readiness.Identity -notlike "*$env:USERNAME@*") { throw 'The doctor omitted the executor identity.' }
+                $script:doctorDockerRow = $doctor.Readiness.Probes | Where-Object { $_.Probe -eq 'docker engine query' }
+                if (!$script:doctorDockerRow) { throw 'The doctor skipped the engine probe.' }
+                if (!$script:doctorDockerRow.Ready -and !$script:doctorDockerRow.Remediation) {
+                    throw 'A failed engine probe must name its retry condition.'
+                }
+            }
+            'I see the pipe-backed probe ready while the engine is unavailable' {
+                $doctor = Send '/doctor'
+                if (!$doctor.Readiness) { throw 'The second doctor call returned no readiness report.' }
+                $pipeRow = $doctor.Readiness.Probes | Where-Object { $_.Probe -eq 'disposable pipe round trip' }
+                if (!$pipeRow -or !$pipeRow.Ready) { throw 'The local pipe probe must be ready.' }
+                if (!$script:doctorDockerRow.Ready -and $doctor.Readiness.BlockedQualification -notlike '*blocked*') {
+                    throw 'An unavailable engine must record the blocked qualification.'
+                }
+            }
+            'I cancel the probed run' {
+                $cancelled = Send "/cancel $runId"
+                if ($cancelled.Message -ne 'Cancelled') { throw 'The probed run did not cancel.' }
+                Stop-CoordinatorSession
             }
             'I pause the stopped run' {
                 $paused = Send '/pause'

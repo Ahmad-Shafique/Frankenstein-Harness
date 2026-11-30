@@ -236,6 +236,11 @@ $mutations = @(
        new = 'scripts[index] = script with { Status = "running", FinishedAt = DateTimeOffset.UtcNow, Detail = detail };';
        expected = 'a denied script step stops the script without dispatching and its refusal records once';
        suite = 'tool-scripts' },
+    @{ id = 'doctor-hold-gate'; path = 'src/Infrastructure/FixtureJournal.cs';
+       old = 'else holds.Add(task.Id);';
+       new = 'else runnable.Add(task.Id);';
+       expected = 'admission stays independent: only the failed prerequisite holds its own task';
+       suite = 'doctor' },
     @{ id = 'changes-diff-bound'; path = 'src/Infrastructure/WorktreeChanges.cs';
        old = 'if (bytes > GitChangesLimits.MaxDiffBytes)';
        new = 'if (bytes < 0)';
@@ -339,6 +344,8 @@ foreach ($case in @(@{ id = 'baseline' }) + $selectedMutations) {
             @('"' + $dll + '"','--handoff', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } elseif ($case.suite -eq 'git-changes') {
             @('"' + $dll + '"','--git-changes', '"' + (Join-Path $directory.FullName 'fixture') + '"')
+        } elseif ($case.suite -eq 'doctor') {
+            @('"' + $dll + '"','--doctor', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } else {
             @('"' + $dll + '"','--critical-policy', '"' + $journal + '"')
         }

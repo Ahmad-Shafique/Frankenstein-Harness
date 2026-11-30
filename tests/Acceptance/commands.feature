@@ -22,3 +22,9 @@ Feature: Coordinator commands keep the active run consistent
     And I set the worker limit to 20
     And I switch the planner at its next turn
     Then I export the completed run and inspect it from a fresh workspace without authority over it
+
+  Scenario: The doctor reports an unavailable engine while local pipes work
+    Given a selected CSV project is waiting for planner repair
+    When I ask the doctor to probe the workspace before planning
+    And I see the pipe-backed probe ready while the engine is unavailable
+    Then I cancel the probed run

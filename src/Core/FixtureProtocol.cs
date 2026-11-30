@@ -16,7 +16,8 @@ public sealed record Reply(string Message, FixtureRun? Run, UsageSummary? Usage 
     ModelBinding? PlannerBinding = null, PlannedTask[]? Plan = null, ModelProfileRevision[]? ProfileHistory = null,
     PlanComment[]? Comments = null, Artifact[]? Artifacts = null, GoalVerdict[]? Verdicts = null,
     WorkflowDefinition[]? Workflows = null, SideQuestion[]? SideQuestions = null, InstructionProposal[]? Proposals = null,
-    AssistanceSession[]? Assistance = null, HandoffReport? Handoff = null, GitChangesReport? Changes = null);
+    AssistanceSession[]? Assistance = null, HandoffReport? Handoff = null, GitChangesReport? Changes = null,
+    ReadinessReport? Readiness = null);
 
 public sealed record ModelFallbackProfile(ModelRoute? Planner = null, ModelRoute? Worker = null, ModelRoute? Reviewer = null);
 public sealed record ProjectModelProfile(ModelRoute? Planner = null, ModelRoute[]? Workers = null, ModelRoute? Reviewer = null,
