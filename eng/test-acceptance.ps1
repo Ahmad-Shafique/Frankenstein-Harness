@@ -3,19 +3,33 @@ $ErrorActionPreference = 'Stop'
 $feature = Join-Path $PSScriptRoot '../tests/Acceptance/commands.feature'
 $repo = Join-Path $Evidence 'acceptance-project'
 & "$PSScriptRoot/new-csv-fixture.ps1" $repo | Out-Host
-$state = Join-Path $Evidence 'acceptance-state'
 $coordinator = (Resolve-Path "$PSScriptRoot/../src/Coordinator/bin/Debug/net9.0/Coordinator.dll").ProviderPath
 $dotnet = (Get-Command dotnet).Source
-$pipe = 'HarnessAcceptance.' + [guid]::NewGuid().ToString('N')
-$server = Start-Process $dotnet -ArgumentList @('"' + $coordinator + '"','serve','"' + $state + '"',$pipe,'--steering-test') -PassThru -WindowStyle Hidden
 
+# Each scenario runs against its own coordinator and state so journeys can stop and replace workspaces.
+$script:session = $null
+function Start-CoordinatorSession {
+    $state = Join-Path $Evidence ('acceptance-state-' + [guid]::NewGuid().ToString('N'))
+    $pipe = 'HarnessAcceptance.' + [guid]::NewGuid().ToString('N')
+    $server = Start-Process $dotnet -ArgumentList @('"' + $coordinator + '"','serve','"' + $state + '"',$pipe,'--steering-test') -PassThru -WindowStyle Hidden
+    $script:session = @{ Server = $server; Pipe = $pipe; State = $state }
+}
+function Stop-CoordinatorSession {
+    if ($script:session) {
+        if (!$script:session.Server.HasExited) {
+            Stop-Process -Id $script:session.Server.Id
+            $script:session.Server.WaitForExit()
+        }
+        $script:session = $null
+    }
+}
 function Invoke-Client([string[]] $ClientArguments) {
     $response = & $dotnet $coordinator @ClientArguments
     if ($LASTEXITCODE) { throw "Command client failed with $LASTEXITCODE." }
     $response | ConvertFrom-Json
 }
 function Send([string] $Command, [guid] $Id = [guid]::NewGuid()) {
-    Invoke-Client @('send', $pipe, $Id.ToString(), $Command)
+    Invoke-Client @('send', $script:session.Pipe, $Id.ToString(), $Command)
 }
 function Wait-Status([scriptblock] $Test) {
     $deadline = [DateTime]::UtcNow.AddSeconds(20)
@@ -27,23 +41,42 @@ function Wait-Status([scriptblock] $Test) {
     } while ([DateTime]::UtcNow -lt $deadline)
     throw 'Timed out waiting for command acceptance checkpoint.'
 }
+function Snapshot-Bundle([string] $Root) {
+    Get-ChildItem -LiteralPath $Root -Recurse -File | Sort-Object FullName | ForEach-Object {
+        '{0}:{1}:{2}' -f $_.FullName.Substring($Root.Length), $_.Length, $_.LastWriteTimeUtc.Ticks
+    }
+}
 
+$expectedSteps = @{
+    'Revise and reconnect to a CSV run' = 7
+    'Export a stopped run and inspect a portable handoff' = 5
+    'Export a completed run and inspect it offline' = 5
+}
 try {
     $scenario = $null
     $steps = 0
+    $seen = @{}
+    $completedRunId = $null
     foreach ($line in Get-Content -LiteralPath $feature) {
         $line = $line.Trim()
         if (!$line -or $line.StartsWith('#') -or $line.StartsWith('Feature:')) { continue }
         if ($line.StartsWith('Scenario:')) {
-            if ($scenario) { throw 'Expected one scenario in the commands feature.' }
+            if ($scenario) {
+                if ($steps -ne $expectedSteps[$scenario]) { throw "Scenario '$scenario' has $steps steps; expected $($expectedSteps[$scenario])." }
+            }
+            if (!$expectedSteps.ContainsKey($line.Substring(9).Trim())) { throw "Unknown scenario: $($line.Substring(9).Trim())" }
             $scenario = $line.Substring(9).Trim()
+            $seen[$scenario] = $true
+            $steps = 0
             continue
         }
         if (!$scenario -or $line -notmatch '^(Given|When|Then|And|But) (.+)$') { throw "Unsupported feature line: $line" }
         $step = $Matches[2]
         switch -CaseSensitive ($step) {
             'a selected CSV project is waiting for planner repair' {
-                $selection = Invoke-Client @('select-project', $pipe, [guid]::NewGuid().ToString(), $repo, 'HEAD')
+                Stop-CoordinatorSession
+                Start-CoordinatorSession
+                $selection = Invoke-Client @('select-project', $script:session.Pipe, [guid]::NewGuid().ToString(), $repo, 'HEAD')
                 if (!$selection.Project) { throw 'Project selection failed.' }
                 $launch = Send '/run-csv'
                 $runId = $launch.Run.Id
@@ -90,13 +123,79 @@ try {
                 $after = (Send '/usage').Usage.Attempts
                 if ($before -lt 1 -or $after -ne $before) { throw 'Read commands changed provider usage.' }
             }
+            'I pause the stopped run' {
+                $paused = Send '/pause'
+                if ($paused.Message -ne 'Paused') { throw 'The stopped run did not pause.' }
+            }
+            'I export a handoff of the stopped run and stop the coordinator' {
+                $stoppedHandoff = Join-Path $Evidence 'stopped-handoff'
+                $exported = Send "/handoff export $stoppedHandoff"
+                if ($exported.Message -notlike 'Handoff exported*') { throw 'Handoff export failed.' }
+                if ($exported.Run.Id -ne $runId) { throw 'The handoff exported a different run.' }
+                $script:stoppedRunId = $runId
+                Stop-CoordinatorSession
+                $script:movedStopped = Join-Path $Evidence 'moved-stopped-handoff'
+                Copy-Item -LiteralPath $stoppedHandoff -Destination $script:movedStopped -Recurse
+            }
+            'I inspect the moved handoff from a fresh workspace' {
+                Start-CoordinatorSession
+                $before = Snapshot-Bundle $script:movedStopped
+                $inspected = Send "/handoff inspect $script:movedStopped"
+                if (!$inspected.Handoff -or !$inspected.Handoff.HashesVerified -or $inspected.Handoff.Damage.Count -ne 0) {
+                    throw 'The moved handoff did not verify.'
+                }
+                if ("$($inspected.Handoff.RunId)" -ne "$runId" -or $inspected.Handoff.Lifecycle -ne 'Paused' -or
+                    !$inspected.Handoff.ResumeStep) { throw 'The moved handoff lost the stopped run identity.' }
+                $after = Snapshot-Bundle $script:movedStopped
+                $beforeText = ($before | Sort-Object) -join "`n"
+                $afterText = ($after | Sort-Object) -join "`n"
+                if ($beforeText -ne $afterText) {
+                    throw 'Inspection wrote inside the bundle.'
+                }
+                $status = Send '/status'
+                if ($status.Run -and "$($status.Run.Id)" -eq "$runId") {
+                    throw 'The reader session adopted the exported run.'
+                }
+            }
+            'a tampered copy reports damaged evidence' {
+                $tampered = Join-Path $Evidence 'tampered-handoff'
+                Copy-Item -LiteralPath $script:movedStopped -Destination $tampered -Recurse
+                Add-Content -LiteralPath (Join-Path $tampered 'journal/fixture.json') -Value 'tampered' -NoNewline
+                $damaged = Send "/handoff inspect $tampered"
+                if (!$damaged.Handoff -or $damaged.Handoff.HashesVerified -or $damaged.Handoff.Damage.Count -lt 1 -or
+                    $damaged.Message -notlike '*damaged*') { throw 'A tampered bundle was not reported as damaged.' }
+                Stop-CoordinatorSession
+            }
+            'I export the completed run and inspect it from a fresh workspace without authority over it' {
+                $null = Wait-Status { param($reply) $reply.Message -eq 'Completed' }
+                $completedHandoff = Join-Path $Evidence 'completed-handoff'
+                $exported = Send "/handoff export $completedHandoff"
+                if ($exported.Message -notlike 'Handoff exported*') { throw 'Completed handoff export failed.' }
+                $completedRunId = $exported.Run.Id
+                Stop-CoordinatorSession
+                $movedCompleted = Join-Path $Evidence 'moved-completed-handoff'
+                Copy-Item -LiteralPath $completedHandoff -Destination $movedCompleted -Recurse
+                Start-CoordinatorSession
+                $inspected = Send "/handoff inspect $movedCompleted"
+                if (!$inspected.Handoff -or !$inspected.Handoff.HashesVerified -or
+                    $inspected.Handoff.Lifecycle -ne 'Completed' -or
+                    $inspected.Handoff.ResumeStep -notlike '*no resume step*') {
+                    throw 'The completed handoff did not read as complete.'
+                }
+                $fresh = Send '/goal New scope after the handoff.'
+                if ("$fresh.Run.Id" -eq "$completedRunId") { throw 'The handoff leaked authority into the reader session.' }
+                Stop-CoordinatorSession
+            }
             default { throw "Undefined acceptance step: $step" }
         }
         $steps++
         Write-Output "PASS $line"
     }
-    if (!$scenario -or $steps -ne 7) { throw 'The commands scenario is incomplete.' }
-    Write-Output "PASS scenario $scenario for $runId"
+    if ($scenario) {
+        if ($steps -ne $expectedSteps[$scenario]) { throw "Scenario '$scenario' has $steps steps; expected $($expectedSteps[$scenario])." }
+    }
+    if ($seen.Count -ne $expectedSteps.Count) { throw "Expected $($expectedSteps.Count) scenarios; found $($seen.Count)." }
+    Write-Output "PASS $($seen.Count) scenarios; stopped run $script:stoppedRunId; completed run $completedRunId"
 } finally {
-    if (!$server.HasExited) { Stop-Process -Id $server.Id }
+    Stop-CoordinatorSession
 }

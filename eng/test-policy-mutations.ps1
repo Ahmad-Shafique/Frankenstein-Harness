@@ -236,6 +236,11 @@ $mutations = @(
        new = 'scripts[index] = script with { Status = "running", FinishedAt = DateTimeOffset.UtcNow, Detail = detail };';
        expected = 'a denied script step stops the script without dispatching and its refusal records once';
        suite = 'tool-scripts' },
+    @{ id = 'handoff-hash-verify'; path = 'src/Infrastructure/RunHandoff.cs';
+       old = 'if (file.Bytes != content.Length || file.Sha256 != actualSha) damage.Add($"modified: {file.Path}");';
+       new = 'if (false) damage.Add($"modified: {file.Path}");';
+       expected = 'a modified bundle artifact is reported as damaged during inspection';
+       suite = 'handoff' },
     @{ id = 'usage-replay'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'if (next == attempts[index]) return;';
        new = 'if (next == attempts[index]) { Save(state with { Attempts = [.. attempts, next] }); return; }';
@@ -325,6 +330,8 @@ foreach ($case in @(@{ id = 'baseline' }) + $selectedMutations) {
             @('"' + $dll + '"','--cache-warming', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } elseif ($case.suite -eq 'proposals') {
             @('"' + $dll + '"','--proposals', '"' + (Join-Path $directory.FullName 'fixture') + '"')
+        } elseif ($case.suite -eq 'handoff') {
+            @('"' + $dll + '"','--handoff', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } else {
             @('"' + $dll + '"','--critical-policy', '"' + $journal + '"')
         }

@@ -8,3 +8,17 @@ Feature: Coordinator commands keep the active run consistent
     And I reconnect using a fresh command client
     Then the same run has two goal revisions and one applied switch
     And offline usage, status, and help leave provider activity unchanged
+
+  Scenario: Export a stopped run and inspect a portable handoff
+    Given a selected CSV project is waiting for planner repair
+    When I pause the stopped run
+    And I export a handoff of the stopped run and stop the coordinator
+    And I inspect the moved handoff from a fresh workspace
+    Then a tampered copy reports damaged evidence
+
+  Scenario: Export a completed run and inspect it offline
+    Given a selected CSV project is waiting for planner repair
+    When I revise the goal and replay the same command
+    And I set the worker limit to 20
+    And I switch the planner at its next turn
+    Then I export the completed run and inspect it from a fresh workspace without authority over it

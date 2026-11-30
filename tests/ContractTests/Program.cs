@@ -95,6 +95,12 @@ try
         return;
     }
 
+    if (args is ["--handoff", var handoffDirectory])
+    {
+        await HandoffContracts.RunAsync(handoffDirectory, Check);
+        return;
+    }
+
     if (args is ["--goal-review", var goalReviewDirectory])
     {
         GoalReviewContracts.Run(goalReviewDirectory, Check);
@@ -305,6 +311,7 @@ try
         CommentContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "comment-contract"), Check);
         PermissionContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "permission-contract"), Check);
         await ArtifactContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "artifact-contract"), Check);
+        await HandoffContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "handoff-contract"), Check);
         GoalReviewContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "goal-review-contract"), Check);
         WorkflowContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "workflow-contract"), Check);
         SessionSearchContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "session-search-contract"), Check);

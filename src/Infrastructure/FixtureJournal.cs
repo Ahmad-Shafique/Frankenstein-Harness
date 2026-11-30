@@ -313,7 +313,7 @@ public sealed class FixtureJournal
             if (text == "/charge" || text.StartsWith("/charge ", StringComparison.Ordinal))
                 return ReconcileCharge(command.Id, text, run);
             if (text == "/help")
-                    return new("/goal <text>, /run-csv, /run-csv-live, /plan-project <goal>, /isolation task:<id> required|optional|none, /sandbox discover <image>, /execute-plan \"<absolute .exe>\" [args] or /execute-plan --sandbox <image> <command> [args], /status, /tasks, /task <id>, /workers, /estimate task:<id> <remaining-minutes>, /estimate-review task:<id> <remaining-minutes>, /deadline, /planning, /usage, /price [list|history|set], /charge <attempt> <amount> <currency>, /report, /budget, /models, /model, /profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /app-profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /providers, /provider add-deepseek|add-deepseek-manual|add-zai <id> <credential-target>, /provider add|add-manual <factory> <id> <credential-target>, /provider set-models <id> [models], /provider capacity <id> <1..20|none>, /provider refresh <id>, /extension list|skills|skill load <contribution-id>|enable|disable|trust|untrust|deny|import|changes, /assist start|observe|navigate|click|upload|download|send|capture|takeover|release|reconnect|status|stop, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /undo <id>, /undo apply <id>, /comment <task:id|role> <text>, /comment resolve <id> <evidence>, /comments, /questions, /proposals, /proposal approve <id>, /proposal remove <id>, /proposal edit <id> <text>, /artifacts, /verdicts, /workflows, /search <text>, /help, /steer planner|task:<id> <message>. Use none to clear a fallback; project fallbacks otherwise inherit application settings. Plain text adds direction." + Announced(), run);
+                    return new("/goal <text>, /run-csv, /run-csv-live, /plan-project <goal>, /isolation task:<id> required|optional|none, /sandbox discover <image>, /execute-plan \"<absolute .exe>\" [args] or /execute-plan --sandbox <image> <command> [args], /status, /tasks, /task <id>, /workers, /estimate task:<id> <remaining-minutes>, /estimate-review task:<id> <remaining-minutes>, /deadline, /planning, /usage, /price [list|history|set], /charge <attempt> <amount> <currency>, /report, /budget, /models, /model, /profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /app-profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /providers, /provider add-deepseek|add-deepseek-manual|add-zai <id> <credential-target>, /provider add|add-manual <factory> <id> <credential-target>, /provider set-models <id> [models], /provider capacity <id> <1..20|none>, /provider refresh <id>, /extension list|skills|skill load <contribution-id>|enable|disable|trust|untrust|deny|import|changes, /assist start|observe|navigate|click|upload|download|send|capture|takeover|release|reconnect|status|stop, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /undo <id>, /undo apply <id>, /comment <task:id|role> <text>, /comment resolve <id> <evidence>, /comments, /questions, /proposals, /proposal approve <id>, /proposal remove <id>, /proposal edit <id> <text>, /handoff export <directory>|inspect <directory>|preview, /artifacts, /verdicts, /workflows, /search <text>, /help, /steer planner|task:<id> <message>. Use none to clear a fallback; project fallbacks otherwise inherit application settings. Plain text adds direction." + Announced(), run);
             if (text == "/task" || text.StartsWith("/task ", StringComparison.Ordinal))
                 return InspectTask(text, run);
             if (text == "/workers" || text.StartsWith("/workers ", StringComparison.Ordinal))
@@ -401,6 +401,8 @@ public sealed class FixtureJournal
                 return InspectArtifacts(run);
             if (text == "/verdicts")
                 return InspectVerdicts(run);
+            if (text == "/handoff" || text.StartsWith("/handoff ", StringComparison.Ordinal))
+                return HandoffAction(command.Id, text, run);
             if (text == "/workflows")
                 return InspectWorkflows();
             if (text == "/search" || text.StartsWith("/search ", StringComparison.Ordinal))
@@ -2971,6 +2973,70 @@ public sealed class FixtureJournal
         return new(walkthrough, run, Verdicts: verdicts);
     }
 
+    /// <summary>
+    /// Portable run handoff commands (S05). Export writes a self-verifying bundle for the active run;
+    /// inspect reads such a bundle offline and read-only from any path — the original workspace can be
+    /// gone, and reading it grants no execution authority over the exported run. Export replays through
+    /// its saved receipt; inspect never writes state or the bundle.
+    /// </summary>
+    private Reply HandoffAction(Guid id, string text, FixtureRun? run)
+    {
+        var parts = text.Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
+        var action = parts.Length > 1 ? parts[1] : "";
+        if (action is not ("export" or "inspect" or "preview"))
+            return new("Use /handoff export <directory>, /handoff inspect <directory>, or /handoff preview.", run);
+        try
+        {
+            if (action == "preview")
+            {
+                var preview = RunHandoff.Preview(state, path);
+                return new($"Handoff preview for run {preview.RunId:D} ({preview.Lifecycle}): " +
+                    $"{preview.Artifacts.Length} artifacts and {preview.Files.Length} files would be exported. " +
+                    $"Redactions: {string.Join(", ", preview.Redactions)}. Export with /handoff export <directory>.", run);
+            }
+            if (parts.Length != 3) return new($"Use /handoff {action} <directory>.", run);
+            var target = ResolveLocalPath(parts[2]);
+            if (action == "inspect")
+            {
+                var report = RunHandoff.Inspect(target);
+                return new(DescribeHandoff(report), run, Handoff: report);
+            }
+            var manifest = RunHandoff.Export(state, path, target);
+            var exported = new Reply($"Handoff exported to {Path.GetFullPath(target)}: {manifest.Files.Length} files, " +
+                $"{manifest.Artifacts.Length} artifacts. Redactions: {string.Join(", ", manifest.Redactions)}.", run);
+            Save(state with { Receipts = new(state.Receipts) { [id] = exported } });
+            return exported;
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException)
+        {
+            return new($"Handoff {action} failed: {error.Message}", run);
+        }
+    }
+
+    private static string DescribeHandoff(HandoffReport report)
+    {
+        var lines = new List<string>
+        {
+            $"Handoff run {report.RunId:D} ({report.Lifecycle}, exported {report.ExportedAt:yyyy-MM-dd HH:mm} UTC): {report.Goal}",
+            $"Integration: {report.IntegrationRef ?? "none recorded"} — tested {report.TestedCommit ?? "unknown"}, integrated {report.IntegratedCommit ?? "unknown"}",
+            $"Criteria: {report.Criteria.Length} ({report.Criteria.Count(entry => entry.Verdict != null)} cited by review)",
+            "Worker outcomes: " + (report.WorkerOutcomes.Length == 0 ? "none recorded" :
+                string.Join("; ", report.WorkerOutcomes.Select(entry =>
+                    $"{entry.Task} {(entry.Published ? "published" : "unpublished")}" +
+                    (entry.ReviewableChanges.Length > 0 ? $" with uncommitted {string.Join(", ", entry.ReviewableChanges)}" : "")))),
+            "Blockers: " + (report.Blockers.Length == 0 ? "none" : string.Join("; ", report.Blockers)),
+            $"Resume: {report.ResumeStep}",
+            "Evidence: " + (report.HashesVerified
+                ? $"{report.Artifacts.Length} artifacts, all hashes verified"
+                : $"{report.Artifacts.Length} artifacts, damaged: {string.Join("; ", report.Damage)}"),
+        };
+        return string.Join('\n', lines);
+    }
+
+    private string ResolveLocalPath(string candidate) => Path.IsPathRooted(candidate)
+        ? candidate
+        : Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!, candidate));
+
     public ToolAction BeginAction(string target, string requestId, string operation, string expectedSha256,
         string? workspacePath = null, bool requireApproval = false, string? proposedText = null,
         string? originalSha256 = null, string? originalText = null, string? readSha256 = null)
@@ -4069,7 +4135,7 @@ public sealed class FixtureJournal
     /// A file action is unresolved until its verified effect; an extension tool intent is unresolved while
     /// pending, or approved without a recorded result or error. A denied intent never blocks.
     /// </summary>
-    private static bool UnresolvedToolAction(ToolAction action) =>
+    internal static bool UnresolvedToolAction(ToolAction action) =>
         action.ToolCallId == null ? action.VerifiedSha256 == null
         : action.Approval == ApprovalDecision.Pending ||
           (action.Approval == ApprovalDecision.Allowed && !ResolvedToolOutcome(action));
