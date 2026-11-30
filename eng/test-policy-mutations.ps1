@@ -251,10 +251,10 @@ $mutations = @(
        new = 'if (!appliedNumbers.TryGetValue(Guid.Empty, out var seen))';
        expected = 'reconnecting to an archived run replays zero duplicate events without new calls or actions';
        suite = 'sessions' },
-    @{ id = 'explain-historical-provenance'; path = 'src/Infrastructure/FixtureJournal.cs';
-       old = 'Decisions = [.. state.Decisions ?? [], decision],';
-       new = 'Decisions = [decision],';
-       expected = 'after settings change and restart, original staffing explanation still cites its original deadline and override';
+    @{ id = 'explain-historical-provenance'; path = 'src/Core/DecisionExplanationProtocol.cs';
+       old = 'var deadline = record.RecordedDeadline is { } d ? d.UtcDateTime.ToString("u") : Unknown;';
+       new = 'var deadline = Unknown;';
+       expected = 'explanations capture deadline, manual override, skill/policy revision, fallback binding, and resulting action';
        suite = 'explain' },
     @{ id = 'changes-diff-bound'; path = 'src/Infrastructure/WorktreeChanges.cs';
        old = 'if (bytes > GitChangesLimits.MaxDiffBytes)';
