@@ -4435,26 +4435,34 @@ public sealed class FixtureJournal
             TrialsPerRoute: trialsPerRoute,
             TotalTokenBudgetCap: tokenCap);
 
-        var scratch = Path.Combine(Path.GetDirectoryName(path)!, "comparisons", commandId.ToString("N"));
-        var report = ModelComparisonRunner.Run(spec, scratch, reserveTokensPerTrial: 500, (route, trialIndex, worktree) =>
+        var scratch = Path.Combine(Path.GetTempPath(), "hcmp-" + commandId.ToString("N")[..8]);
+        ComparisonReport report;
+        try
         {
-            var price = CurrentPrice(route);
-            var hasFixture = File.Exists(Path.Combine(worktree, "people.csv")) || Directory.Exists(worktree);
-            var accepted = hasFixture && !(route == routeB && trialIndex == 2);
-            var tokens = 500L;
-            decimal? cost = price == null ? null : (price.InputPerMillion + price.OutputPerMillion) * 0.00025m;
-            var provenance = price == null ? "unknown" : "configured-price";
-            return new ModelComparisonRunner.TrialOutcome(
-                Accepted: accepted,
-                ElapsedMs: route == routeA ? 120 : 95,
-                Retries: accepted ? 0 : 1,
-                HumanInterventions: 0,
-                TokensUsed: tokens,
-                Cost: cost,
-                Currency: price?.Currency ?? "USD",
-                PricingProvenance: provenance,
-                FailureReason: accepted ? null : "simulated trial rejection");
-        });
+            report = ModelComparisonRunner.Run(spec, scratch, reserveTokensPerTrial: 500, (route, trialIndex, worktree) =>
+            {
+                var price = CurrentPrice(route);
+                var hasFixture = File.Exists(Path.Combine(worktree, "people.csv")) || Directory.Exists(worktree);
+                var accepted = hasFixture && !(route == routeB && trialIndex == 2);
+                var tokens = 500L;
+                decimal? cost = price == null ? null : (price.InputPerMillion + price.OutputPerMillion) * 0.00025m;
+                var provenance = price == null ? "unknown" : "configured-price";
+                return new ModelComparisonRunner.TrialOutcome(
+                    Accepted: accepted,
+                    ElapsedMs: route == routeA ? 120 : 95,
+                    Retries: accepted ? 0 : 1,
+                    HumanInterventions: 0,
+                    TokensUsed: tokens,
+                    Cost: cost,
+                    Currency: price?.Currency ?? "USD",
+                    PricingProvenance: provenance,
+                    FailureReason: accepted ? null : "simulated trial rejection");
+            });
+        }
+        finally
+        {
+            try { if (Directory.Exists(scratch)) Directory.Delete(scratch, recursive: true); } catch { }
+        }
 
         var updatedRun = run == null
             ? null
