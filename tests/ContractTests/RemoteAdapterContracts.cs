@@ -44,11 +44,24 @@ internal static class RemoteAdapterContracts
             "real SSH probe against an unprovisioned test host parks cleanly with an explicit unblock step");
     }
 
+    public static void RunLiveSsh(string directory, string endpoint, int port, string identityFile, string workDir, string sshExe, Action<bool, string> check)
+    {
+        directory = Path.GetFullPath(Path.Combine(directory, Guid.NewGuid().ToString("N")));
+        Directory.CreateDirectory(directory);
+        var adapter = new SshExecutionAdapter(sshExe);
+        var target = new RemoteHostTarget("ssh", $"ssh:{endpoint}", "cred:f-tools-openssh-ed25519", workDir, port, identityFile);
+        var probe = adapter.Probe(target);
+        check(probe.Available, $"live SSH host {endpoint}:{port} is reachable");
+        VerifyAdapterDrill(Path.Combine(directory, "live-ssh-journal"), adapter, target, check,
+            buildCommand: "F:\\Tools\\dotnet\\dotnet.exe build src\\Core\\Core.csproj --no-restore -m:1 -p:UseSharedCompilation=false");
+    }
+
     private static void VerifyAdapterDrill(
         string journalDir,
         IRemoteExecutionAdapter adapter,
         RemoteHostTarget target,
-        Action<bool, string> check)
+        Action<bool, string> check,
+        string buildCommand = "dotnet build --no-restore")
     {
         var journal = new FixtureJournal(journalDir, coding: true);
         journal.StartCoding();
@@ -59,7 +72,7 @@ internal static class RemoteAdapterContracts
         var cursorBefore = journal.ClientEvents(client1.Token, runId, 0).Cursor;
 
         // Permitted build records owning host and credential reference (no raw secret material).
-        var receipt = adapter.RunPermittedBuild(target, "dotnet build --no-restore");
+        var receipt = adapter.RunPermittedBuild(target, buildCommand);
         journal.RecordCodingEvent(
             $"remote build {receipt.AdapterKind} host={receipt.HostIdentity} cred={receipt.CredentialReference} exit={receipt.ExitCode} sha={receipt.OutputDigest[..12]}",
             target: "task:export");

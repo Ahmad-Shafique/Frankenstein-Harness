@@ -155,6 +155,12 @@ try
         return;
     }
 
+    if (args is ["--ssh-live", var liveSshDir, var sshEndpoint, var sshPortText, var sshKeyPath, var sshWorkDir, var sshExePath])
+    {
+        RemoteAdapterContracts.RunLiveSsh(liveSshDir, sshEndpoint, int.Parse(sshPortText), sshKeyPath, sshWorkDir, sshExePath, Check);
+        return;
+    }
+
     if (args is ["--goal-review", var goalReviewDirectory])
     {
         GoalReviewContracts.Run(goalReviewDirectory, Check);

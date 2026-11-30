@@ -67,9 +67,37 @@ public sealed class WslExecutionAdapter : IRemoteExecutionAdapter
     }
 }
 
-public sealed class SshExecutionAdapter : IRemoteExecutionAdapter
+public sealed class SshExecutionAdapter(string sshExecutable = "ssh.exe") : IRemoteExecutionAdapter
 {
     public string AdapterKind => "ssh";
+
+    private string[] BuildSshArguments(RemoteHostTarget target, string remoteCommand)
+    {
+        var endpoint = target.HostIdentity.StartsWith("ssh:", StringComparison.OrdinalIgnoreCase)
+            ? target.HostIdentity[4..]
+            : target.HostIdentity;
+        var args = new List<string>
+        {
+            "-o", "BatchMode=yes",
+            "-o", "ConnectTimeout=5",
+            "-o", "StrictHostKeyChecking=no",
+            "-o", "UserKnownHostsFile=NUL",
+            "-o", "LogLevel=ERROR"
+        };
+        if (target.Port is { } port)
+        {
+            args.Add("-p");
+            args.Add(port.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+        if (!string.IsNullOrWhiteSpace(target.IdentityFile))
+        {
+            args.Add("-i");
+            args.Add(target.IdentityFile);
+        }
+        args.Add(endpoint);
+        args.Add(remoteCommand);
+        return args.ToArray();
+    }
 
     public RemoteHostProbe Probe(RemoteHostTarget target)
     {
@@ -84,9 +112,8 @@ public sealed class SshExecutionAdapter : IRemoteExecutionAdapter
                 UnblockStep: "Provision an authorized disposable SSH host and key identity, then rerun S10 SSH qualification.");
         try
         {
-            var (code, _, _) = WslExecutionAdapter.RunProcess("ssh.exe",
-                ["-o", "BatchMode=yes", "-o", "ConnectTimeout=3", "-o", "StrictHostKeyChecking=accept-new", endpoint, "echo harness-ok"]);
-            if (code == 0)
+            var (code, stdout, _) = WslExecutionAdapter.RunProcess(sshExecutable, BuildSshArguments(target, "echo harness-ok"));
+            if (code == 0 && stdout.Contains("harness-ok", StringComparison.Ordinal))
                 return new("ssh", target.HostIdentity, Available: true, Detail: "SSH host reachable.");
             return new("ssh", target.HostIdentity, Available: false,
                 Detail: $"SSH host '{endpoint}' unreachable or unauthorized in BatchMode.",
@@ -95,7 +122,7 @@ public sealed class SshExecutionAdapter : IRemoteExecutionAdapter
         catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException)
         {
             return new("ssh", target.HostIdentity, Available: false,
-                Detail: "ssh.exe unavailable on host.",
+                Detail: $"{sshExecutable} unavailable on host.",
                 UnblockStep: "Install OpenSSH Client and provision an authorized disposable SSH test host.");
         }
     }
@@ -105,11 +132,10 @@ public sealed class SshExecutionAdapter : IRemoteExecutionAdapter
         var probe = Probe(target);
         if (!probe.Available)
             throw new InvalidOperationException($"SSH host unavailable ({target.HostIdentity}): {probe.Detail}");
-        var endpoint = target.HostIdentity.StartsWith("ssh:", StringComparison.OrdinalIgnoreCase)
-            ? target.HostIdentity[4..]
-            : target.HostIdentity;
-        var (code, stdout, stderr) = WslExecutionAdapter.RunProcess("ssh.exe",
-            ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", endpoint, $"cd \"{target.WorkingDirectory}\" && {command}"]);
+        var remote = string.IsNullOrWhiteSpace(target.WorkingDirectory)
+            ? command
+            : $"cd /d \"{target.WorkingDirectory}\" && {command}";
+        var (code, stdout, stderr) = WslExecutionAdapter.RunProcess(sshExecutable, BuildSshArguments(target, remote));
         var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(stdout + "\n" + stderr)));
         return new RemoteBuildReceipt(Guid.NewGuid(), "ssh", target.HostIdentity, target.CredentialReference,
             command, code, digest, DateTimeOffset.UtcNow);

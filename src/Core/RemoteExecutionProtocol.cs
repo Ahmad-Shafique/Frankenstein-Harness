@@ -9,7 +9,9 @@ public sealed record RemoteHostTarget(
     string AdapterKind,         // "wsl" | "ssh"
     string HostIdentity,        // e.g. "wsl:Ubuntu-24.04" or "ssh:builder@test-host"
     string CredentialReference, // scoped credential target name (never raw secret)
-    string WorkingDirectory);
+    string WorkingDirectory,
+    int? Port = null,
+    string? IdentityFile = null);
 
 public sealed record RemoteHostProbe(
     string AdapterKind,
