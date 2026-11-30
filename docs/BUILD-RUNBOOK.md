@@ -1,11 +1,24 @@
 # Milestone 3 tactical runbook
 
-**M3-plan-r1 · 30 November 2026.** The [strategy and acceptance register](MILESTONE-3.md) defines the user examples. The launcher claims one slice below at this revision and gives it to one executor. [Build state](BUILD-STATE.md) · [Plan changes](BUILD-PLAN-CHANGES.md) · [Decisions](BUILD-DECISIONS.md)
+**M3-plan-r2 · 30 November 2026.** The [strategy and acceptance register](MILESTONE-3.md) defines the user examples. Use this runbook on any host to carry a claimed slice through its checks. [Build state](BUILD-STATE.md) · [Plan changes](BUILD-PLAN-CHANGES.md) · [Decisions](BUILD-DECISIONS.md)
+
+## Choose the execution mode
+
+The repository uses four responsibilities. The owner records the user's brief and limits, the strategist maintains the plans, the launcher assigns slices and verifies integration, and each executor owns one slice through handback. The project's **Software Build** feature and its scheduler drills are product requirements. Reading this runbook to develop the repository does not activate that feature.
+
+| Working environment | How to proceed |
+|---|---|
+| Codex Software Build | Bind the owner to Astra Extra High. The Astra High strategist reviews every 5 hours. The Luna Extra High launcher reconciles every 30 minutes and assigns Luna Extra High executors. Use the two-job readbacks and per-worker native `/goal` procedure in the strategy and below. Record actual runtime bindings. In explicitly direct Codex mode, use the same worker goals and record schedule inapplicability. |
+| Other host, direct or single assistant | Identify the actual host/agent and its available tools. One assistant can record the brief, claim a slice, implement it and check the combined result. If there are additional workers, record their actual IDs, assignments and outcomes. If native goals are unavailable, write the slice objective and completion criteria into its receipt, identify the actual assignee and use that record on resume. Report scheduler/native-goal status as unavailable or unused. Codex profile qualification still requires its own evidence. |
+
+From a fresh checkout run `git rev-parse --show-toplevel`, `git rev-parse HEAD`, `git status --short --branch` and `git worktree list`. Read the current build state, open decisions, acceptance row and most recent slice receipt. If carrying work across machines, transfer a checkout, Git bundle or reachable commit containing the plan and product changes. Preserve uncommitted work with a retrievable patch or checkpoint. Record its relative path and any untracked files needed for the check.
+
+For a direct assignment, record the slice/requirement IDs, plan revision, base SHA, assignee, owned interfaces, status and next check in its receipt. A single integrator issues non-overlapping claims to concurrent contributors and checks for newer claims before accepting results. Isolated clones with no shared ledger exchange assignments through that integrator. A branch or local receipt in one clone cannot reserve work in another. Use a distinct attempt ID for each handoff and link the previous checkpoint. Apply the test and receipt steps below in either mode.
 
 ## Claim, test and hand back a slice
 
-1. Verify the build ID, role binding, integration target, published revision and actual worker status. Under the shared dispatch lock, reconcile existing claims and uncertain starts by token. Reserve work, a checkout and capacity atomically. Keep any existing edits recoverable. Record the exact checkout, branch, host, thread, claim and owning interfaces. Share one ledger outside tracked source across all worktrees. Reconcile a missing ledger against existing workers before creating one.
-2. Send the worker a literal goal using the template below. Read the goal back in that worker's chat and verify the actual binding, objective and claim. An active goal for another claim requires a different free worker. Keep uncertain deliveries pending until reconciled.
+1. Under Codex supervision verify the build ID, role binding, integration target, published revision and actual worker status. Under the shared dispatch lock, reconcile existing claims and uncertain starts by token. Reserve work, a checkout and capacity atomically. Keep existing edits recoverable. Record checkout, branch, host, thread, claim and owning interfaces. Share one ledger outside tracked source across all local worktrees. On a different host, reconcile portable assignments with the previous integrator before recreating reservations.
+2. For a Codex worker, send a literal goal using the template below. Resolve paths against that worker's checkout. Read the goal back in that worker's chat and verify the actual binding, objective and claim. An active goal for another claim requires a different free worker. Keep uncertain deliveries pending until reconciled. For a direct host without native goals, use the recorded assignment above.
 
    ```text
    /goal Complete <slice> for <build-id> under claim <token>. Use $software-build as the Luna Extra High executor. Confirm this goal is active in this chat, creating it here if needed. Follow <absolute path>/docs/BUILD-RUNBOOK.md at <revision>. Deliver <outcome> within <ownership>. Run <checks> and save <receipt>. Continue until each executor-owned criterion is evidenced. Follow the project's engineering conventions.
@@ -13,7 +26,7 @@
 
 3. Start with one failing example, implement through the normal entry point and refactor on green. Apply Martin's separation of policy from I/O, Osmani's per-slice specification and diff review, and Huntley's one-outcome feedback loop. Characterize old data/readers before changing a contract. Record the exact failure and next experiment when interrupted. [Project engineering practices](HARNESS-HANDOVER.md#11-engineering-practices-and-test-design)
 4. Save a compact receipt at `docs/evidence/milestone-3/<slice>/<attempt>.md` or `.json`. Include criterion IDs, claim, revision, checkout, dirty state, tested SHA, entry point, expected/observed result, host and identity context, exit codes, relative evidence paths and next action. Distinguish fixture, live adapter and packaged observation. Preserve partial results. When a plan changes, checkpoint affected claims and acknowledge the effective criteria before proceeding.
-5. The launcher checks the actual test and product diff, verifies the receipt and checkout, serializes local integration and reruns combined checks after a moving base. Record the integrated SHA. Complete the worker goal after its scope passes. Settle the claim at integration. Link signed rows to portable evidence on local `main`.
+5. The assigned integrator checks the actual test and product diff, verifies the receipt and checkout, serializes local integration and reruns combined checks after a moving base. Record the integrated SHA. Complete the native goal or recorded assignment after its scope passes. Settle the claim at integration. Link signed rows to portable evidence on local `main`.
 
 ## Check entry points
 

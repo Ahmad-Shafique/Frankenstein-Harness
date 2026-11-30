@@ -4,10 +4,11 @@
 
 | Item | Recorded state |
 |---|---|
-| Published plan | **M3-plan-r1**. [Strategy and acceptance register](MILESTONE-3.md) · [Tactical runbook](BUILD-RUNBOOK.md) · [Shared revision history](BUILD-PLAN-CHANGES.md) · [Decisions](BUILD-DECISIONS.md) |
-| Integration target | Windows checkout `F:\Harnesses\custom-harness`, local `main`. Shared planning state is in the integration checkout's `docs` directory. Entry revision `ba9e0bd66c1b486786f483de71dc56eec769a7cd`. |
+| Published plan | **M3-plan-r2**. [AI handoff](../AGENTS.md#handoff-to-another-ai) · [Strategy and acceptance register](MILESTONE-3.md) · [Tactical runbook](BUILD-RUNBOOK.md) · [Shared revision history](BUILD-PLAN-CHANGES.md) · [Decisions](BUILD-DECISIONS.md) |
+| Integration target | Local `main` in the supplied checkout. Run `git rev-parse --show-toplevel` to find it. Shared planning state is in the integration checkout's `docs` directory. Entry revision `ba9e0bd66c1b486786f483de71dc56eec769a7cd`. |
 | Execution scope | Bounded plan review and local desktop implementation. Active slices cover session history/reconnect, read-only Git review and the WPF shell (S12/S13/S14a). This pass creates no recurring jobs. Scheduled owner/project IDs, a live dispatch ledger, job readbacks and first eligible scheduled dispatch are inapplicable to this handoff. |
 | Resume | Inspect `git status --short` and `git log -5 --oneline` first. Match actual commits and per-slice receipts against S12/S13/S14a before assigning work. Run missing focused checks, integrate, then perform S14b on the combined package. For unattended supervision the first independent outcomes are S05 and S06. |
+| Evidence destination | Save the combined desktop pass in `docs/evidence/milestone-3/S14b/workspace-pass.md`. Include tested source SHA, each S12/S13/S14a/S14b check, actual exit status or blocker, package digest if observed, and the exact next action. Reference individual attempt receipts by relative path. Link the completed receipt here when available. |
 | Progress | The [M3 register](MILESTONE-3.md#acceptance-register) holds the current sign-off count and qualification standard. M2 closed with [12/12 accepted expansions](EXPANSION-STATUS.md) on a788109. The entries below are dated history. |
 
 ## Active slice · F07-MEMORY-AND-PROPOSALS

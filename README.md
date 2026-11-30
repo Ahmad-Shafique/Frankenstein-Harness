@@ -1,5 +1,7 @@
 # Custom Windows Harness
 
+To give this project to Codex, Astra/Luna or another coding assistant, provide a checkout or repository bundle containing the desired revision, then copy the [AI handoff in AGENTS.md](AGENTS.md#handoff-to-another-ai). The [current build state](docs/BUILD-STATE.md) names the revision, work in progress and next checks.
+
 The current build is a deterministic Windows prototype. Its background fixture runs for 20 checkpoints. The dashboard closes to the notification area and can reconnect to the same coordinator. Use /goal followed by text to start or revise a fixture run. Plain text records direction in the active run. /status shows progress, and /help lists the commands.
 
 From the repository root in PowerShell, run:
