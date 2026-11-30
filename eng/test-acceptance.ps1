@@ -52,6 +52,7 @@ $expectedSteps = @{
     'Export a stopped run and inspect a portable handoff' = 5
     'Export a completed run and inspect it offline' = 5
     'The doctor reports an unavailable engine while local pipes work' = 4
+    'Explain historical staffing and planning decisions after settings change' = 4
 }
 try {
     $scenario = $null
@@ -209,6 +210,44 @@ try {
                 }
                 $fresh = Send '/goal New scope after the handoff.'
                 if ("$fresh.Run.Id" -eq "$completedRunId") { throw 'The handoff leaked authority into the reader session.' }
+                Stop-CoordinatorSession
+            }
+            'I set a delivery target, manual worker limit, and planning instructions' {
+                $null = Send '/deadline 2027-07-15'
+                $null = Send '/workers 5'
+                $null = Send '/planning instructions Keep CSV quoting strict.'
+                $initialExplain = Send '/explain'
+                if (!$initialExplain.Explanations -or $initialExplain.Explanations.Count -lt 3) {
+                    throw 'Expected at least 3 recorded decisions.'
+                }
+                $origStaff = $initialExplain.Explanations | Where-Object Kind -eq 'staffing' | Select-Object -Last 1
+                $script:originalStaffingSeq = $origStaff.Sequence
+                $script:originalStaffingDeadline = $origStaff.DeadlineDisplay
+                $script:originalSkillSeq = ($initialExplain.Explanations | Where-Object Kind -eq 'skill-plan' | Select-Object -Last 1).Sequence
+            }
+            'I change those settings and restart the coordinator' {
+                $null = Send '/deadline none'
+                $null = Send '/workers auto'
+                $null = Send '/planning instructions Completely different later instructions.'
+                $savedState = $script:session.State
+                Stop-CoordinatorSession
+                $pipe = 'HarnessAcceptance.' + [guid]::NewGuid().ToString('N')
+                $server = Start-Process $dotnet -ArgumentList @('"' + $coordinator + '"','serve','"' + $savedState + '"',$pipe,'--steering-test') -PassThru -WindowStyle Hidden
+                $script:session = @{ Server = $server; Pipe = $pipe; State = $savedState }
+                $null = Wait-Status { param($reply) $reply.Run.Id -eq $runId }
+            }
+            '/explain still cites the original decision inputs for the earlier turns' {
+                $staffingExplain = Send "/explain $script:originalStaffingSeq"
+                $skillExplain = Send "/explain $script:originalSkillSeq"
+                if (!$staffingExplain.Explanations -or $staffingExplain.Explanations[0].DeadlineDisplay -ne $script:originalStaffingDeadline -or
+                    $staffingExplain.Explanations[0].DeadlineDisplay -eq 'unknown' -or
+                    $staffingExplain.Explanations[0].OverrideDisplay -notlike '*limit 5*') {
+                    throw 'Original staffing explanation did not preserve deadline and manual override across restart.'
+                }
+                if (!$skillExplain.Explanations -or $skillExplain.Explanations[0].PolicyOrSkillDisplay -notlike '*Keep CSV quoting strict.*') {
+                    throw 'Original planning explanation did not preserve original instructions across restart.'
+                }
+                $null = Send "/cancel $runId"
                 Stop-CoordinatorSession
             }
             default { throw "Undefined acceptance step: $step" }

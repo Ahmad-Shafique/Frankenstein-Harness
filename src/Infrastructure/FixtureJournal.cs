@@ -23,7 +23,8 @@ public sealed class FixtureJournal
         ToolScriptRun[]? ToolScripts = null, bool PermissionCoverageRequired = false,
         Dictionary<string, string>? ProviderHolds = null, Dictionary<string, bool>? CacheWarmingOptIn = null,
         WorkflowSchedule[]? Schedules = null, SideQuestion[]? SideQuestions = null,
-        InstructionProposal[]? Proposals = null, ArchivedSession[]? ArchivedSessions = null);
+        InstructionProposal[]? Proposals = null, ArchivedSession[]? ArchivedSessions = null,
+        DecisionRecord[]? Decisions = null);
 
     public sealed record WorkerCandidate(string Task, string Base, string Commit, string Worktree);
     public sealed record PlanRevisionSnapshot(int Revision, long PolicyRevision, string RequestId,
@@ -318,7 +319,7 @@ public sealed class FixtureJournal
             if (text == "/charge" || text.StartsWith("/charge ", StringComparison.Ordinal))
                 return ReconcileCharge(command.Id, text, run);
             if (text == "/help")
-                    return new("/goal <text>, /run-csv, /run-csv-live, /plan-project <goal>, /isolation task:<id> required|optional|none, /sandbox discover <image>, /execute-plan \"<absolute .exe>\" [args] or /execute-plan --sandbox <image> <command> [args], /status, /sessions [filter], /session <run-id> [cursor], /tasks, /task <id>, /workers, /estimate task:<id> <remaining-minutes>, /estimate-review task:<id> <remaining-minutes>, /deadline, /planning, /usage, /price [list|history|set], /charge <attempt> <amount> <currency>, /report, /budget, /models, /model, /profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /app-profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /providers, /provider add-deepseek|add-deepseek-manual|add-zai <id> <credential-target>, /provider add|add-manual <factory> <id> <credential-target>, /provider set-models <id> [models], /provider capacity <id> <1..20|none>, /provider refresh <id>, /extension list|skills|skill load <contribution-id>|enable|disable|trust|untrust|deny|import|changes, /assist start|observe|navigate|click|upload|download|send|capture|takeover|release|reconnect|status|stop, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /undo <id>, /undo apply <id>, /comment <task:id|role> <text>, /comment resolve <id> <evidence>, /comments, /questions, /proposals, /proposal approve <id>, /proposal remove <id>, /proposal edit <id> <text>, /handoff export <directory>|inspect <directory>|preview, /changes, /doctor, /artifacts, /verdicts, /workflows, /search <text>, /help, /steer planner|task:<id> <message>. Use none to clear a fallback; project fallbacks otherwise inherit application settings. Plain text adds direction." + Announced(), run);
+                    return new("/goal <text>, /run-csv, /run-csv-live, /plan-project <goal>, /isolation task:<id> required|optional|none, /sandbox discover <image>, /execute-plan \"<absolute .exe>\" [args] or /execute-plan --sandbox <image> <command> [args], /status, /sessions [filter], /session <run-id> [cursor], /tasks, /task <id>, /workers, /estimate task:<id> <remaining-minutes>, /estimate-review task:<id> <remaining-minutes>, /deadline, /planning, /usage, /price [list|history|set], /charge <attempt> <amount> <currency>, /report, /budget, /models, /model, /profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /app-profile [history|planner|workers|reviewer|planner-fallback|worker-fallback|reviewer-fallback], /providers, /provider add-deepseek|add-deepseek-manual|add-zai <id> <credential-target>, /provider add|add-manual <factory> <id> <credential-target>, /provider set-models <id> [models], /provider capacity <id> <1..20|none>, /provider refresh <id>, /extension list|skills|skill load <contribution-id>|enable|disable|trust|untrust|deny|import|changes, /assist start|observe|navigate|click|upload|download|send|capture|takeover|release|reconnect|status|stop, /pause, /resume, /cancel, /approvals, /approve <id>, /deny <id>, /undo <id>, /undo apply <id>, /comment <task:id|role> <text>, /comment resolve <id> <evidence>, /comments, /questions, /proposals, /proposal approve <id>, /proposal remove <id>, /proposal edit <id> <text>, /handoff export <directory>|inspect <directory>|preview, /changes, /doctor, /explain [turn|staffing|fallback|skill], /artifacts, /verdicts, /workflows, /search <text>, /help, /steer planner|task:<id> <message>. Use none to clear a fallback; project fallbacks otherwise inherit application settings. Plain text adds direction." + Announced(), run);
             if (text == "/task" || text.StartsWith("/task ", StringComparison.Ordinal))
                 return InspectTask(text, run);
             if (text == "/workers" || text.StartsWith("/workers ", StringComparison.Ordinal))
@@ -417,6 +418,8 @@ public sealed class FixtureJournal
                 return InspectChanges(text, run);
             if (text == "/doctor" || text.StartsWith("/doctor ", StringComparison.Ordinal))
                 return RunDoctor(command.Id, text, run);
+            if (text == "/explain" || text.StartsWith("/explain ", StringComparison.Ordinal))
+                return InspectDecisions(text, run);
             if (text == "/workflows")
                 return InspectWorkflows();
             if (text == "/search" || text.StartsWith("/search ", StringComparison.Ordinal))
@@ -1094,9 +1097,20 @@ public sealed class FixtureJournal
     private Reply SavePlanningPolicy(Guid id, FixtureRun run, PlanningPolicy policy)
     {
         policy = policy with { Revision = checked(policy.Revision + 1) };
-        run = Append(run with { Policy = policy }, "Planning policy", DescribePolicy(policy));
-        var reply = new Reply(DescribePolicy(policy), run);
-        Save(state with { Run = run, Receipts = new(state.Receipts) { [id] = reply } });
+        var summary = DescribePolicy(policy);
+        run = Append(run with { Policy = policy }, "Planning policy", summary);
+        var reply = new Reply(summary, run);
+        var decision = NewDecision(state, run.Id, "skill-plan",
+            policy.Skill != null ? $"Loaded planning skill {policy.Skill.Name} (policy r{policy.Revision})" : $"Updated planning policy r{policy.Revision}",
+            summary,
+            "user instructions > planning skill > built-in decomposition",
+            recordedDeadline: run.Staffing?.Deadline,
+            policyRevision: policy.Revision,
+            skillName: policy.Skill?.Name,
+            skillSha256: policy.Skill?.Sha256,
+            planRevision: state.PlanRevision > 0 ? state.PlanRevision : null,
+            policyInstructions: policy.Instructions);
+        Save(state with { Run = run, Decisions = [.. state.Decisions ?? [], decision], Receipts = new(state.Receipts) { [id] = reply } });
         workQueue?.NotifyChanged();
         return reply;
     }
@@ -1133,7 +1147,16 @@ public sealed class FixtureJournal
         run = Append(run with { Staffing = staffing }, kind, detail);
         run = RecordAutomaticLimit(run, limit);
         var reply = WorkerReply(run, new(workQueue?.Occupancy.Active ?? 0, limit, staffing));
+        var decision = NewDecision(state, run.Id, "staffing",
+            $"{kind}: {detail}",
+            $"worker limit {limit} ({(staffing.Manual ? "Manual" : "Auto")})",
+            staffing.Manual ? "user manual override > deadline forecast" : "deadline forecast > default limit",
+            recordedDeadline: staffing.Deadline,
+            manualOverride: staffing.Manual,
+            workerLimit: limit,
+            recommendedWorkers: staffing.Recommendation?.Workers);
         Save(state with { Run = run, WorkerLimit = limit, WorkerLimitManual = staffing.Manual,
+            Decisions = [.. state.Decisions ?? [], decision],
             Receipts = new(state.Receipts) { [id] = reply } });
         ApplyWorkerLimit(limit);
         return reply;
@@ -1983,12 +2006,23 @@ public sealed class FixtureJournal
                 !PendingFor(run.Events, "planner").SequenceEqual(messages))
                 return false;
             run = AppendDeliveries(run, messages, requestId);
+            var planDecision = NewDecision(state, run.Id, "skill-plan",
+                $"Accepted plan r1 ({plan.Length} tasks)",
+                $"plan r1 accepted with {plan.Length} tasks under policy r{run.Policy?.Revision ?? 0}",
+                "user instructions > planning skill > built-in decomposition",
+                recordedDeadline: run.Staffing?.Deadline,
+                policyRevision: run.Policy?.Revision ?? 0,
+                skillName: run.Policy?.Skill?.Name,
+                skillSha256: run.Policy?.Skill?.Sha256,
+                planRevision: 1,
+                policyInstructions: run.Policy?.Instructions);
             SaveWithStaffing(state with
             {
                 Plan = plan,
                 PlanRevision = 1,
                 PlanPolicyRevision = run.Policy?.Revision ?? 0,
                 PlanHistory = [new(1, run.Policy?.Revision ?? 0, requestId, plan, [], [], DateTimeOffset.UtcNow)],
+                Decisions = [.. state.Decisions ?? [], planDecision],
                 Run = Append(run, "Plan accepted", $"{plan.Length} tasks · policy revision {run.Policy?.Revision ?? 0}",
                     requestId: requestId)
             });
@@ -2453,9 +2487,25 @@ public sealed class FixtureJournal
             }
             var generation = checked(binding.Generation + 1);
             bindings[target] = new(selected, null, generation);
+            var decisions = state.Decisions;
             if (fallbackApplied)
+            {
                 run = Append(run, "Model fallback applied",
                     $"{requested.ConnectionId}/{requested.ModelId} -> {selected.ConnectionId}/{selected.ModelId} ({fallbackReason})", target);
+                var fallbackDecision = NewDecision(state, run.Id, "model-fallback",
+                    $"Model fallback for {target}: {requested.ConnectionId}/{requested.ModelId} -> {selected.ConnectionId}/{selected.ModelId}",
+                    $"routed {target} to {selected.ConnectionId}/{selected.ModelId} ({fallbackReason})",
+                    "configured fallback after capability or availability refusal",
+                    target: target,
+                    recordedDeadline: run.Staffing?.Deadline,
+                    requestedRoute: requested,
+                    selectedRoute: selected,
+                    fallbackReason: fallbackReason,
+                    policyRevision: run.Policy?.Revision,
+                    skillName: run.Policy?.Skill?.Name,
+                    skillSha256: run.Policy?.Skill?.Sha256);
+                decisions = [.. decisions ?? [], fallbackDecision];
+            }
             else if (binding.Pending != null)
                 run = Append(run, "Model switch applied", $"{selected.ConnectionId}/{selected.ModelId}", target);
             var attempt = new ModelAttempt(Guid.NewGuid(), Guid.NewGuid(), run.Id, role, taskId, selected,
@@ -2463,7 +2513,7 @@ public sealed class FixtureJournal
                 RequestedRoute: requested, PriceRevision: CurrentPrice(selected), Purpose: purpose ??
                     (taskId == null ? role : $"{role} task {taskId}"), ProjectRoot: run.Project?.Root,
                 ToolDefinitions: tools?.Select(item => item with { Parameters = item.Parameters.Clone() }).ToArray());
-            Save(state with { Run = run, Bindings = bindings, Attempts = [.. state.Attempts ?? [], attempt] });
+            Save(state with { Run = run, Bindings = bindings, Attempts = [.. state.Attempts ?? [], attempt], Decisions = decisions });
             return attempt;
 
             long ReserveFor(ModelRoute candidate)
@@ -4095,6 +4145,112 @@ public sealed class FixtureJournal
 
     private static Dictionary<string, ModelBinding>? CopyBindings(Dictionary<string, ModelBinding>? bindings) =>
         bindings == null ? null : new Dictionary<string, ModelBinding>(bindings, StringComparer.Ordinal);
+
+    private static DecisionRecord NewDecision(
+        State current,
+        Guid runId,
+        string kind,
+        string summary,
+        string resultingAction,
+        string precedence,
+        string? target = null,
+        DateTimeOffset? recordedDeadline = null,
+        bool? manualOverride = null,
+        int? workerLimit = null,
+        int? recommendedWorkers = null,
+        ModelRoute? requestedRoute = null,
+        ModelRoute? selectedRoute = null,
+        string? fallbackReason = null,
+        long? policyRevision = null,
+        string? skillName = null,
+        string? skillSha256 = null,
+        int? planRevision = null,
+        string? policyInstructions = null)
+    {
+        var sequence = (current.Decisions?.Length ?? 0) + 1;
+        return new DecisionRecord(
+            sequence,
+            Guid.NewGuid(),
+            runId,
+            kind,
+            summary,
+            resultingAction,
+            precedence,
+            DateTimeOffset.UtcNow,
+            target,
+            recordedDeadline,
+            manualOverride,
+            workerLimit,
+            recommendedWorkers,
+            requestedRoute,
+            selectedRoute,
+            fallbackReason,
+            policyRevision,
+            skillName,
+            skillSha256,
+            planRevision,
+            policyInstructions);
+    }
+
+    /// <summary>Returns historical decision explanations without mutating state. Missing legacy provenance is marked "unknown".</summary>
+    public DecisionExplanation[] ExplainDecisions(string? selector = null, Guid? runId = null)
+    {
+        lock (gate) return ExplainDecisionsLocked(selector, runId);
+    }
+
+    private DecisionExplanation[] ExplainDecisionsLocked(string? selector, Guid? runId)
+    {
+        var targetRunId = runId ?? state.Run?.Id;
+        var records = (state.Decisions ?? [])
+            .Where(item => targetRunId == null || item.RunId == targetRunId.Value)
+            .Select(DecisionExplanation.FromRecord)
+            .ToList();
+
+        if (records.Count == 0 && targetRunId is { } id && FindSessionLocked(id) is { } found)
+        {
+            foreach (var item in found.Run.Events)
+            {
+                if (item.Kind is "Model fallback applied" or "Planning policy" or "Plan accepted"
+                    or "Worker limit" or "Worker ownership" or "Delivery target" or "Automatic worker limit")
+                    records.Add(DecisionExplanation.FromLegacyEvent(id, item));
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(selector))
+            return records.ToArray();
+
+        var token = selector.Trim();
+        if (int.TryParse(token, System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out var number))
+            return records.Where(item => item.Sequence == number).ToArray();
+
+        if (Guid.TryParse(token, out var decisionId))
+            return records.Where(item => item.DecisionId == decisionId).ToArray();
+
+        var normalized = token.ToLowerInvariant() switch
+        {
+            "fallback" => "model-fallback",
+            "skill" or "plan" => "skill-plan",
+            _ => token.ToLowerInvariant()
+        };
+
+        return records.Where(item =>
+            item.Kind.Equals(normalized, StringComparison.OrdinalIgnoreCase) ||
+            item.Summary.Contains(token, StringComparison.OrdinalIgnoreCase) ||
+            item.ResultingAction.Contains(token, StringComparison.OrdinalIgnoreCase) ||
+            item.BindingDisplay.Contains(token, StringComparison.OrdinalIgnoreCase)).ToArray();
+    }
+
+    private Reply InspectDecisions(string text, FixtureRun? run)
+    {
+        var selector = text.Length > "/explain".Length ? text["/explain".Length..].Trim() : null;
+        var explanations = ExplainDecisionsLocked(selector, run?.Id);
+        if (explanations.Length == 0)
+            return new(selector == null ? "No recorded decisions for this run." : $"No recorded decision matching '{selector}'.",
+                run, Explanations: []);
+        var formatted = string.Join(Environment.NewLine + Environment.NewLine, explanations.Select(item => item.FormatText()));
+        return new(formatted, run, Explanations: explanations);
+    }
 
     /// <summary>Executes one command on behalf of a client; the command receipt makes retries idempotent.</summary>
     public Reply ExecuteForClient(string token, Command command)

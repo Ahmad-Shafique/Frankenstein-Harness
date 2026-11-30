@@ -119,6 +119,12 @@ try
         return;
     }
 
+    if (args is ["--explain", var explainDirectory])
+    {
+        await DecisionExplanationContracts.RunAsync(explainDirectory, Check);
+        return;
+    }
+
     if (args is ["--goal-review", var goalReviewDirectory])
     {
         GoalReviewContracts.Run(goalReviewDirectory, Check);
@@ -333,6 +339,7 @@ try
         GitChangesContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "git-changes-contract"), Check);
         ReadinessContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "doctor-contract"), Check);
         await SessionContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "session-contract"), Check);
+        await DecisionExplanationContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "explain-contract"), Check);
         GoalReviewContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "goal-review-contract"), Check);
         WorkflowContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "workflow-contract"), Check);
         SessionSearchContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "session-search-contract"), Check);

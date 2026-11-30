@@ -251,6 +251,11 @@ $mutations = @(
        new = 'if (!appliedNumbers.TryGetValue(Guid.Empty, out var seen))';
        expected = 'reconnecting to an archived run replays zero duplicate events without new calls or actions';
        suite = 'sessions' },
+    @{ id = 'explain-historical-provenance'; path = 'src/Infrastructure/FixtureJournal.cs';
+       old = 'Decisions = [.. state.Decisions ?? [], decision],';
+       new = 'Decisions = [decision],';
+       expected = 'after settings change and restart, original staffing explanation still cites its original deadline and override';
+       suite = 'explain' },
     @{ id = 'changes-diff-bound'; path = 'src/Infrastructure/WorktreeChanges.cs';
        old = 'if (bytes > GitChangesLimits.MaxDiffBytes)';
        new = 'if (bytes < 0)';
@@ -358,6 +363,8 @@ foreach ($case in @(@{ id = 'baseline' }) + $selectedMutations) {
             @('"' + $dll + '"','--doctor', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } elseif ($case.suite -eq 'sessions') {
             @('"' + $dll + '"','--sessions', '"' + (Join-Path $directory.FullName 'fixture') + '"')
+        } elseif ($case.suite -eq 'explain') {
+            @('"' + $dll + '"','--explain', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } else {
             @('"' + $dll + '"','--critical-policy', '"' + $journal + '"')
         }

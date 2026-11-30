@@ -28,3 +28,9 @@ Feature: Coordinator commands keep the active run consistent
     When I ask the doctor to probe the workspace before planning
     And I see the pipe-backed probe ready while the engine is unavailable
     Then I cancel the probed run
+
+  Scenario: Explain historical staffing and planning decisions after settings change
+    Given a selected CSV project is waiting for planner repair
+    When I set a delivery target, manual worker limit, and planning instructions
+    And I change those settings and restart the coordinator
+    Then /explain still cites the original decision inputs for the earlier turns
