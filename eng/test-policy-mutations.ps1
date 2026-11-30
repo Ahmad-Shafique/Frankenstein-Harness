@@ -256,6 +256,11 @@ $mutations = @(
        new = 'var deadline = Unknown;';
        expected = 'explanations capture deadline, manual override, skill/policy revision, fallback binding, and resulting action';
        suite = 'explain' },
+    @{ id = 'owned-process-cleanup-guard'; path = 'src/Core/DesktopActivityProtocol.cs';
+       old = 'return Math.Abs((expected.StartedAtUtc - actualStartedAtUtc).TotalMilliseconds) <= 500;';
+       new = 'return true;';
+       expected = 'cleanup refuses user-owned processes and mismatched creation times';
+       suite = 'assistance-runtime' },
     @{ id = 'changes-diff-bound'; path = 'src/Infrastructure/WorktreeChanges.cs';
        old = 'if (bytes > GitChangesLimits.MaxDiffBytes)';
        new = 'if (bytes < 0)';

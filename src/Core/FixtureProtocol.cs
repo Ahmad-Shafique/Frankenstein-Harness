@@ -19,7 +19,7 @@ public sealed record Reply(string Message, FixtureRun? Run, UsageSummary? Usage 
     AssistanceSession[]? Assistance = null, HandoffReport? Handoff = null, GitChangesReport? Changes = null,
     ReadinessReport? Readiness = null, SessionListReport? Sessions = null, SessionSnapshot? Session = null,
     SessionEventReplay? Replay = null, Dictionary<string, ModelBinding>? Bindings = null,
-    DecisionExplanation[]? Explanations = null);
+    DecisionExplanation[]? Explanations = null, DesktopActivityEntry[]? DesktopActivities = null);
 
 public sealed record ModelFallbackProfile(ModelRoute? Planner = null, ModelRoute? Worker = null, ModelRoute? Reviewer = null);
 public sealed record ProjectModelProfile(ModelRoute? Planner = null, ModelRoute[]? Workers = null, ModelRoute? Reviewer = null,

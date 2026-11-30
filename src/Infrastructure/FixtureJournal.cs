@@ -24,7 +24,7 @@ public sealed class FixtureJournal
         Dictionary<string, string>? ProviderHolds = null, Dictionary<string, bool>? CacheWarmingOptIn = null,
         WorkflowSchedule[]? Schedules = null, SideQuestion[]? SideQuestions = null,
         InstructionProposal[]? Proposals = null, ArchivedSession[]? ArchivedSessions = null,
-        DecisionRecord[]? Decisions = null);
+        DecisionRecord[]? Decisions = null, DesktopActivityEntry[]? DesktopActivities = null);
 
     public sealed record WorkerCandidate(string Task, string Base, string Commit, string Worktree);
     public sealed record PlanRevisionSnapshot(int Revision, long PolicyRevision, string RequestId,
@@ -420,6 +420,8 @@ public sealed class FixtureJournal
                 return RunDoctor(command.Id, text, run);
             if (text == "/explain" || text.StartsWith("/explain ", StringComparison.Ordinal))
                 return InspectDecisions(text, run);
+            if (text == "/activity")
+                return InspectDesktopActivity(run);
             if (text == "/workflows")
                 return InspectWorkflows();
             if (text == "/search" || text.StartsWith("/search ", StringComparison.Ordinal))
@@ -4250,6 +4252,123 @@ public sealed class FixtureJournal
                 run, Explanations: []);
         var formatted = string.Join(Environment.NewLine + Environment.NewLine, explanations.Select(item => item.FormatText()));
         return new(formatted, run, Explanations: explanations);
+    }
+
+    public DesktopActivityEntry[] DesktopActivities()
+    {
+        lock (gate) return (state.DesktopActivities ?? []).Where(item => state.Run == null || item.RunId == state.Run.Id).ToArray();
+    }
+
+    public DesktopActivityEntry AnnounceDesktopActivity(string worker, string requirement, string app, string reason,
+        string authorityScope, bool playbackEnabled = false)
+    {
+        if (string.IsNullOrWhiteSpace(worker) || string.IsNullOrWhiteSpace(requirement) ||
+            string.IsNullOrWhiteSpace(app) || string.IsNullOrWhiteSpace(reason) || string.IsNullOrWhiteSpace(authorityScope))
+            throw new ArgumentException("Desktop activity requires worker, requirement, app, reason, and authority scope.");
+        lock (gate)
+        {
+            var run = state.Run ?? throw new InvalidOperationException("No active run.");
+            var entry = new DesktopActivityEntry(
+                Guid.NewGuid(), run.Id, worker.Trim(), requirement.Trim(), app.Trim(), reason.Trim(),
+                Phase: "announced", ControlOwner: "run", AuthorityScope: authorityScope.Trim(),
+                PlaybackEnabled: playbackEnabled, AnnouncedAt: DateTimeOffset.UtcNow);
+            run = Append(run, "Desktop activity announced",
+                $"{entry.Worker} · {entry.Requirement} · app {entry.App} · reason {entry.Reason} · owner {entry.ControlOwner} · scope {entry.AuthorityScope}",
+                entry.Worker);
+            Save(state with { Run = run, DesktopActivities = [.. state.DesktopActivities ?? [], entry] });
+            return entry;
+        }
+    }
+
+    public DesktopActivityEntry BeginDesktopFeatureTesting(Guid activityId, OwnedProcessIdentity ownedProcess)
+    {
+        lock (gate)
+        {
+            var (items, index, run) = LocateDesktopActivityLocked(activityId);
+            var updated = items[index] with { Phase = "feature-testing", OwnedProcess = ownedProcess };
+            items[index] = updated;
+            run = Append(run, "Desktop activity testing",
+                $"{updated.Worker} · phase feature-testing · app {updated.App} · pid {ownedProcess.ProcessId} · owner {updated.ControlOwner}",
+                updated.Worker);
+            Save(state with { Run = run, DesktopActivities = items });
+            return updated;
+        }
+    }
+
+    public DesktopActivityEntry SetDesktopActivityOwner(Guid activityId, string owner)
+    {
+        if (owner is not ("run" or "user" or "screen-lock"))
+            throw new ArgumentException("Control owner must be run, user, or screen-lock.", nameof(owner));
+        lock (gate)
+        {
+            var (items, index, run) = LocateDesktopActivityLocked(activityId);
+            var updated = items[index] with { ControlOwner = owner };
+            items[index] = updated;
+            run = Append(run, "Desktop activity control",
+                $"{updated.Worker} · app {updated.App} · control owner -> {owner}", updated.Worker);
+            Save(state with { Run = run, DesktopActivities = items });
+            return updated;
+        }
+    }
+
+    public Artifact RecordDesktopPlayback(Guid activityId, string rawTranscript)
+    {
+        lock (gate)
+        {
+            var (items, index, _) = LocateDesktopActivityLocked(activityId);
+            if (!items[index].PlaybackEnabled)
+                throw new InvalidOperationException("Optional desktop playback is not enabled for this activity.");
+            var redacted = OwnedProcessGuard.RedactPlayback(rawTranscript);
+            var artifact = SaveArtifact($"desktop-playback-{items[index].App}.txt", redacted,
+                "Redacted desktop activity playback (credentials and host paths masked).");
+            items = (state.DesktopActivities ?? []).ToArray();
+            index = Array.FindIndex(items, item => item.Id == activityId);
+            items[index] = items[index] with { RedactedPlaybackArtifactId = artifact.Id };
+            Save(state with { DesktopActivities = items });
+            return artifact;
+        }
+    }
+
+    public DesktopActivityEntry CompleteDesktopActivityCleanup(Guid activityId, string cleanupOutcome, bool interrupted = false)
+    {
+        lock (gate)
+        {
+            var (items, index, run) = LocateDesktopActivityLocked(activityId);
+            var phase = interrupted ? "cleanup-interrupted" : "cleanup";
+            var updated = items[index] with
+            {
+                Phase = "closed",
+                CleanupOutcome = $"{phase}: {cleanupOutcome}",
+                ClosedAt = DateTimeOffset.UtcNow
+            };
+            items[index] = updated;
+            run = Append(run, "Desktop activity cleanup",
+                $"{updated.Worker} · {updated.CleanupOutcome}", updated.Worker);
+            Save(state with { Run = run, DesktopActivities = items });
+            return updated;
+        }
+    }
+
+    private (DesktopActivityEntry[] Items, int Index, FixtureRun Run) LocateDesktopActivityLocked(Guid activityId)
+    {
+        var run = state.Run ?? throw new InvalidOperationException("No active run.");
+        var items = (state.DesktopActivities ?? []).ToArray();
+        var index = Array.FindIndex(items, item => item.Id == activityId && item.RunId == run.Id);
+        if (index < 0) throw new InvalidOperationException("Unknown desktop activity.");
+        return (items, index, run);
+    }
+
+    private Reply InspectDesktopActivity(FixtureRun? run)
+    {
+        var items = (state.DesktopActivities ?? []).Where(item => run == null || item.RunId == run.Id).ToArray();
+        if (items.Length == 0)
+            return new("No visible desktop activity recorded.", run, DesktopActivities: []);
+        var lines = items.Select(item =>
+            $"{item.Worker} · {item.Phase} · app {item.App} · req {item.Requirement} · reason {item.Reason} · " +
+            $"owner {item.ControlOwner} · scope {item.AuthorityScope}" +
+            (item.OwnedProcess is { } proc ? $" · pid {proc.ProcessId} ({proc.StartedAtUtc:O})" : "") +
+            (item.CleanupOutcome == null ? "" : $" · {item.CleanupOutcome}"));
+        return new(string.Join(Environment.NewLine, lines), run, DesktopActivities: items);
     }
 
     /// <summary>Executes one command on behalf of a client; the command receipt makes retries idempotent.</summary>
