@@ -1,0 +1,13 @@
+# Milestone 3 plan revision history
+
+This log covers both the [strategy and acceptance register](MILESTONE-3.md) and [tactical runbook](BUILD-RUNBOOK.md). Append an entry whenever either changes. Commit both plan versions as a set with this log and the published revision pointer in [build state](BUILD-STATE.md). Each publication uses a unique commit subject equal to its revision label. On rollback publish another entry and reconcile affected claims with the launcher.
+
+## M3-plan-r1 · 30 November 2026, 15:29 UTC · strategist
+
+| Field | Publication |
+|---|---|
+| Previous version | `ba9e0bd66c1b486786f483de71dc56eec769a7cd:docs/MILESTONE-3.md` is the prior published single plan (11 open rows). The user's subsequent uncommitted T3 v0.1.13 source note is retained in r1. The previous revision contained no separate tactical runbook. |
+| New version | `M3-plan-r1` versions both documents together. Resolve the commit with `git log -1 --format=%H --grep='^M3-plan-r1$' -- docs/BUILD-PLAN-CHANGES.md`; use `git show <sha>:docs/MILESTONE-3.md` and `git show <sha>:docs/BUILD-RUNBOOK.md` to read that pair. |
+| Changes and rationale | The installed Software Build skill defines a separate owner, strategist and launcher, two job readbacks, per-worker goals and crash-safe shutdown. Replaced the hourly combined profile, supplied slice ownership and checks, and published a durable decision register. [D01](BUILD-DECISIONS.md) |
+| Product evidence and scope | Preserved M3-01 through M3-11, previous acceptance evidence and the T3 release pin. Added M3-12 through M3-14 for local sessions, same-run model switches, Git change review and the desktop UX. The strategy links exact upstream adapter, reconnect and worktree code and the DeepSeek desktop reference. [D02](BUILD-DECISIONS.md) |
+| Affected work and review | S01–S04 use the revised supervisor rules. S12, S13, S14a and S14b cover the desktop changes. At the next review inspect the local implementation receipts, two-run replay, next-turn model switch, Git fixture and packaged WPF observations. Use the two-job mock-host drill to verify setup/closure independently. A later plan reversal must preserve the three workspace acceptance IDs and recorded results unless a user decision changes scope. |

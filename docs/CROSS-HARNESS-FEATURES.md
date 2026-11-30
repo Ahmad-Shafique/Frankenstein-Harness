@@ -47,7 +47,7 @@ The waves express implementation dependencies. The builder can deliver independe
 
 ## Visual acceptance for the existing Windows app
 
-The packaged tray-reopen screenshot shows the intended cartoon planner, light canvas, and green status. Its rectangular rail buttons have similar emphasis, the run ID sits alongside the outcome, and the conversation, goal and settings use similar type sizes. Use the existing planner mockup as the visual reference for improving that hierarchy. [Planner workspace requirements](planner-workspace/README.md) · [Approved visual reference](planner-workspace/workspace-preview.png) [Observed WPF screenshot, package edf6341](../artifacts/evidence/M5/efb300ad5c1f4a82a7f393d0c2dc6291/tray-reopen-receipts/08-dashboard-reopened.png)
+The original packaged tray-reopen screenshot shows the cartoon planner, light canvas and green status. The planner mockup records the previous visual hierarchy. Milestone 3 applies the DeepSeek Harness session layout and retains the keyboard, scaling, staffing and accessibility checks below. [Current desktop acceptance](MILESTONE-3.md#packaged-desktop-acceptance-for-m3-14) · [Planner workspace requirements](planner-workspace/README.md) · [Earlier visual reference](planner-workspace/workspace-preview.png) · [Observed WPF screenshot, package edf6341](../artifacts/evidence/M5/efb300ad5c1f4a82a7f393d0c2dc6291/tray-reopen-receipts/08-dashboard-reopened.png)
 
 | Surface | Change to carry through new features | Packaged acceptance |
 |---|---|---|

@@ -1,12 +1,12 @@
 # Planner workspace and deadline-based staffing
 
-**Planner workspace handover · 21 November 2026.** Implement this revision in the existing Windows app. The companion HTML is an offline, interactive design fixture. Open it in a browser and try changing the duration, fixing the worker count, returning to Auto, or loading a Markdown planning skill. Its seeded project and forecasts are illustrative. [Open the mockup](./mockup.html) · [Dashboard preview](./workspace-preview.png) · [Planner thumbnail](./planner-portrait.png) · [Worker thumbnail](./worker-robot.png)
+**Planner workspace handover · 21 November 2026.** The companion HTML preserves the earlier planner design and its illustrative staffing forecasts. Use it to exercise duration, Manual/Auto and planning-skill controls. For the current desktop layout use the [Milestone 3 desktop acceptance](../MILESTONE-3.md#packaged-desktop-acceptance-for-m3-14). [Historical mockup](./mockup.html) · [Dashboard preview](./workspace-preview.png) · [Planner thumbnail](./planner-portrait.png) · [Worker thumbnail](./worker-robot.png)
 
 ## Desktop layout
 
 Apply the expanded packaged-app visual checks to the existing planner workspace and to new review, history and extension panels. [Visual acceptance criteria](../CROSS-HARNESS-FEATURES.md#visual-acceptance-for-the-existing-windows-app)
 
-Use Grok Bot's primary-agent conversation and team sidebar as the interaction reference. In Harness the planner owns the main conversation. Use the project's own identity, a compact project rail, a warm neutral canvas, charcoal type, and a single green accent. [Grok Bot product reference](https://docs.x.ai/grok-bot/overview)
+The original interaction study used Grok Bot's primary-agent conversation and team sidebar. Milestone 3 uses DeepSeek Harness for workspace and session navigation, the central composer and contextual detail. Retain the Harness planner, worker identities and staffing controls. [Current workspace design](../MILESTONE-3.md#packaged-desktop-acceptance-for-m3-14) · [Original Grok Bot reference](https://docs.x.ai/grok-bot/overview)
 
 | Region | WPF behavior |
 |---|---|

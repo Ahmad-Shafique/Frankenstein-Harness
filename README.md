@@ -13,6 +13,8 @@ The Windows named pipe requires a regular process running as the same user. The 
 
 The prototype stores its active run and mutation receipts in an atomic JSON snapshot. See docs/BUILD-STATE.md and docs/checkpoints for acceptance status.
 
+For current development and qualification, start with the [Milestone 3 strategy and acceptance register](docs/MILESTONE-3.md), [tactical runbook](docs/BUILD-RUNBOOK.md) and [published plan and resume point](docs/BUILD-STATE.md).
+
 ## Extension author drill
 
 The current extension host supports out-of-process provider and command contributions, trusted lifecycle hooks, and local manifest conformance checks. See the [extension author guide](docs/extensions.md) for the manifest format, example server, and coordinator commands. MCP configuration import records a disabled server and previews its requested privileges; tool execution and OS sandbox enforcement are still open work.
