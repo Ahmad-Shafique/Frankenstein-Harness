@@ -241,6 +241,16 @@ $mutations = @(
        new = 'else runnable.Add(task.Id);';
        expected = 'admission stays independent: only the failed prerequisite holds its own task';
        suite = 'doctor' },
+    @{ id = 'session-stale-run-fence'; path = 'src/Infrastructure/FixtureJournal.cs';
+       old = 'if (command.ExpectedRunId is { } expectedRunId && expectedRunId != run?.Id)';
+       new = 'if (false && command.ExpectedRunId is { } expectedRunId && expectedRunId != run?.Id)';
+       expected = 'archived history is read-only and refuses directions and model switches';
+       suite = 'sessions' },
+    @{ id = 'session-replay-per-run'; path = 'src/Core/SessionProtocol.cs';
+       old = 'if (!appliedNumbers.TryGetValue(page.RunId, out var seen))';
+       new = 'if (!appliedNumbers.TryGetValue(Guid.Empty, out var seen))';
+       expected = 'per-run replay applies events independently even when both runs reuse sequence numbers';
+       suite = 'sessions' },
     @{ id = 'changes-diff-bound'; path = 'src/Infrastructure/WorktreeChanges.cs';
        old = 'if (bytes > GitChangesLimits.MaxDiffBytes)';
        new = 'if (bytes < 0)';
@@ -346,6 +356,8 @@ foreach ($case in @(@{ id = 'baseline' }) + $selectedMutations) {
             @('"' + $dll + '"','--git-changes', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } elseif ($case.suite -eq 'doctor') {
             @('"' + $dll + '"','--doctor', '"' + (Join-Path $directory.FullName 'fixture') + '"')
+        } elseif ($case.suite -eq 'sessions') {
+            @('"' + $dll + '"','--sessions', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } else {
             @('"' + $dll + '"','--critical-policy', '"' + $journal + '"')
         }

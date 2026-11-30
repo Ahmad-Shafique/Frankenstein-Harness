@@ -120,7 +120,9 @@ internal static class Program
         navigation.Children.Add(usageDetails);
         navigation.Children.Add(planning);
         var assistance = new Button { Content = "Assistance", Margin = new Thickness(2), Padding = new Thickness(5, 2, 5, 2) };
+        var switchModel = new Button { Content = "Switch model", Margin = new Thickness(2), Padding = new Thickness(5, 2, 5, 2) };
         navigation.Children.Add(assistance);
+        navigation.Children.Add(switchModel);
         var rail = new Border { Child = navigation, Background = new SolidColorBrush(Color.FromRgb(236, 239, 231)) };
         var workspace = new DockPanel();
         DockPanel.SetDock(headerSurface, Dock.Top);
@@ -273,6 +275,30 @@ internal static class Program
         usageDetails.Click += (_, _) => new UsageWindow(window, pipe).ShowDialog();
         planning.Click += (_, _) => new PlanningWindow(window, pipe).ShowDialog();
         assistance.Click += (_, _) => new AssistanceWindow(window, pipe, () => currentRun).Show();
+        switchModel.Click += async (_, _) =>
+        {
+            switchModel.IsEnabled = false;
+            try
+            {
+                var statusReply = await FixtureClient.SendAsync(pipe, new Command(Guid.NewGuid(), "/status"), CancellationToken.None);
+                var modelsReply = await FixtureClient.SendAsync(pipe, new Command(Guid.NewGuid(), "/models"), CancellationToken.None);
+                if (statusReply.Run is not { } activeRun)
+                {
+                    notice.Text = "Start an active coding run before switching models.";
+                    return;
+                }
+                var readOnly = activeRun.Steps == 20 || activeRun.Lifecycle is RunLifecycle.Completed or RunLifecycle.Cancelled or RunLifecycle.Rejected;
+                var dialog = new SwitchModelWindow(window, pipe, activeRun.Id, readOnly,
+                    modelsReply.Models ?? [], statusReply.Plan, statusReply.Bindings);
+                if (dialog.ShowDialog() == true && dialog.ResultMessage != null)
+                    notice.Text = dialog.ResultMessage;
+            }
+            catch (Exception error) when (error is IOException or OperationCanceledException or UnauthorizedAccessException)
+            {
+                notice.Text = "Coordinator connection unavailable. Open Switch model again to retry.";
+            }
+            finally { switchModel.IsEnabled = true; }
+        };
         automaticWorkers.Click += async (_, _) => await ExchangeAsync(new Command(Guid.NewGuid(), "/workers auto"), true);
         applyWorkers.Click += async (_, _) =>
         {
