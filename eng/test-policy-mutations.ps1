@@ -239,7 +239,7 @@ $mutations = @(
     @{ id = 'handoff-hash-verify'; path = 'src/Infrastructure/RunHandoff.cs';
        old = 'if (file.Bytes != content.Length || file.Sha256 != actualSha) damage.Add($"modified: {file.Path}");';
        new = 'if (file.Bytes == content.Length && file.Sha256 == actualSha) damage.Add($"modified: {file.Path}");';
-       expected = 'a modified bundle artifact is reported as damaged during inspection';
+       expected = 'the fresh bundle verifies its own hashes and reports integration as unknown when none is recorded';
        suite = 'handoff' },
     @{ id = 'usage-replay'; path = 'src/Infrastructure/FixtureJournal.cs';
        old = 'if (next == attempts[index]) return;';
