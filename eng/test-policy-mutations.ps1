@@ -236,6 +236,11 @@ $mutations = @(
        new = 'scripts[index] = script with { Status = "running", FinishedAt = DateTimeOffset.UtcNow, Detail = detail };';
        expected = 'a denied script step stops the script without dispatching and its refusal records once';
        suite = 'tool-scripts' },
+    @{ id = 'changes-diff-bound'; path = 'src/Infrastructure/WorktreeChanges.cs';
+       old = 'if (bytes > GitChangesLimits.MaxDiffBytes)';
+       new = 'if (bytes < 0)';
+       expected = 'an oversized diff is abbreviated with an explicit note and still shows the early edits';
+       suite = 'git-changes' },
     @{ id = 'handoff-hash-verify'; path = 'src/Infrastructure/RunHandoff.cs';
        old = 'if (file.Bytes != content.Length || file.Sha256 != actualSha) damage.Add($"modified: {file.Path}");';
        new = 'if (file.Bytes == content.Length && file.Sha256 == actualSha) damage.Add($"modified: {file.Path}");';
@@ -332,6 +337,8 @@ foreach ($case in @(@{ id = 'baseline' }) + $selectedMutations) {
             @('"' + $dll + '"','--proposals', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } elseif ($case.suite -eq 'handoff') {
             @('"' + $dll + '"','--handoff', '"' + (Join-Path $directory.FullName 'fixture') + '"')
+        } elseif ($case.suite -eq 'git-changes') {
+            @('"' + $dll + '"','--git-changes', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } else {
             @('"' + $dll + '"','--critical-policy', '"' + $journal + '"')
         }

@@ -101,6 +101,12 @@ try
         return;
     }
 
+    if (args is ["--git-changes", var gitChangesDirectory])
+    {
+        GitChangesContracts.Run(gitChangesDirectory, Check);
+        return;
+    }
+
     if (args is ["--goal-review", var goalReviewDirectory])
     {
         GoalReviewContracts.Run(goalReviewDirectory, Check);
@@ -312,6 +318,7 @@ try
         PermissionContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "permission-contract"), Check);
         await ArtifactContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "artifact-contract"), Check);
         await HandoffContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "handoff-contract"), Check);
+        GitChangesContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "git-changes-contract"), Check);
         GoalReviewContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "goal-review-contract"), Check);
         WorkflowContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "workflow-contract"), Check);
         SessionSearchContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "session-search-contract"), Check);
