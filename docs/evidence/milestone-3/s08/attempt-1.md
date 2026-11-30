@@ -1,0 +1,12 @@
+# S08 · Explain a decision · attempt 1 · implemented and verified
+
+| Field | Recorded value |
+|---|---|
+| Slice / acceptance | **S08 / M3-08** (explain a decision with immutable historical provenance). Plan revision **M3-plan-r3**. |
+| Claim (direct mode) | ZCode, single assistant, no native goals or scheduler on this host — this receipt is the assignment record. Base SHA `ac30a6e7289efe31aa543ec3f68d4005ab1ce139` (clean tree after S14b closeout). Claimed boundary: provenance records (`DecisionRecord`, `DecisionExplanation`), journal capture on staffing/fallback/skill-plan transitions, read-only `/explain` command, contracts, Journey scenario, and policy mutation. |
+| Tested revision | **`0091409a395035f660ecebde45b8a96c83be1e3c`** ("Implement S08 historical decision provenance and /explain"); eng-only mutation anchor alignment at `bff85d3…`. |
+| Entry points | `dotnet run --project tests/ContractTests -- --explain <fresh-directory>`; `eng/verify.ps1 -Scope Focused -Check Explain`; `eng/test-acceptance.ps1 -Evidence <fresh-directory>` (5 scenarios); `eng/test-policy-mutations.ps1 -MutationId explain-historical-provenance`. |
+| Expected / observed | Expected: explain a staffing change, model fallback, and skill-driven plan change with original deadline, binding, skill/policy revision, user override, and resulting action; preserve original inputs across subsequent setting changes and restart; mark missing legacy fields explicitly as `"unknown"`; zero writes on `/explain`. Observed: `--explain` **7/7 PASS**; Focused `Explain` passed (`artifacts/evidence/M0/1aac3fd572d34a7ab9a1ef70c26cfe6d/manifest.json`); 5-scenario Journey passed (`artifacts/evidence/manual/journey-s08-run.log`); `explain-historical-provenance` mutant **killed** with passing baseline (`artifacts/evidence/M1/s08-mut-explain-2/policy-mutations.json`). |
+| Evidence (relative to Git root) | Focused manifest `artifacts/evidence/M0/1aac3fd572d34a7ab9a1ef70c26cfe6d/manifest.json`; Journey log `artifacts/evidence/manual/journey-s08-run.log`; mutation report `artifacts/evidence/M1/s08-mut-explain-2/policy-mutations.json`. |
+| Register | **M3-08 row signed** (`0091409a3950` / `0091409a3950`). **5/14 M3 rows signed** (M3-05, M3-08, M3-12, M3-13, M3-14). |
+| Next step | Implement **S09 (M3-09)** — visible desktop activity card/projection, PID + creation-time ownership tracking, and run-owned cleanup while preserving user-owned processes. |
