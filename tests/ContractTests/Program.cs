@@ -149,6 +149,12 @@ try
         return;
     }
 
+    if (args is ["--remote-adapters", var remoteDirectory])
+    {
+        RemoteAdapterContracts.Run(remoteDirectory, Check);
+        return;
+    }
+
     if (args is ["--goal-review", var goalReviewDirectory])
     {
         GoalReviewContracts.Run(goalReviewDirectory, Check);
@@ -368,6 +374,7 @@ try
         SupervisorContracts.RunS02(Path.Combine(Path.GetDirectoryName(fixture)!, "supervisor-s02"), Check);
         SupervisorContracts.RunS03(Path.Combine(Path.GetDirectoryName(fixture)!, "supervisor-s03"), Check);
         SupervisorContracts.RunS04(Path.Combine(Path.GetDirectoryName(fixture)!, "supervisor-s04"), Check);
+        RemoteAdapterContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "remote-adapters"), Check);
         GoalReviewContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "goal-review-contract"), Check);
         WorkflowContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "workflow-contract"), Check);
         SessionSearchContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "session-search-contract"), Check);

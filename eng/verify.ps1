@@ -1,7 +1,7 @@
 param(
     [ValidateSet('Focused','Quick','Milestone','Release','Package','Policy')][string] $Scope = 'Quick',
     [ValidateSet('M0','M1','M2','M3','M4','M5')][string] $Milestone = 'M0',
-    [ValidateSet('Policy','ProjectPlanning','ContextWindow','ProjectRecovery','ProviderSecrets','Zai','ExtensionTools','Assistance','AssistanceRuntime','Handoff','GitChanges','Doctor','Sessions','Explain','SupervisorS01','SupervisorS02','SupervisorS03','SupervisorS04')][string] $Check = 'Policy',
+    [ValidateSet('Policy','ProjectPlanning','ContextWindow','ProjectRecovery','ProviderSecrets','Zai','ExtensionTools','Assistance','AssistanceRuntime','Handoff','GitChanges','Doctor','Sessions','Explain','SupervisorS01','SupervisorS02','SupervisorS03','SupervisorS04','RemoteAdapters')][string] $Check = 'Policy',
     [string] $EvidenceIndex,
     [string] $Worktree,
     [ValidatePattern('^[0-9a-fA-F]{40}$')][string] $ExpectedCommit
@@ -103,6 +103,7 @@ try {
                 'SupervisorS02' { @('--supervisor-s02',$journal) }
                 'SupervisorS03' { @('--supervisor-s03',$journal) }
                 'SupervisorS04' { @('--supervisor-s04',$journal) }
+                'RemoteAdapters' { @('--remote-adapters',$journal) }
             }
             # Older contract runners fall through to their default suite for unknown options.
             $option = '"' + $focusedArgs[0] + '"'
