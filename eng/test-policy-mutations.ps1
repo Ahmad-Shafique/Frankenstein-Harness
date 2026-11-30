@@ -249,7 +249,7 @@ $mutations = @(
     @{ id = 'session-replay-per-run'; path = 'src/Core/SessionProtocol.cs';
        old = 'if (!appliedNumbers.TryGetValue(page.RunId, out var seen))';
        new = 'if (!appliedNumbers.TryGetValue(Guid.Empty, out var seen))';
-       expected = 'per-run replay applies events independently even when both runs reuse sequence numbers';
+       expected = 'reconnecting to an archived run replays zero duplicate events without new calls or actions';
        suite = 'sessions' },
     @{ id = 'changes-diff-bound'; path = 'src/Infrastructure/WorktreeChanges.cs';
        old = 'if (bytes > GitChangesLimits.MaxDiffBytes)';
