@@ -125,6 +125,30 @@ try
         return;
     }
 
+    if (args is ["--supervisor-s01", var s01Directory])
+    {
+        SupervisorContracts.RunS01(s01Directory, Check);
+        return;
+    }
+
+    if (args is ["--supervisor-s02", var s02Directory])
+    {
+        SupervisorContracts.RunS02(s02Directory, Check);
+        return;
+    }
+
+    if (args is ["--supervisor-s03", var s03Directory])
+    {
+        SupervisorContracts.RunS03(s03Directory, Check);
+        return;
+    }
+
+    if (args is ["--supervisor-s04", var s04Directory])
+    {
+        SupervisorContracts.RunS04(s04Directory, Check);
+        return;
+    }
+
     if (args is ["--goal-review", var goalReviewDirectory])
     {
         GoalReviewContracts.Run(goalReviewDirectory, Check);
@@ -340,6 +364,10 @@ try
         ReadinessContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "doctor-contract"), Check);
         await SessionContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "session-contract"), Check);
         await DecisionExplanationContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "explain-contract"), Check);
+        SupervisorContracts.RunS01(Path.Combine(Path.GetDirectoryName(fixture)!, "supervisor-s01"), Check);
+        SupervisorContracts.RunS02(Path.Combine(Path.GetDirectoryName(fixture)!, "supervisor-s02"), Check);
+        SupervisorContracts.RunS03(Path.Combine(Path.GetDirectoryName(fixture)!, "supervisor-s03"), Check);
+        SupervisorContracts.RunS04(Path.Combine(Path.GetDirectoryName(fixture)!, "supervisor-s04"), Check);
         GoalReviewContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "goal-review-contract"), Check);
         WorkflowContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "workflow-contract"), Check);
         SessionSearchContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "session-search-contract"), Check);

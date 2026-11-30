@@ -266,6 +266,21 @@ $mutations = @(
        new = 'var denominator = Math.Max(1, accepted);';
        expected = 'controlled comparison isolates worktrees, caps total spend, includes failures in denominator, and marks unknown prices';
        suite = 'workflows' },
+    @{ id = 'supervisor-stale-generation-fence'; path = 'src/Core/SupervisorProtocol.cs';
+       old = 'if (current.Generation != generation)';
+       new = 'if (false && current.Generation != generation)';
+       expected = 'late publication by a replaced stale worker generation is refused';
+       suite = 'supervisor-s02' },
+    @{ id = 'supervisor-budget-cap-gate'; path = 'src/Core/SupervisorProtocol.cs';
+       old = 'if (state.SpentTokens + ReservedTotal() + reservePerTask > state.TokenBudgetCap)';
+       new = 'if (false && state.SpentTokens + ReservedTotal() + reservePerTask > state.TokenBudgetCap)';
+       expected = 'token budget cap prevents over-budget worker admission';
+       suite = 'supervisor-s03' },
+    @{ id = 'supervisor-closure-pause-order'; path = 'src/Core/SupervisorProtocol.cs';
+       old = 'var ordered = new[] { ("strategist", state.StrategistJobId), ("launcher", state.LauncherJobId) };';
+       new = 'var ordered = new[] { ("launcher", state.LauncherJobId), ("strategist", state.StrategistJobId) };';
+       expected = 'closure persists closing receipt before touching schedules and pauses strategist first';
+       suite = 'supervisor-s04' },
     @{ id = 'changes-diff-bound'; path = 'src/Infrastructure/WorktreeChanges.cs';
        old = 'if (bytes > GitChangesLimits.MaxDiffBytes)';
        new = 'if (bytes < 0)';
@@ -375,6 +390,12 @@ foreach ($case in @(@{ id = 'baseline' }) + $selectedMutations) {
             @('"' + $dll + '"','--sessions', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } elseif ($case.suite -eq 'explain') {
             @('"' + $dll + '"','--explain', '"' + (Join-Path $directory.FullName 'fixture') + '"')
+        } elseif ($case.suite -eq 'supervisor-s02') {
+            @('"' + $dll + '"','--supervisor-s02', '"' + (Join-Path $directory.FullName 'fixture') + '"')
+        } elseif ($case.suite -eq 'supervisor-s03') {
+            @('"' + $dll + '"','--supervisor-s03', '"' + (Join-Path $directory.FullName 'fixture') + '"')
+        } elseif ($case.suite -eq 'supervisor-s04') {
+            @('"' + $dll + '"','--supervisor-s04', '"' + (Join-Path $directory.FullName 'fixture') + '"')
         } else {
             @('"' + $dll + '"','--critical-policy', '"' + $journal + '"')
         }
