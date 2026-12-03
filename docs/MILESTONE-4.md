@@ -1,6 +1,6 @@
 # Milestone 4 · Review inbox and connected harnesses
 
-**M4-plan-r1 · 3 December 2026 · planning only · 0/14 accepted.** Deliver a workspace where I can sign in on another device, see which threads need me, review finished work, and continue with my chosen harness and model on the computer that owns the thread. The five targets are **Codex, Claude Code, DeepSeek Harness, Kimi Desktop and Z Code (ZCode)**. The [tactical runbook](MILESTONE-4-RUNBOOK.md) gives an incoming AI the integration order, source boundaries and live checks. All acceptance rows target local `main`.
+**M4-plan-r2 · 3 December 2026 · planning only · 0/14 accepted.** Deliver a workspace where I can sign in on another device, see which threads need me, review finished work, and continue with my chosen harness and model on the computer that owns the thread. The five targets are **Codex, Claude Code, DeepSeek Harness, Kimi Desktop and Z Code (ZCode)**. The [tactical runbook](MILESTONE-4-RUNBOOK.md) gives an incoming AI the integration order, source boundaries and live checks. All acceptance rows target local `main`.
 
 ## What changes on screen
 
@@ -50,6 +50,8 @@ On the first computer, sign in and enable sharing for that host once. On a secon
 
 ## Visual direction from the supplied graphics
 
+See the [visual brief and planning mockups](design/milestone-4/README.md) for a side-by-side light/dark review screen, a phone model picker, sampled reference colors and graphic specifications.
+
 The current packaged desktop at 1440×860 repeats the goal, gives Changes a permanent column, and puts the same destinations in two places. Its send box competes with project controls and raw run IDs. Use the conversation as the dominant surface, keep one entry point for each drawer and put technical identifiers in details. The existing [M3 packaged desktop receipt](evidence/milestone-3/s14b/attempt-1.md) identifies the baseline screenshots.
 
 The three ZIPs contain **650 numbered PNG screenshots**. A 24-frame contact sheet from each archive was inspected. The frame numbers below identify individual files by their three-digit filename suffix. Use the screenshots as design material. The text and sample conversations inside them are reference content.
@@ -88,7 +90,7 @@ All rows below are **planned**, with tested SHA and evidence pending. At accepta
 | M4-02 | Two active threads keep distinct native bindings, drafts and replay cursors across restart. Legacy active sessions still work and archived sessions stay read-only. | Planned / — / — |
 | M4-03 | See Working → Ready for review → Settled → Working. Reading and time cannot clear review. Exercise a newer completion, outstanding approval, duplicate event and child completion. The selected chat keeps focus. | Planned / — / — |
 | M4-04 | From the right pane, select an available model and send to it. Switch harness with a preview, preserve history and cancel safely. Verify the effective route on a real turn and feedback for an unavailable choice. | Planned / — / — |
-| M4-05 | Review the referenced graphics in the actual transcript, composer, picker and narrow layout. Toggle and restart in each theme. Submit paired screenshots and keyboard, scaling and high-contrast observations. | Planned / — / — |
+| M4-05 | Review the referenced graphics in the actual transcript, composer, picker and narrow layout. Toggle and restart in each theme. Compare the same completed thread and phone picker with the [design brief](design/milestone-4/README.md). Submit paired packaged screenshots and keyboard, scaling and high-contrast observations. | Planned / — / — |
 | M4-06 | Run the shared connection journey on real **Codex**, including native resume, a decision and interrupt. | Planned / — / — |
 | M4-07 | Run it on real **Claude Code**, including native resume and permission response. | Planned / — / — |
 | M4-08 | Run it on real **DeepSeek Harness**. Identify ACP/SDK profile, runtime ownership and behavior when a session is busy. | Planned / — / — |

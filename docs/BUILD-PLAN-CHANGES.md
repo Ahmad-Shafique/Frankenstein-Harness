@@ -33,3 +33,7 @@ This log covers the strategy and runbook for [Milestone 3](MILESTONE-3.md) and [
 First publication of the [M4 strategy and acceptance register](MILESTONE-4.md) and [M4 runbook](MILESTONE-4-RUNBOOK.md) against local baseline `a4ed7a1`. The main T3 source pin, named reference frames, five native harness targets, return-to-review semantics, signed-in remote device journey and hover metadata are recorded with 14 open acceptance rows. [Decisions D05–D08](BUILD-DECISIONS.md#milestone-4--3-december-2026)
 
 Find this revision with `git log -1 --format=%H --grep='^M4-plan-r1$' -- docs/BUILD-PLAN-CHANGES.md`. To recover the pair use `git show <sha>:docs/MILESTONE-4.md` and `git show <sha>:docs/MILESTONE-4-RUNBOOK.md`. Publishing the plan authorizes no product execution.
+
+## M4-plan-r2 · 3 December 2026
+
+The user asked how the supplied graphics change the experience. Added a [visual brief](design/milestone-4/README.md), original light/dark desktop review and phone picker concepts, measured source colors, and explicit icon, typography and screenshot checks to M4-05 and slice C. The same 14 acceptance rows remain planned. The source archives are identified in the runbook and the concept PNGs travel with this revision. The previous planning commit is `5f613cb`. Find this publication with `git log -1 --format=%H --grep='^M4-plan-r2$' -- docs/BUILD-PLAN-CHANGES.md`.
