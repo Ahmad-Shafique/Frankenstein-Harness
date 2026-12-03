@@ -1,3 +1,9 @@
+## Current Milestone 4 handoff · 3 December 2026
+
+**M4-plan-r1 · planning only · 0/14 M4 requirements accepted.** Local `main` is the integration target. Read the [strategy and register](MILESTONE-4.md), [tactical runbook and copyable goal](MILESTONE-4-RUNBOOK.md), [revision log](BUILD-PLAN-CHANGES.md) and [decisions](BUILD-DECISIONS.md). Resolve the plan commit with `git log -1 --format=%H --grep='^M4-plan-r1$'`. Product baseline at planning was `a4ed7a1`, with the tested package identified below.
+
+The user selected T3's return of completed work for review, the five named native harnesses, a Claude/ChatGPT-inspired light/dark UI, and signed-in device continuity with host details on thread hover. The first future build slice is **A**, proving direct reuse of pinned T3 code in the Windows package. Desktop-session access for Kimi Desktop and ZCode and a deployable account/relay configuration have their own qualification rows. No M4 implementation claims or scheduled jobs were opened in this planning pass.
+
 **Milestone 1 is complete.** The [final evidence and acceptance index](evidence/milestone-1/README.md) record 14/14 original requirements and 2/2 supporting items on edf6341. Earlier entries below record the state at the time of each slice.
 
 ## Current Milestone 3 handoff · 30 November 2026

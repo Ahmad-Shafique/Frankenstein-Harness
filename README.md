@@ -1,6 +1,6 @@
 # Custom Windows Harness
 
-The current Milestone 3 handoff is plan only. To give it to Codex with Astra/Luna or another coding assistant, provide a checkout or repository bundle containing the desired revision, then copy the [AI handoff in AGENTS.md](AGENTS.md#handoff-to-another-ai). The [current build state](docs/BUILD-STATE.md) names the published revision and starting points for a future build.
+Milestone 4 is **plan only**. The [strategy and acceptance register](docs/MILESTONE-4.md) cover the T3 review inbox, visual redesign, five connected harnesses and signed-in access across devices. Give Codex, ZCode or another assistant the checkout or bundle at the published revision and the [Milestone 4 handoff](docs/MILESTONE-4-RUNBOOK.md#handoff-to-codex-zcode-or-another-ai). The [build state](docs/BUILD-STATE.md) also records the Milestone 3 implementation and remaining qualifications.
 
 The current build is a deterministic Windows prototype. Its background fixture runs for 20 checkpoints. The dashboard closes to the notification area and can reconnect to the same coordinator. Use /goal followed by text to start or revise a fixture run. Plain text records direction in the active run. /status shows progress, and /help lists the commands.
 

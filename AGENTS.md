@@ -10,6 +10,8 @@ Give the next AI this repository at the intended revision, including any checkpo
 
 Discover the project from the checkout. All current plan and receipt paths are relative to its Git root. The [runbook's execution modes](docs/BUILD-RUNBOOK.md#choose-the-execution-mode) explain how a single assistant can carry a slice or several can coordinate ownership. Plans, acceptance and evidence are readable from Git. Private chat history, an installed skill and another machine's worktree paths are optional context for a new contributor.
 
+For **Milestone 4**, read the [strategy and acceptance register](docs/MILESTONE-4.md) and [tactical handoff](docs/MILESTONE-4-RUNBOOK.md). They pin the main T3 source and define review of finished work, the five native harnesses, account-based cross-device access and sidebar device details. The published scope is planning only.
+
 ## Files to read at handover
 
 For every feature and refactor, follow the [original engineering guidelines](docs/HARNESS-HANDOVER.md#11-engineering-practices-and-test-design). For cross-harness work, apply the [same standard and architectural improvement check](docs/CROSS-HARNESS-FEATURES.md#engineering-standard-for-every-feature) to each implementation slice.

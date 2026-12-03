@@ -1,6 +1,6 @@
-# Milestone 3 plan revision history
+# Build plan revision history
 
-This log covers both the [strategy and acceptance register](MILESTONE-3.md) and [tactical runbook](BUILD-RUNBOOK.md). Append an entry whenever either changes. Commit both plan versions as a set with this log and the published revision pointer in [build state](BUILD-STATE.md). Each publication uses a unique commit subject equal to its revision label. On rollback publish another entry and reconcile affected claims with the launcher.
+This log covers the strategy and runbook for [Milestone 3](MILESTONE-3.md) and [Milestone 4](MILESTONE-4.md). Append an entry whenever either plan changes. Commit both plan versions as a set with this log and the published revision pointer in [build state](BUILD-STATE.md). Each publication uses a unique commit subject equal to its revision label. On rollback publish another entry and reconcile affected claims with the launcher.
 
 ## M3-plan-r1 · 30 November 2026, 15:29 UTC · strategist
 
@@ -27,3 +27,9 @@ This log covers both the [strategy and acceptance register](MILESTONE-3.md) and 
 | Recoverable versions | r2 is `3bad231ed5f2d3a01914a8a5b92a11f665aa26f1`. Find r3 with `git log -1 --format=%H --grep='^M3-plan-r3$' -- docs/BUILD-PLAN-CHANGES.md` and use the two `git show` commands above. |
 | Change and decision | The user clarified that the current task is plan only. The strategy, tactical runbook, handoff and current state now identify a future explicit build request as the starting point for execution. [D04](BUILD-DECISIONS.md) |
 | Impact and verification | All fourteen rows remain open for a future build. The handoff records zero active implementation claims and zero build-owned schedules. Verify the Markdown links, slice coverage and recoverability of the plan versions from the delivered Git revision. |
+
+## M4-plan-r1 · 3 December 2026
+
+First publication of the [M4 strategy and acceptance register](MILESTONE-4.md) and [M4 runbook](MILESTONE-4-RUNBOOK.md) against local baseline `a4ed7a1`. The main T3 source pin, named reference frames, five native harness targets, return-to-review semantics, signed-in remote device journey and hover metadata are recorded with 14 open acceptance rows. [Decisions D05–D08](BUILD-DECISIONS.md#milestone-4--3-december-2026)
+
+Find this revision with `git log -1 --format=%H --grep='^M4-plan-r1$' -- docs/BUILD-PLAN-CHANGES.md`. To recover the pair use `git show <sha>:docs/MILESTONE-4.md` and `git show <sha>:docs/MILESTONE-4-RUNBOOK.md`. Publishing the plan authorizes no product execution.

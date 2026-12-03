@@ -1,4 +1,4 @@
-# Milestone 3 decision register
+# Build decision register
 
 The integration checkout holds the authoritative copy. The strategist or launcher serializes updates, recording the user's words or source and the date applied. A worker returns a decision dependency in its receipt. Hold the dependent slice and advance independent work. Reopen a choice only when new direction or evidence changes it.
 
@@ -11,3 +11,12 @@ The integration checkout holds the authoritative copy. The strategist or launche
 **D04 · 30 Nov 2026 · applied at r3.** The user specified plan only. The current deliverable is the transferable strategy, tactical runbook, decisions and handoff. A future explicit build request starts implementation, scheduling or product qualification. This applies to all fourteen acceptance rows.
 
 Live WSL/SSH hosts, native screen lock and display qualification are future environment prerequisites in their slices. Record an open decision here if meeting one would require expanded authority or a change to the accepted scope.
+
+## Milestone 4 · 3 December 2026
+
+| ID | Decision and source | Effect |
+|---|---|---|
+| D05 | The user requested T3's main repository, a sidebar reserved for attention, Working above Settled, and then explicitly asked to bring finished work back for review. They supplied three graphic reference archives and requested light/dark choice. | Pin upstream source, reuse the conversation UI and drivers, route each completed root turn to review, and settle on acknowledgement. Opening a thread preserves its pending review. |
+| D06 | The user named Codex, Claude Code, DeepSeek Harness, Kimi Desktop and Z Code. | First-class targets with separate native qualification. Desktop connections must demonstrate a round trip on the named product. Active product edition, transport and supported capabilities are evidence questions for their respective slices. |
+| D07 | The user requested seamless access across signed-in devices and the device name on hover in the left thread list. | Use T3's account discovery and environment model. Work stays on its owning host. Review acknowledgement propagates to all authorized devices. Expose the device name on hover, focus and touch. |
+| D08 | The user's planning-only and portable-handoff instructions continue to apply. | Publish strategy, runbook, register and transferable Git revision. The available source/licensing and deployable identity/relay configuration are checked in implementation slices A and H. |
