@@ -72,6 +72,11 @@ export function createNativeAnnouncer(
     const head = takeHead(state, now(), options);
     state = head.state;
     if (head.text !== null) {
+      if (options.isImeComposing?.() === true) {
+        // Composition started while this entry was queued: hold, don't drop.
+        heldByIme = { text: head.text, key: head.key ?? "" };
+        return;
+      }
       speaking(head.text);
       pump();
       return;

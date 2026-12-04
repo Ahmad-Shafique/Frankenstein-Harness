@@ -92,9 +92,11 @@ durations, 200% stacking, 48 dp hit-slop. All 17 modules additionally parse-chec
 - TalkBack behavior (hardware day; scripts provided), Windows Narrator probes against a *running* C1 UI (C1's tree
   does not exist yet at this base — probes are written to execute as soon as C1.0–C1.6 land, per Runbook V "capture
   the first interactive flow as soon as C/N permit").
-- `dotnet run --project tests/ContractTests -- --m4-contracts` was run in this worktree to confirm the contract
-  bytes; result recorded in the integration section of the run log below (PASS expected; fails would block
-  handback).
+- `dotnet run --project tests/ContractTests -- --m4-contracts` was run in this worktree (base `3e851f9`) to confirm
+  the contract bytes: **exit 0, all checks PASS**, including "README records exact manifest SHA-256 (ab5716fd...)",
+  "full 6 areas x 5 case classes matrix complete", "canonical SHA-256 invariant across LF/CRLF", and the
+  duplicate/stale/denied/undo guard set — the helper kinds in `core/strings.ts` therefore map onto the verified
+  M4/1 vocabulary.
 
 ## Next checks (belong to other cards)
 
