@@ -45,3 +45,7 @@ The user confirmed planning only and made native Android, desktop-to-phone conti
 ## M4-plan-r4 · 4 December 2026
 
 Reconciled the parallel handoff with the [M3 closeout](MILESTONE-3.md#acceptance-register) recorded on local main during this planning pass. Docker, WSL and physical lock evidence brought the baseline to 14/14 at `62e7c04`. The 21 M4 work cards and 20 planned acceptance rows carry forward. The prior publication is `bf6b36f`. Resolve the current revision with `git log -1 --format=%H --grep='^M4-plan-r4$' -- docs/BUILD-PLAN-CHANGES.md`.
+
+## M4-plan-r5 · 4 December 2026
+
+Made design, aesthetics and ease of use the explicit milestone priority. V0 starts in the first wave, the first working screens are reviewed, and the final visual and usability checks remain M4-05 and M4-20. Documented how a worker [moves to another ready card](MILESTONE-4-PARALLEL.md#move-to-the-next-ready-card) and how another worker [resumes an interrupted attempt](MILESTONE-4-PARALLEL.md#resume-after-interruption) using the [portable takeover record](checkpoints/M4-ASSIGNMENTS.md#worker-takeover-record). Revision r4 is `4efbbcc`. The 21 cards, six initial assignments and 20 planned acceptance rows carry forward.

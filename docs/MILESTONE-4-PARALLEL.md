@@ -1,6 +1,6 @@
 # Milestone 4 parallel assignments
 
-**M4-plan-r4 · 4 December 2026 · planning only.** Use this dispatch sheet when the user asks to build. A card can go to Luna, GLM, Claude, DeepSeek, Codex or another assistant. The model doing the engineering is independent of the five harnesses the product must connect. One integration owner coordinates branches, shared files and acceptance. The [runbook](MILESTONE-4-RUNBOOK.md) defines the full demonstrations and the [register](MILESTONE-4.md#acceptance-register) owns release sign-off.
+**M4-plan-r5 · 4 December 2026 · planning only.** Use this dispatch sheet when the user asks to build. A card can go to Luna, GLM, Claude, DeepSeek, Codex or another assistant. The model doing the engineering is independent of the five harnesses the product must connect. One integration owner coordinates branches, shared files and acceptance. The [runbook](MILESTONE-4-RUNBOOK.md) defines the full demonstrations and the [register](MILESTONE-4.md#acceptance-register) owns release sign-off.
 
 ## First assignments
 
@@ -55,9 +55,26 @@ After K0 merges, **B1, H1, D1, D2 and D3** can start independently. **D4/D5** ad
 - **Integrate one tested handback at a time.** Verify the claimed base, diff, ownership exceptions, focused checks and receipt. Merge on the integration branch, run the affected combined check and publish the integration SHA before dependent cards start. If a worktree is stale, its owner takes the new base on its own branch and retests. Physical sign-off uses the combined candidate even when an isolated fixture already passed.
 - **Across separate machines**, the integration owner is the single assignment authority. Distribute a reachable revision or complete Git bundle and an explicit assignment. Workers return a reachable branch or Git bundle plus tested SHA and receipt. A row in an isolated clone cannot reserve a task for the team. Release or reassign a stalled card with a new attempt after preserving its branch, partial diff and next test. A late handback belongs to its original attempt and does not replace the active owner's work.
 
+## Move to the next ready card
+
+A worker can carry any number of cards in sequence within the user's authorized build scope. At handback, publish the tested revision, receipt and shared-file requests. The integration owner records **ready to integrate**, takes custody of that revision and releases the worker's write and device reservations. The same worker can take an independent ready card while the first handback is being integrated. A dependent card becomes ready when its prerequisites have integrated SHAs.
+
+The integration owner picks the next unclaimed card with satisfied dependencies and available resources, records the worker's new attempt, and gives it a fresh branch based on the recorded integration SHA. Prioritize work that unblocks the desktop/Android design and review flow when several cards are equally ready. During an authorized multi-card build, keep assigning ready cards without asking the user between cards. Honor an explicitly single-card assignment. If the first handback later needs a fix, issue a fresh claim to an available worker. Only the current attempt for that card can submit the fix.
+
+Example: Luna can hand back **QK**, then take **U1** if K0 and V0 are integrated and U1 is free. **D4** becomes eligible once **both K0 and QK** are integrated. Claude, GLM, DeepSeek or Luna can take it.
+
+## Resume after interruption
+
+1. **Checkpoint while working.** At each meaningful change or check, before a long live probe, and before a planned stop, update the [takeover record](checkpoints/M4-ASSIGNMENTS.md#worker-takeover-record). Put source, test inputs and new files in a reachable interim commit or a saved patch with its new files. Make the revision or bundle and the matching receipt available to the integration owner. Label incomplete work and record failed or pending tests.
+2. **Recover the latest available work.** If a worker stops abruptly, the integration owner inspects the recorded branch/worktree, reachable commits, working diff, untracked files and last receipt. Preserve recoverable edits before changing claims. If the host disappeared, use the latest artifact another worker can actually retrieve. Record any later work that must be repeated.
+3. **Transfer ownership once.** Mark the old attempt retired when replacing it, name the successor attempt and reassign its reserved paths/device. Retain the old branch and receipt. A returning worker hands any later discoveries to the integrator and checks the current ledger before editing or running native actions.
+4. **Resume from the checkpoint.** The replacement opens a fresh worktree from the recorded work-in-progress commit, or applies the saved patch to its recorded base with its new files. Compare it with current main and the contract revision. Reproduce the last relevant check, inspect any unfinished native session or command, then run the recorded next step. If a send, approval or notification registration has an uncertain outcome, reconcile the native ID or receipt before retrying. Link the successor's receipt to the predecessor's.
+
+Example: if GLM stops during **N1** after the Android model sheet works, Claude can take a new N1 attempt from that checkpoint, reproduce the picker check and continue with keyboard dismissal and draft recovery. The existing Windows, driver and design claims carry on independently.
+
 ## Prompt for any worker
 
-> Implement **<card>**, attempt **<attempt>**, at **<integration SHA>** under M4-plan-r4. Read AGENTS.md, your row in docs/MILESTONE-4-PARALLEL.md, its runbook slice and the linked acceptance rows. Use your assigned checkout and write areas. Reuse pinned T3 source. Run the smallest check that demonstrates the card through its normal entry point, capture actual commands, results, tested SHA, shared-file requests and the next check under docs/evidence/milestone-4/<card>/<attempt>/. Return the branch or bundle to the integration owner. If one live check is blocked, record its missing prerequisite and finish the independent proof.
+> Implement **<card>**, attempt **<attempt>**, at **<integration SHA>** under M4-plan-r5. Read AGENTS.md, your row in docs/MILESTONE-4-PARALLEL.md, its runbook slice and the linked acceptance rows. Use your assigned checkout and write areas. Reuse pinned T3 source. Run the smallest check that demonstrates the card through its normal entry point. Keep a retrievable interim commit or patch and a takeover record under docs/evidence/milestone-4/<card>/<attempt>/. Return the tested revision and receipt to the integration owner. On a multi-card assignment, take the next ready claim. If one live check is blocked, record its missing prerequisite and finish the independent proof.
 
 On a future authorized build, the integration owner can provision a local worktree with the following PowerShell example. Use the same naming pattern for any card. The base must be the exact commit recorded in its issued claim.
 

@@ -50,4 +50,6 @@ For icon delivery, use the pinned T3 family's existing file, copy, chevron, plus
 
 ## Visual acceptance
 
+Use the same thread on the design proof and the first working screen. Compare what the eye lands on first, transcript line length, spacing around the result, icon consistency and prominence of the review action in each theme. On the phone, repeat with one hand and with large text. Record the specific mismatch and before/after captures when a change is needed. A functional pass leaves a material visual mismatch open for correction. At final qualification record both the visual result and the observed, uncoached task outcome.
+
 For **M4-05**, capture the same completed thread in both themes. Check that the result, artifact and two review actions are readable in one glance and that switching themes preserves layout and focus. At phone width, select or dismiss a model and show the preserved draft. Compare empty, running, review and picker states against the frame map in the [strategy](../../MILESTONE-4.md#visual-direction-from-the-supplied-graphics). Save packaged captures with the slice C receipt. These concept illustrations establish direction for that comparison. Qualification comes from the running package.
