@@ -1,0 +1,108 @@
+{
+  "contractVersion": "M4/1",
+  "area": "review",
+  "caseClass": "denied",
+  "fixtureId": "review.denied.revoked-and-cross-account-review-refused",
+  "description": "Both a revoked viewer and a foreign account attempting mark_reviewed_and_settle or request_changes are refused with rejected_denied while the pending review stays intact.",
+  "input": {
+    "initialState": {
+      "threadKey": {
+        "environmentId": "env-studio-7f3a",
+        "localThreadId": "thread-0104"
+      },
+      "hostOwnerAccountId": "acct-owner-001",
+      "activeWorkRunning": false,
+      "pendingApprovalIds": [],
+      "pendingQuestionIds": [],
+      "pendingRecoveryDecisionIds": [],
+      "recordedCompletions": [
+        {
+          "completionId": "comp-root-070",
+          "threadKey": {
+            "environmentId": "env-studio-7f3a",
+            "localThreadId": "thread-0104"
+          },
+          "segmentId": "seg-0104",
+          "nativeTurnId": "native-codex-t-070",
+          "isRootCompletion": true,
+          "terminalStatus": "completed",
+          "completedAt": "2026-12-04T13:40:00.000Z",
+          "summary": "Audit report prepared.",
+          "changedFilesCount": 1,
+          "artifactsCount": 1,
+          "eventSequence": 72
+        }
+      ],
+      "currentCursor": 72,
+      "settledReceipts": [],
+      "latestRootCompletionId": "comp-root-070",
+      "reviewedCompletionId": null,
+      "activeSettlement": null,
+      "readPosition": null
+    },
+    "steps": [
+      {
+        "stepId": "step-1-revoked-settle",
+        "actionType": "mark_reviewed_and_settle",
+        "actor": {
+          "accountId": "acct-owner-001",
+          "clientId": "client-tablet-companion",
+          "deviceLabel": "Old iPad",
+          "viewerTokenId": "vtok-999z",
+          "viewerRevoked": true
+        },
+        "commandId": "cmd-den-1",
+        "timestamp": "2026-12-04T13:41:00.000Z",
+        "targetCompletionId": "comp-root-070",
+        "generatedReceiptId": "rcpt-den-1"
+      },
+      {
+        "stepId": "step-2-foreign-account-request-changes",
+        "actionType": "request_changes",
+        "actor": {
+          "accountId": "acct-foreign-999",
+          "clientId": "client-stranger",
+          "deviceLabel": "Unknown Phone",
+          "viewerTokenId": "vtok-foreign",
+          "viewerRevoked": false
+        },
+        "commandId": "cmd-den-2",
+        "timestamp": "2026-12-04T13:41:10.000Z",
+        "followUpPrompt": "Rewrite the audit report.",
+        "generatedReceiptId": "rcpt-den-2"
+      }
+    ]
+  },
+  "expectation": {
+    "stepExpectations": [
+      {
+        "stepId": "step-1-revoked-settle",
+        "outcome": "rejected_denied",
+        "deduplicated": false,
+        "effectApplied": false,
+        "resultingGroup": "needs_attention",
+        "resultingAttentionReason": "ready_for_review",
+        "resultingPendingReview": true,
+        "resultingPendingReviewCount": 1,
+        "resultingReviewedCompletionId": null,
+        "restartsNativeWork": false,
+        "expectedReceiptId": "rcpt-den-1",
+        "reasonCode": "viewer_revoked"
+      },
+      {
+        "stepId": "step-2-foreign-account-request-changes",
+        "outcome": "rejected_denied",
+        "deduplicated": false,
+        "effectApplied": false,
+        "resultingGroup": "needs_attention",
+        "resultingAttentionReason": "ready_for_review",
+        "resultingPendingReview": true,
+        "resultingPendingReviewCount": 1,
+        "resultingReviewedCompletionId": null,
+        "restartsNativeWork": false,
+        "expectedReceiptId": "rcpt-den-2",
+        "reasonCode": "account_mismatch"
+      }
+    ]
+  }
+}

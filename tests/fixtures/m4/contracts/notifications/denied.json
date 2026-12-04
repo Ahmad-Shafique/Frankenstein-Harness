@@ -1,0 +1,139 @@
+{
+  "contractVersion": "M4/1",
+  "area": "notifications",
+  "caseClass": "denied",
+  "fixtureId": "notifications.denied.revoked-viewer-suppressed-and-tap-refused",
+  "description": "Push delivery to a revoked viewer device is suppressed entirely, and tapping a still-installed notification on that device refuses navigation with require-sign-out instead of opening the thread.",
+  "input": {
+    "cases": [
+      {
+        "caseId": "suppress-push-for-revoked-device",
+        "context": {
+          "hostOwnerAccountId": "acct-owner-001",
+          "recipientActor": {
+            "accountId": "acct-owner-001",
+            "clientId": "client-tablet-companion",
+            "deviceLabel": "Old iPad",
+            "viewerTokenId": "vtok-999z",
+            "viewerRevoked": true
+          },
+          "preferences": {
+            "questionsEnabled": true,
+            "approvalsEnabled": true,
+            "completedWorkEnabled": true,
+            "genericLockScreenPreview": true
+          },
+          "deliveredDedupeKeys": [],
+          "currentThreadGroup": "needs_attention",
+          "currentPendingDecisionIds": [
+            "dec-0500"
+          ],
+          "currentThreadSequence": 80,
+          "currentLatestCompletionId": null,
+          "currentReviewedCompletionId": null,
+          "isTapResolution": false
+        },
+        "payload": {
+          "notificationId": "notif-0500",
+          "dedupeKey": "env-studio-7f3a/thread-0001/dec-0500",
+          "category": "approval",
+          "threadKey": {
+            "environmentId": "env-studio-7f3a",
+            "localThreadId": "thread-0001"
+          },
+          "accountId": "acct-owner-001",
+          "eventSequence": 80,
+          "lockScreenTitle": "Custom Harness",
+          "lockScreenBody": "A thread needs your approval.",
+          "unlockedTitle": "Approval needed on Billing CSV export",
+          "unlockedBody": "Approve deleting the temp directory?",
+          "containsProjectDetailsInLockScreen": false,
+          "deepLinkUri": "customharness://thread/env-studio-7f3a/thread-0001?decision=dec-0500",
+          "issuedAt": "2026-12-04T14:30:00.000Z",
+          "targetCompletionId": null,
+          "targetDecisionId": "dec-0500"
+        }
+      },
+      {
+        "caseId": "tap-after-revocation-refused",
+        "context": {
+          "hostOwnerAccountId": "acct-owner-001",
+          "recipientActor": {
+            "accountId": "acct-owner-001",
+            "clientId": "client-tablet-companion",
+            "deviceLabel": "Old iPad",
+            "viewerTokenId": "vtok-999z",
+            "viewerRevoked": true
+          },
+          "preferences": {
+            "questionsEnabled": true,
+            "approvalsEnabled": true,
+            "completedWorkEnabled": true,
+            "genericLockScreenPreview": true
+          },
+          "deliveredDedupeKeys": [
+            "env-studio-7f3a/thread-0001/comp-0501"
+          ],
+          "currentThreadGroup": "needs_attention",
+          "currentPendingDecisionIds": [],
+          "currentThreadSequence": 81,
+          "currentLatestCompletionId": "comp-0501",
+          "currentReviewedCompletionId": null,
+          "isTapResolution": true
+        },
+        "payload": {
+          "notificationId": "notif-0501",
+          "dedupeKey": "env-studio-7f3a/thread-0001/comp-0501",
+          "category": "completed_work",
+          "threadKey": {
+            "environmentId": "env-studio-7f3a",
+            "localThreadId": "thread-0001"
+          },
+          "accountId": "acct-owner-001",
+          "eventSequence": 79,
+          "lockScreenTitle": "Custom Harness",
+          "lockScreenBody": "A thread finished its work.",
+          "unlockedTitle": "Ready for review on Billing CSV export",
+          "unlockedBody": "The migration report finished and is ready for review.",
+          "containsProjectDetailsInLockScreen": false,
+          "deepLinkUri": "customharness://thread/env-studio-7f3a/thread-0001?completion=comp-0501",
+          "issuedAt": "2026-12-04T14:29:00.000Z",
+          "targetCompletionId": "comp-0501",
+          "targetDecisionId": null
+        }
+      }
+    ]
+  },
+  "expectation": {
+    "caseExpectations": [
+      {
+        "caseId": "suppress-push-for-revoked-device",
+        "resolution": {
+          "action": "suppress_revoked",
+          "resolvedThreadKey": null,
+          "resolvedGroup": null,
+          "resolvedSequence": null,
+          "lockScreenPrivacyPreserved": true,
+          "preservesUnreadAnchor": true,
+          "createsDuplicateAction": false,
+          "requiresAuthCheck": true,
+          "suppressReason": "viewer_revoked"
+        }
+      },
+      {
+        "caseId": "tap-after-revocation-refused",
+        "resolution": {
+          "action": "refuse_denied",
+          "resolvedThreadKey": null,
+          "resolvedGroup": null,
+          "resolvedSequence": null,
+          "lockScreenPrivacyPreserved": true,
+          "preservesUnreadAnchor": true,
+          "createsDuplicateAction": false,
+          "requiresAuthCheck": true,
+          "suppressReason": "viewer_revoked"
+        }
+      }
+    ]
+  }
+}

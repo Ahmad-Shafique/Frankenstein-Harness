@@ -1,0 +1,48 @@
+{
+  "contractVersion": "M4/1",
+  "area": "idempotency",
+  "caseClass": "denied",
+  "fixtureId": "idempotency.denied.revoked-viewer-command-refused",
+  "description": "A command from a revoked viewer device is refused with rejected_denied before any dedupe or fence logic, leaving the thread state and cursor untouched.",
+  "input": {
+    "hostOwnerAccountId": "acct-owner-001",
+    "currentGroup": "needs_attention",
+    "currentCursor": 70,
+    "settledReceipts": [],
+    "incomingCommand": {
+      "contractVersion": "M4/1",
+      "commandId": "cmd-3001",
+      "threadKey": {
+        "environmentId": "env-studio-7f3a",
+        "localThreadId": "thread-0001"
+      },
+      "actor": {
+        "accountId": "acct-owner-001",
+        "clientId": "client-tablet-companion",
+        "deviceLabel": "Old iPad",
+        "viewerTokenId": "vtok-999z",
+        "viewerRevoked": true
+      },
+      "kind": "submit_turn",
+      "issuedAt": "2026-12-04T12:20:00.000Z",
+      "expectedCompletionId": null,
+      "expectedDecisionId": null,
+      "expectedSequence": null,
+      "payload": {
+        "prompt": "Rebuild everything from scratch."
+      }
+    },
+    "nextGeneratedReceiptId": "rcpt-3001-x",
+    "currentPendingDecisionId": "dec-0009",
+    "currentLatestCompletionId": "comp-0005"
+  },
+  "expectation": {
+    "outcome": "rejected_denied",
+    "expectedReceiptId": "rcpt-3001-x",
+    "deduplicated": false,
+    "effectApplied": false,
+    "resultingGroup": "needs_attention",
+    "resultingCursor": 70,
+    "reasonCode": "viewer_revoked"
+  }
+}
