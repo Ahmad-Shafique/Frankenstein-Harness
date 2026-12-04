@@ -1,0 +1,45 @@
+[2026-12-04 09:28:35.433] [info]  [36m[App]  flavor=stable features=windowsNvidiaAutoHdrWorkaround,thirdPartyApps,fileHistory,enterpriseIpAllowlist,enterpriseWorkspace,generativeUI
+[2026-12-04 09:28:35.564] [info]  [36m[SessionStart]  {"schemaVersion":1,"sessionId":"5632b6dd-0307-4e3b-b25a-990095dd6d18","startedAt":"2026-12-04T03:28:35.563Z","app":{"version":"3.2.29","buildFlavor":"release","packaged":true},"os":{"platform":"win32","release":"10.0.26300","arch":"x64"},"runtime":{"electron":"43.7.7","node":"24.21.0","chrome":"150.0.7871.250"},"locale":{"locale":"en-US","timeZone":"Asia/Dhaka","utcOffsetMinutes":360}}
+[2026-12-04 09:28:35.603] [info]  [36m[App]  launch_health_environment { installLocation: 'win_local_programs', remoteSession: false }
+[2026-12-04 09:28:35.617] [info]  [36m[GpuDiagnostics]  {"trigger":"startup","hardwareAccelerationEnabled":true,"features":{"2d_canvas":"disabled_software","direct_rendering_display_compositor":"disabled_off_ok","gpu_compositing":"disabled_software","multiple_raster_threads":"enabled_on","opengl":"disabled_off","rasterization":"disabled_software","raw_draw":"disabled_off_ok","skia_graphite":"disabled_off","trees_in_viz":"disabled_off","video_decode":"disabled_software","video_encode":"disabled_software","webgl":"disabled_off","webgpu":"disabled_off","webnn":"disabled_off"}}
+[2026-12-04 09:28:35.623] [info]  [36m[GpuDiagnostics]  {"trigger":"startup","devices":[{"vendorId":32902,"deviceId":39876,"active":false,"vendorString":"","deviceString":"Intel(R) UHD Graphics","driverVersion":"27.20.100.9664"},{"vendorId":4318,"deviceId":8089,"active":false,"vendorString":"","deviceString":"NVIDIA GeForce GTX 1650","driverVersion":"32.0.16.2124"},{"vendorId":5140,"deviceId":140,"active":false,"vendorString":"","deviceString":"Microsoft [credential] Driver","driverVersion":"10.0.26100.9818"}]}
+[2026-12-04 09:28:35.647] [info]  [36m[App]  Gateway recovery pipeline runner installed
+[2026-12-04 09:28:35.649] [info]  [36m[legacy-cleanup]  开始清理老 KMP App 自启动配置...
+[2026-12-04 09:28:35.658] [info]  [36m[DefaultSessionPermissions]  defaultSession permission policy installed (deny by default)
+[2026-12-04 09:28:35.659] [info]  [36m[App]  app:// local page protocol handler registered
+[2026-12-04 09:28:35.659] [info]  [36m[App]  kimi-preview:// protocol handler registered
+[2026-12-04 09:28:35.660] [info]  [36m[App]  kimi-pdf:// protocol handler registered
+[2026-12-04 09:28:35.660] [info]  [36m[App]  kimi-media:// protocol handler registered
+[2026-12-04 09:28:35.660] [info]  [36m[App]  kimi-model:// protocol handler registered
+[2026-12-04 09:28:35.661] [info]  [36m[App]  kimi-attach:// protocol handler registered
+[2026-12-04 09:28:35.661] [info]  [36m[App]  daimon-widget-resource:// protocol handler registered
+[2026-12-04 09:28:35.661] [info]  [36m[App]  daimon-resource:// protocol handler registered
+[2026-12-04 09:28:35.661] [info]  [36m[App]  kimi-widget:// protocol handler registered
+[2026-12-04 09:28:35.662] [info]  [36m[KimiEnv]  init: kimiUrl=https://www.kimi.com (override=false), pptEditorHost=https://www.kimi.com (override=false), bridgeUrl=wss://www.kimi.com/api-claw/bots/agent-ws (override=false), kimiApiHost=https://www.kimi.com/api-claw (override=false)
+[2026-12-04 09:28:35.664] [info]  [36m[RegionStore]  Saved: manual=∅, lastEffective=overseas
+[2026-12-04 09:28:35.664] [info]  [36m[RegionState]  init: seed=overseas (source=market-locale)
+[2026-12-04 09:28:35.665] [info]  [36m[RegionState]  init: manual=∅, lastEffective=overseas
+[2026-12-04 09:28:35.665] [info]  [36m[RegionState]  boot: region=overseas → kimiUrl https://www.kimi.com → https://www.kimi.ai
+[2026-12-04 09:28:35.665] [info]  [36m[KimiEnv]  kimiUrl override → https://www.kimi.ai
+[2026-12-04 09:28:35.715] [info]  [36m[CookieWatcher]  Initialized from F:\Harnesses\kimi-probe-state-01\bridge-store\preferences.json: themeSetting=system, theme=light, locale=en-US, localeSetting=system (loadedFile=false)
+[2026-12-04 09:28:35.716] [info]  [36m[AcceptLanguage]  Accept-Language → en-US,en;q=0.9
+[2026-12-04 09:28:35.753] [info]  [36m[AcceptLanguage]  Accept-Language → en-US,en;q=0.9
+[2026-12-04 09:28:35.755] [info]  [36m[VolcanoTracker]  TrustDecision region set: sg
+[2026-12-04 09:28:35.755] [info]  [36m[TrustDecision]  region resolved: sg source=region_state
+[2026-12-04 09:28:35.756] [info]  [36m[KimiTransport]  Initialized, origin=https://www.kimi.ai/
+[2026-12-04 09:28:35.758] [info]  [36m[AccountV2Transport]  Initialized
+[2026-12-04 09:28:35.849] [info]  [36m[KeyboardEnvironment]  default hotkey: AltRight
+[2026-12-04 09:28:35.851] [info]  [36m[BridgeIPC]  All handlers registered
+[2026-12-04 09:28:35.852] [info]  [36m[WorkSettings]  启动重放: keepAwakeMode=allow-display-sleep selectionToolbar=false
+[2026-12-04 09:28:36.001] [info]  [36m[LauncherPanel]  panel WS_EX_TOOLWINDOW applied
+[2026-12-04 09:28:36.188] [info]  [36m[LauncherShortcut]  launcher shortcut registered: AltRight
+[2026-12-04 09:28:36.192] [info]  [36m[[KimiAgent] install-drive seed: new user on c:\ — shareDir seeded to C:\KimiData\daimon-share] 
+[2026-12-04 09:28:36.193] [info]  [36m[KAgent:daimon]  daimon_share_install_drive_seeded meta={"outcome":"seeded","drive":"C:\\"}
+[2026-12-04 09:28:36.208] [info]  [36m[DaimonExtract]  orphan-purge scan start: parent=C:\KimiData
+[2026-12-04 09:28:36.211] [info]  [36m[[KimiAgent] legacy bundle sweep (startup): skip: active bundle is not complete/current yet (C:\KimiData\daimon-bundle)] 
+[2026-12-04 09:28:36.211] [info]  [36m[DaimonExtract]  orphan-purge scan start: parent=C:\KimiData prefix=daimon-share.purging-
+[2026-12-04 09:28:36.211] [info]  [36m[DaimonExtract]  orphan-purge scan start: parent=F:\Harnesses\kimi-probe-state-01 prefix=daimon-share.purging-
+[2026-12-04 09:28:36.306] [info]  [36m[KimiAgent]  deferring pinned widget restore until daimon ready (state=idle)
+[2026-12-04 09:28:36.317] [info]  [36m[LoadingFlow]  did-start-navigation url=https://www.kimi.ai/ isInPlace=false
+[2026-12-04 09:28:36.317] [info]  [36m[WindowManager]  kimiView created, loading kimi.com
+[2026-12-04 09:28:36.359] [info]  [36m[LoadingFlow]  Schedule timers (delay=2000ms, reload=10000ms)

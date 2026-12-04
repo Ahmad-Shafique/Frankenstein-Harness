@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 2,
+  "bundleStamp": "1.0.15|win32-x64|auto|f25bcee4e920ed3ed44d0da91130b3fa588124887b3b2a03b99f3498cdd5f38b|prune4",
+  "components": {
+    "core": {
+      "archive": "daimon-core.tar.gz",
+      "contentSha256": "0250f0157780364d5c7999cbab11318769abbb0d2604f3dd65380dd48d2bfe9e",
+      "archiveSha256": "f0ea1bfe87d7572f69a8ea43dd4c51ee07a6248ecc744aa3d103ef1f90ce1529",
+      "fileCount": 644,
+      "uncompressedBytes": 60081564
+    },
+    "git": {
+      "archive": "daimon-git.tar.gz",
+      "contentSha256": "31f83330aa93d2363e5d0b205e527949d66f95a01df4ab439cb4ca8fcca6045a",
+      "archiveSha256": "9f417d36e057c8d9eba26eef57474a4a23790c7ade56c8b85be9335fef6a3247",
+      "fileCount": 2813,
+      "uncompressedBytes": 351401263
+    },
+    "python": {
+      "archive": "daimon-python.tar.gz",
+      "contentSha256": "b64b5b99d9003ee96a7729c2d121f1492c0edaae2bb2ad79a239e5087d239f12",
+      "archiveSha256": "6f4a219c7ff875c296e2bd78606170427cc83857e2b1a3267af39fefb27d0e85",
+      "fileCount": 2818,
+      "uncompressedBytes": 54889934
+    },
+    "uv": {
+      "archive": "daimon-uv.tar.gz",
+      "contentSha256": "858712013d736b6ff958a9dbb9007ceba059021d5b631bd928374988c63986a7",
+      "archiveSha256": "27f07ba17925c5da20915ae078132a39446db3a59ee92492d7d5a437741eaa42",
+      "fileCount": 1,
+      "uncompressedBytes": 51103232
+    }
+  }
+}
