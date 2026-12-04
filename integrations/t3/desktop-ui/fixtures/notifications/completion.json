@@ -1,0 +1,80 @@
+{
+  "contractVersion": "M4/1",
+  "area": "notifications",
+  "caseClass": "completion",
+  "fixtureId": "notifications.completion.tap-resolves-current-state-after-auth",
+  "description": "Tapping a completed-work notification after authentication resolves the exact authorized thread at its current state (ready for review) without advancing the unread anchor past skipped content.",
+  "input": {
+    "cases": [
+      {
+        "caseId": "tap-completed-work-notification",
+        "context": {
+          "hostOwnerAccountId": "acct-owner-001",
+          "recipientActor": {
+            "accountId": "acct-owner-001",
+            "clientId": "client-phone-companion",
+            "deviceLabel": "Pixel 9",
+            "viewerTokenId": "vtok-400d",
+            "viewerRevoked": false
+          },
+          "preferences": {
+            "questionsEnabled": true,
+            "approvalsEnabled": true,
+            "completedWorkEnabled": true,
+            "genericLockScreenPreview": true
+          },
+          "deliveredDedupeKeys": [
+            "env-studio-7f3a/thread-0001/comp-0200"
+          ],
+          "currentThreadGroup": "needs_attention",
+          "currentPendingDecisionIds": [],
+          "currentThreadSequence": 44,
+          "currentLatestCompletionId": "comp-0200",
+          "currentReviewedCompletionId": null,
+          "isTapResolution": true
+        },
+        "payload": {
+          "notificationId": "notif-0200",
+          "dedupeKey": "env-studio-7f3a/thread-0001/comp-0200",
+          "category": "completed_work",
+          "threadKey": {
+            "environmentId": "env-studio-7f3a",
+            "localThreadId": "thread-0001"
+          },
+          "accountId": "acct-owner-001",
+          "eventSequence": 42,
+          "lockScreenTitle": "Custom Harness",
+          "lockScreenBody": "A thread finished its work.",
+          "unlockedTitle": "Ready for review on Billing CSV export",
+          "unlockedBody": "The overnight billing export finished and is ready for review.",
+          "containsProjectDetailsInLockScreen": false,
+          "deepLinkUri": "customharness://thread/env-studio-7f3a/thread-0001?completion=comp-0200",
+          "issuedAt": "2026-12-04T07:30:00.000Z",
+          "targetCompletionId": "comp-0200",
+          "targetDecisionId": null
+        }
+      }
+    ]
+  },
+  "expectation": {
+    "caseExpectations": [
+      {
+        "caseId": "tap-completed-work-notification",
+        "resolution": {
+          "action": "open_thread_current_state",
+          "resolvedThreadKey": {
+            "environmentId": "env-studio-7f3a",
+            "localThreadId": "thread-0001"
+          },
+          "resolvedGroup": "needs_attention",
+          "resolvedSequence": 44,
+          "lockScreenPrivacyPreserved": true,
+          "preservesUnreadAnchor": true,
+          "createsDuplicateAction": false,
+          "requiresAuthCheck": true,
+          "suppressReason": null
+        }
+      }
+    ]
+  }
+}

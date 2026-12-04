@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="system">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Custom Harness</title>
+  <link rel="stylesheet" href="styles/tokens.css" />
+  <link rel="stylesheet" href="styles/app.css" />
+</head>
+<body>
+  <div id="app" class="app">
+    <!-- ================= Rail (references-c1 §1–§3) ================= -->
+    <aside id="rail" class="rail" aria-label="Threads">
+      <div class="rail-switcher">
+        <button id="workspace-switcher" class="workspace-switcher" type="button"
+                aria-label="Workspace: Acme Studio, switch workspace" aria-haspopup="menu">
+          <span class="workspace-name">Acme Studio</span>
+          <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>
+        </button>
+        <button id="new-thread" class="icon-btn" type="button" aria-label="New thread" aria-keyshortcuts="Control+Alt+N">
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <input id="rail-search" class="rail-search" type="search"
+             placeholder="Search threads" aria-label="Search threads" aria-keyshortcuts="Control+F" />
+
+      <div class="rail-remote">
+        <button id="rail-menu-toggle" class="rail-menu-toggle" type="button"
+                aria-label="Open threads panel" aria-expanded="false" aria-controls="rail">
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+
+      <nav id="sections" class="sections" aria-label="Thread sections">
+        <section class="section section-attention" id="sec-attention" aria-labelledby="head-attention">
+          <h2 id="head-attention" class="section-head">
+            <span>Needs attention</span>
+            <span class="count" id="count-attention" aria-label="0 threads">0</span>
+          </h2>
+          <p class="section-empty" id="empty-attention" hidden>Nothing needs you right now</p>
+          <ul class="rows" id="rows-attention" role="list"></ul>
+        </section>
+
+        <div class="section-spacer" aria-hidden="true"></div>
+
+        <section class="section" id="sec-working" aria-labelledby="head-working">
+          <button id="head-working" class="section-head btn-head" type="button"
+                  aria-expanded="false" aria-controls="rows-working">
+            <span class="chev" aria-hidden="true"><svg viewBox="0 0 16 16" width="12" height="12"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg></span>
+            <span>Working</span>
+            <span class="count" id="count-working" aria-label="0 threads">0</span>
+          </button>
+          <ul class="rows collapsed" id="rows-working" role="list"></ul>
+        </section>
+
+        <section class="section" id="sec-settled" aria-labelledby="head-settled">
+          <button id="head-settled" class="section-head btn-head" type="button"
+                  aria-expanded="false" aria-controls="rows-settled">
+            <span class="chev" aria-hidden="true"><svg viewBox="0 0 16 16" width="12" height="12"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg></span>
+            <span>Settled</span>
+            <span class="count" id="count-settled" aria-label="0 threads">0</span>
+          </button>
+          <ul class="rows collapsed" id="rows-settled" role="list"></ul>
+        </section>
+      </nav>
+    </aside>
+    <div id="rail-scrim" class="scrim" hidden></div>
+
+    <!-- ================= Conversation pane ================= -->
+    <main class="pane">
+      <header class="header">
+        <button id="rail-open" class="icon-btn rail-open" type="button" aria-label="Open threads panel">
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        </button>
+        <h1 id="thread-title" class="thread-title" title="">Custom Harness</h1>
+        <div class="header-chips">
+          <button id="harness-picker" class="chip" type="button" aria-haspopup="dialog" aria-label="Harness: Codex, change harness">
+            <span class="chip-dot" aria-hidden="true"></span><span id="harness-label">Codex</span>
+            <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>
+          </button>
+          <button id="model-picker" class="chip" type="button" aria-haspopup="dialog" aria-label="Model: Codex Standard, change model">
+            <span id="model-label">Codex Standard</span>
+            <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>
+          </button>
+          <button id="theme-toggle" class="icon-btn" type="button" aria-label="Appearance: switch to dark theme" aria-keyshortcuts="T">
+            <svg class="icon-sun" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="3" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.4 1.4M11.6 11.6L13 13M13 3l-1.4 1.4M4.4 11.6L3 13" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+            <svg class="icon-moon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M13.5 9.5A6 6 0 116.5 2.5a5 5 0 007 7z" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/></svg>
+            <svg class="icon-system" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="2" y="3" width="12" height="8" rx="1.5" stroke="currentColor" stroke-width="1.3" fill="none"/><path d="M5.5 13.5h5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <div id="connection-banner" class="banner" role="status" hidden>
+        <span id="banner-text">Reconnecting to Studio PC…</span>
+        <span id="banner-meta" class="banner-meta">· Last confirmed 14:32</span>
+        <button id="banner-retry" class="btn outline small" type="button">Retry</button>
+      </div>
+
+      <div class="workspace">
+        <section id="transcript" class="transcript" role="log" aria-label="Conversation" tabindex="0" aria-describedby="transcript-hint"></section>
+        <p id="transcript-hint" class="visually-hidden">Conversation transcript. Use the review actions below when a result is waiting.</p>
+
+        <div class="composer-zone">
+          <div id="progress-line" class="progress-line" hidden>
+            <span class="progress-dot" aria-hidden="true"></span>
+            <span id="progress-text">Working…</span>
+            <button id="stop-btn" class="btn outline small" type="button" aria-label="Stop the current run">Stop</button>
+          </div>
+          <button id="jump-latest" class="jump-latest" type="button" hidden>Jump to latest</button>
+          <form id="composer" class="composer" aria-label="Composer">
+            <div id="recipient-line" class="recipient-line">
+              <span class="recipient-chip"><span aria-hidden="true" class="recipient-at">@</span><span id="recipient-target">planner</span></span>
+              <span class="recipient-hint" id="recipient-route">Sending to: planner · Codex · Codex Standard · Studio PC</span>
+            </div>
+            <div class="composer-row">
+              <button id="attach-btn" class="icon-btn composer-plus" type="button" aria-label="Add attachment">
+                <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>
+              </button>
+              <textarea id="composer-input" rows="1" placeholder="Reply to this thread…" aria-label="Message"></textarea>
+              <button id="send-btn" class="send" type="submit" aria-label="Send" aria-keyshortcuts="Control+Enter">
+                <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <!-- ================= Contextual drawer ================= -->
+      <aside id="drawer" class="drawer" role="complementary" aria-label="Thread details" hidden>
+        <div class="drawer-tabs" role="tablist" aria-label="Details tabs">
+          <button class="drawer-tab" role="tab" id="tab-changes" aria-controls="panel-changes" aria-selected="true" type="button">Changes</button>
+          <button class="drawer-tab" role="tab" id="tab-activity" aria-controls="panel-activity" aria-selected="false" type="button" tabindex="-1">Activity</button>
+          <button class="drawer-tab" role="tab" id="tab-plan" aria-controls="panel-plan" aria-selected="false" type="button" tabindex="-1">Plan</button>
+          <button class="drawer-tab" role="tab" id="tab-readiness" aria-controls="panel-readiness" aria-selected="false" type="button" tabindex="-1">Readiness</button>
+          <button id="drawer-close" class="icon-btn drawer-close" type="button" aria-label="Close details drawer">
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+        <div class="drawer-body">
+          <div id="panel-changes" class="drawer-panel" role="tabpanel" aria-labelledby="tab-changes" tabindex="0"></div>
+          <div id="panel-activity" class="drawer-panel" role="tabpanel" aria-labelledby="tab-activity" tabindex="0" hidden></div>
+          <div id="panel-plan" class="drawer-panel" role="tabpanel" aria-labelledby="tab-plan" tabindex="0" hidden></div>
+          <div id="panel-readiness" class="drawer-panel" role="tabpanel" aria-labelledby="tab-readiness" tabindex="0" hidden></div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Popover layer: pickers, previews, menus -->
+  <div id="popover-layer"></div>
+
+  <!-- U1 §2: one polite live region for all transition announcements.
+       U1 call site: replaced by U1's shared announcer helper (string table below). -->
+  <div id="live-region" role="status" aria-live="polite" class="visually-hidden"></div>
+  <div id="toast-region" class="toast-region" aria-live="polite"></div>
+
+  <!-- Demo scenario strip: rendered only when loaded with ?demo=1.
+       Drives the K0 fixture-backed transitions for review captures and smoke. -->
+  <div id="demo-strip" class="demo-strip" hidden>
+    <span class="demo-label">K0 fixtures</span>
+    <button class="btn outline small" type="button" data-scenario="send-turn">T1 send</button>
+    <button class="btn outline small" type="button" data-scenario="complete">T2 complete</button>
+    <button class="btn outline small" type="button" data-scenario="approval">T4 approval</button>
+    <button class="btn outline small" type="button" data-scenario="question">T4 question</button>
+    <button class="btn outline small" type="button" data-scenario="child-completion">T5 child done</button>
+    <button class="btn outline small" type="button" data-scenario="disconnect">T7 disconnect</button>
+    <button class="btn outline small" type="button" data-scenario="stale-settle">stale settle</button>
+    <button class="btn outline small" type="button" data-scenario="duplicate-completion">dup completion</button>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

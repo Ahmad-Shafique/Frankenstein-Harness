@@ -1,0 +1,197 @@
+{
+  "contractVersion": "M4/1",
+  "area": "cursor",
+  "caseClass": "active",
+  "fixtureId": "cursor.active.replay-from-cursor-applies-only-missing-events",
+  "description": "A reconnecting client replays from its saved per-thread cursor and receives exactly the missed events 6..9 in order with no duplicates; another thread sharing sequence numbers 1..9 is unaffected.",
+  "input": {
+    "hostOwnerAccountId": "acct-owner-001",
+    "earliestAvailableSequence": 1,
+    "latestSequence": 9,
+    "hostEvents": [
+      {
+        "threadKey": {
+          "environmentId": "env-studio-7f3a",
+          "localThreadId": "thread-0001"
+        },
+        "sequence": 1,
+        "segmentId": "seg-0001",
+        "eventKind": "turn_submitted",
+        "summary": "User asked for the billing CSV export.",
+        "recordedAt": "2026-12-04T08:00:00.000Z",
+        "nativeTurnId": "native-codex-t-04aa",
+        "completionId": null,
+        "decisionId": null
+      },
+      {
+        "threadKey": {
+          "environmentId": "env-studio-7f3a",
+          "localThreadId": "thread-0001"
+        },
+        "sequence": 2,
+        "segmentId": "seg-0001",
+        "eventKind": "progress",
+        "summary": "Reading invoices directory.",
+        "recordedAt": "2026-12-04T08:00:05.000Z",
+        "nativeTurnId": "native-codex-t-04aa",
+        "completionId": null,
+        "decisionId": null
+      },
+      {
+        "threadKey": {
+          "environmentId": "env-studio-7f3a",
+          "localThreadId": "thread-0001"
+        },
+        "sequence": 3,
+        "segmentId": "seg-0001",
+        "eventKind": "tool_call",
+        "summary": "Listed 24 invoice files.",
+        "recordedAt": "2026-12-04T08:00:12.000Z",
+        "nativeTurnId": "native-codex-t-04aa",
+        "completionId": null,
+        "decisionId": null
+      },
+      {
+        "threadKey": {
+          "environmentId": "env-studio-7f3a",
+          "localThreadId": "thread-0001"
+        },
+        "sequence": 4,
+        "segmentId": "seg-0001",
+        "eventKind": "progress",
+        "summary": "Aggregating monthly totals.",
+        "recordedAt": "2026-12-04T08:00:30.000Z",
+        "nativeTurnId": "native-codex-t-04aa",
+        "completionId": null,
+        "decisionId": null
+      },
+      {
+        "threadKey": {
+          "environmentId": "env-studio-7f3a",
+          "localThreadId": "thread-0001"
+        },
+        "sequence": 5,
+        "segmentId": "seg-0001",
+        "eventKind": "approval_requested",
+        "summary": "Approve writing invoices-2026-11.csv?",
+        "recordedAt": "2026-12-04T08:01:00.000Z",
+        "nativeTurnId": "native-codex-t-04aa",
+        "completionId": null,
+        "decisionId": "dec-0001"
+      },
+      {
+        "threadKey": {
+          "environmentId": "env-studio-7f3a",
+          "localThreadId": "thread-0001"
+        },
+        "sequence": 6,
+        "segmentId": "seg-0001",
+        "eventKind": "approval_granted",
+        "summary": "Owner approved the CSV write from phone.",
+        "recordedAt": "2026-12-04T08:03:00.000Z",
+        "nativeTurnId": "native-codex-t-04aa",
+        "completionId": null,
+        "decisionId": "dec-0001"
+      },
+      {
+        "threadKey": {
+          "environmentId": "env-studio-7f3a",
+          "localThreadId": "thread-0001"
+        },
+        "sequence": 7,
+        "segmentId": "seg-0001",
+        "eventKind": "tool_result",
+        "summary": "Wrote invoices-2026-11.csv (18,402 bytes).",
+        "recordedAt": "2026-12-04T08:03:10.000Z",
+        "nativeTurnId": "native-codex-t-04aa",
+        "completionId": null,
+        "decisionId": null
+      },
+      {
+        "threadKey": {
+          "environmentId": "env-studio-7f3a",
+          "localThreadId": "thread-0001"
+        },
+        "sequence": 8,
+        "segmentId": "seg-0001",
+        "eventKind": "progress",
+        "summary": "Validating CSV schema.",
+        "recordedAt": "2026-12-04T08:03:20.000Z",
+        "nativeTurnId": "native-codex-t-04aa",
+        "completionId": null,
+        "decisionId": null
+      },
+      {
+        "threadKey": {
+          "environmentId": "env-studio-7f3a",
+          "localThreadId": "thread-0001"
+        },
+        "sequence": 9,
+        "segmentId": "seg-0001",
+        "eventKind": "turn_completed",
+        "summary": "Billing export finished.",
+        "recordedAt": "2026-12-04T08:03:25.000Z",
+        "nativeTurnId": "native-codex-t-04aa",
+        "completionId": "comp-0001",
+        "decisionId": null
+      },
+      {
+        "threadKey": {
+          "environmentId": "env-laptop-2c9d",
+          "localThreadId": "thread-0001"
+        },
+        "sequence": 1,
+        "segmentId": "seg-0002",
+        "eventKind": "turn_submitted",
+        "summary": "Docs refresh question on the laptop thread.",
+        "recordedAt": "2026-12-04T08:30:00.000Z",
+        "nativeTurnId": "native-claude-s-55be",
+        "completionId": null,
+        "decisionId": null
+      }
+    ],
+    "request": {
+      "threadKey": {
+        "environmentId": "env-studio-7f3a",
+        "localThreadId": "thread-0001"
+      },
+      "actor": {
+        "accountId": "acct-owner-001",
+        "clientId": "client-phone-companion",
+        "deviceLabel": "Pixel 9",
+        "viewerTokenId": "vtok-400d",
+        "viewerRevoked": false
+      },
+      "clientLastSequence": 5,
+      "clientAppliedSequences": null,
+      "maxEvents": 100,
+      "hasUnsentLocalDraft": true
+    },
+    "readPosition": {
+      "accountId": "acct-owner-001",
+      "threadKey": {
+        "environmentId": "env-studio-7f3a",
+        "localThreadId": "thread-0001"
+      },
+      "lastReadEventSequence": 5,
+      "unseenAnchorSequence": 6,
+      "updatedAt": "2026-12-04T08:02:00.000Z"
+    }
+  },
+  "expectation": {
+    "status": "ok",
+    "gapDetected": false,
+    "resyncRequested": false,
+    "preserveLocalDraft": true,
+    "freshEventsAppliedCount": 4,
+    "expectedFreshSequences": [
+      6,
+      7,
+      8,
+      9
+    ],
+    "expectedNextCursor": 9,
+    "expectedUnchangedReadPosition": 5,
+    "denialReasonCode": null
+  }
+}
