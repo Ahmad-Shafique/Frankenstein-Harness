@@ -1,0 +1,9 @@
+{
+  "name": "@custom-harness/m4-codex-driver",
+  "private": true,
+  "type": "module",
+  "description": "M4/1 Codex driver binding: JSON-RPC stdio to the codex app-server plus a scripted offline stub. No runtime dependencies; runs on plain Node (>= 22 type stripping).",
+  "scripts": {
+    "test": "node run-vector-tests.mjs"
+  }
+}

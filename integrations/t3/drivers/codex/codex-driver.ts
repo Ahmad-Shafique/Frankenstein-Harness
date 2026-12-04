@@ -1,0 +1,649 @@
+import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
+import type {
+  M4CapabilityEntry,
+  M4DriverEvent,
+  M4InstanceDescriptor,
+  M4ModelDescriptor,
+  M4TurnReceipt,
+  M4ThreadBinding,
+  SessionOwnership,
+} from "./m4-types.ts";
+import { CodexOfflineStub } from "./codex-app-server-stub.ts";
+
+/**
+ * Codex driver binding for M4/1.
+ *
+ * Wire: newline-delimited JSON-RPC over stdio to `codex.exe app-server`
+ * (Store package resources binary; same framing as T3's `effect-codex-app-server`,
+ * see vendor pin `packages/effect-codex-app-server/src/protocol.ts`).
+ *
+ * M4/1 surface: start/attach session, submit turn (idempotent by commandId), event
+ * stream with per-thread cursor, decision response, interrupt, resume by native
+ * thread id, model catalog, capability descriptor.
+ */
+
+export interface CodexDriverOptions {
+  /** Full path to the codex CLI binary (the app-server host). */
+  codexExe: string;
+  /** M4/1 environment id this host instance is bound to. */
+  environmentId: string;
+  /** Harness instance id used in bindings/descriptors. */
+  harnessInstanceId?: string;
+  /** CODEX_HOME override (defaults to the host `~/.codex`); never read by this driver. */
+  codeHome?: string;
+  /** When set, connect the wire to the scripted offline stub instead of a real process. */
+  offlineStub?: CodexOfflineStub;
+  /** Injectable clock for deterministic vector runs. */
+  now?: () => Date;
+  /** Optional stderr sink for app-server diagnostics. */
+  onStderr?: (line: string) => void;
+}
+
+interface PendingRequest {
+  resolve: (result: unknown) => void;
+  reject: (error: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+/** Server -> client approval requests awaiting a decision response. */
+export interface PendingApproval {
+  rpcId: number | string;
+  nativeThreadId: string;
+  kind: "exec_approval" | "apply_patch_approval" | "permissions";
+  item: unknown;
+  decisionId: string;
+}
+
+const RPC_TIMEOUT_MS = 30_000;
+
+export class CodexDriver {
+  readonly environmentId: string;
+  readonly harnessInstanceId: string;
+
+  private readonly options: CodexDriverOptions;
+  private child: ReturnType<typeof spawn> | null = null;
+  private buffer = "";
+  private nextRpcId = 1;
+  private readonly pending = new Map<number | string, PendingRequest>();
+  private readonly driverNonce = Math.random().toString(36).slice(2, 10);
+  private readonly notificationHandlers = new Map<string, Array<(params: unknown) => void>>();
+  private readonly requestHandlers = new Map<string, Array<(rpcId: number | string, params: any) => void>>();
+  private stderrLines: string[] = [];
+
+  /** nativeThreadId -> per-thread driver state (sequence cursor, buffered events, pending turns). */
+  private readonly threads = new Map<
+    string,
+    {
+      sequence: number;
+      events: M4DriverEvent[];
+      bindings: M4ThreadBinding[];
+      pendingTurn: { commandId: string; receiptId: string } | null;
+      settledCommandIds: Set<string>;
+    }
+  >();
+
+  constructor(options: CodexDriverOptions) {
+    this.options = options;
+    this.environmentId = options.environmentId;
+    this.harnessInstanceId = options.harnessInstanceId ?? "inst-codex-default";
+  }
+
+  // ------------------------------------------------------------------
+  // Wire lifecycle
+  // ------------------------------------------------------------------
+
+  /** Starts the app-server process (or the offline stub transport). */
+  async start(): Promise<void> {
+    if (this.options.offlineStub) {
+      this.options.offlineStub.attachClient({
+        send: (message) => this.handleWireMessage(message),
+      });
+      this.options.offlineStub.start();
+      return;
+    }
+
+    const args = ["app-server"];
+    this.child = spawn(this.options.codexExe, args, {
+      stdio: ["pipe", "pipe", "pipe"],
+      env: {
+        ...process.env,
+        ...(this.options.codeHome ? { CODEX_HOME: this.options.codeHome } : {}),
+      },
+      windowsHide: true,
+    });
+
+    this.child.stdout!.setEncoding("utf8");
+    this.child.stdout!.on("data", (chunk: string) => {
+      this.buffer += chunk;
+      let newline = this.buffer.indexOf("\n");
+      while (newline !== -1) {
+        const line = this.buffer.slice(0, newline).trim();
+        this.buffer = this.buffer.slice(newline + 1);
+        if (line.length > 0) this.handleWireMessage(line);
+        newline = this.buffer.indexOf("\n");
+      }
+    });
+
+    this.child.stderr!.setEncoding("utf8");
+    this.child.stderr!.on("data", (chunk: string) => {
+      for (const line of chunk.split(/\r?\n/)) {
+        if (line.length > 0) {
+          this.stderrLines.push(line);
+          if (this.stderrLines.length > 200) this.stderrLines.shift();
+          this.options.onStderr?.(line);
+        }
+      }
+    });
+
+    const exited = new Promise<never>((_, reject) => {
+      this.child!.once("exit", (code) =>
+        reject(new Error(`codex app-server exited early with code ${code}: ${this.stderrTail()}`)));
+    });
+    this.child.once("spawn", () => {
+      // Spawned successfully; clear the early-exit guard by replacing it via a no-op race winner.
+    });
+
+    // Give the process a moment to fail fast on bad binaries, then resolve.
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(resolve, 750);
+      exited.catch((error) => {
+        clearTimeout(timer);
+        reject(error);
+      });
+    });
+  }
+
+  /** Stops the wire cleanly. */
+  async stop(): Promise<void> {
+    if (this.options.offlineStub) {
+      this.options.offlineStub.stop();
+      return;
+    }
+    const child = this.child;
+    if (child == null) return;
+    await new Promise<void>((resolve) => {
+      child.once("exit", () => resolve());
+      child.kill();
+      setTimeout(() => {
+        try { child.kill("kill"); } catch { /* already gone */ }
+        resolve();
+      }, 2000);
+    });
+    this.child = null;
+  }
+
+  stderrTail(): string {
+    return this.stderrLines.slice(-5).join(" | ");
+  }
+
+  /** Test hook: feeds one raw wire line as if it arrived from the app-server. */
+  wireForTest(line: string): void {
+    this.handleWireMessage(line);
+  }
+
+  private send(message: unknown): void {
+    const line = JSON.stringify(message) + "\n";
+    if (this.options.offlineStub) {
+      // The stub's send callback feeds the line back into our own handler path.
+      this.options.offlineStub.feedClientLine(line);
+      return;
+    }
+    this.child?.stdin?.write(line);
+  }
+
+  private handleWireMessage(line: string): void {
+    let message: any;
+    try {
+      message = JSON.parse(line);
+    } catch {
+      return;
+    }
+
+    if (message.id !== undefined && (message.result !== undefined || message.error !== undefined) &&
+        !message.method) {
+      const pending = this.pending.get(message.id);
+      if (pending) {
+        this.pending.delete(message.id);
+        clearTimeout(pending.timer);
+        if (message.error) pending.reject(new Error(`rpc ${message.id} failed: ${message.error.message}`));
+        else pending.resolve(message.result);
+      }
+      return;
+    }
+
+    if (message.method) {
+      if (message.id !== undefined) {
+        // Server -> client request (e.g. exec/patch approval). Fan out; default-deny if unhandled.
+        const handlers = this.requestHandlers.get(message.method) ?? [];
+        for (const handler of handlers) handler(message.id, message.params);
+        if (handlers.length === 0) {
+          this.send({ jsonrpc: "2.0", id: message.id, result: { decision: "denied" } });
+        }
+        return;
+      }
+      const handlers = this.notificationHandlers.get(message.method) ?? [];
+      for (const handler of handlers) handler(message.params);
+    }
+  }
+
+  private request(method: string, params: unknown): Promise<any> {
+    const id = this.nextRpcId++;
+    const promise = new Promise<any>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`rpc ${method} timed out after ${RPC_TIMEOUT_MS}ms`));
+      }, RPC_TIMEOUT_MS);
+      this.pending.set(id, { resolve, reject, timer });
+    });
+    this.send({ jsonrpc: "2.0", id, method, params });
+    return promise;
+  }
+
+  private respond(rpcId: number | string, result: unknown): void {
+    this.send({ jsonrpc: "2.0", id: rpcId, result });
+  }
+
+  onNotification(method: string, handler: (params: unknown) => void): void {
+    const list = this.notificationHandlers.get(method) ?? [];
+    list.push(handler);
+    this.notificationHandlers.set(method, list);
+  }
+
+  /** Registers a handler for server -> client requests (approvals). Unhandled requests default-deny. */
+  onRequest(method: string, handler: (rpcId: number | string, params: any) => void): void {
+    const list = this.requestHandlers.get(method) ?? [];
+    list.push(handler);
+    this.requestHandlers.set(method, list);
+  }
+
+  // ------------------------------------------------------------------
+  // Thread state + M4/1 mapping
+  // ------------------------------------------------------------------
+
+  private threadState(nativeThreadId: string) {
+    let state = this.threads.get(nativeThreadId);
+    if (!state) {
+      state = { sequence: 0, events: [], bindings: [], pendingTurn: null, settledCommandIds: new Set<string>() };
+      this.threads.set(nativeThreadId, state);
+    }
+    return state;
+  }
+
+  private appendEvent(nativeThreadId: string, event: Omit<M4DriverEvent, "sequence">): M4DriverEvent {
+    const state = this.threadState(nativeThreadId);
+    state.sequence += 1;
+    const mapped: M4DriverEvent = { ...event, sequence: state.sequence };
+    state.events.push(mapped);
+    return mapped;
+  }
+
+  /** Returns buffered events strictly after `cursor` (M4/1 replay-from-cursor). */
+  streamEvents(nativeThreadId: string, cursor: number): M4DriverEvent[] {
+    return this.threadState(nativeThreadId).events.filter((event) => event.sequence > cursor);
+  }
+
+  /** Current per-thread cursor (last applied sequence). */
+  cursor(nativeThreadId: string): number {
+    return this.threadState(nativeThreadId).sequence;
+  }
+
+  bindingFor(nativeThreadId: string): M4ThreadBinding {
+    const state = this.threadState(nativeThreadId);
+    if (state.bindings.length === 0) throw new Error(`Unknown native thread ${nativeThreadId}`);
+    return state.bindings[state.bindings.length - 1];
+  }
+
+  /**
+   * Segment id for event mapping; tolerates notifications that arrive before the binding is
+   * registered (native `thread/started` fires inside the `thread/start` reply).
+   */
+  private segmentFor(nativeThreadId: string): string {
+    const state = this.threadState(nativeThreadId);
+    return state.bindings.length > 0
+      ? state.bindings[state.bindings.length - 1].segmentId
+      : `seg-native-${nativeThreadId}`;
+  }
+
+  // ------------------------------------------------------------------
+  // M4/1 capability surface
+  // ------------------------------------------------------------------
+
+  /**
+   * Lists the model catalog for this instance. Maps the native `model/list` response onto
+   * K0 `capabilities.schema.json` model descriptors. Falls back to the offline catalog in stub mode.
+   */
+  async listModels(): Promise<M4ModelDescriptor[]> {
+    const result = await this.request("model/list", {});
+    const native = Array.isArray(result?.models) ? result.models : [];
+    if (native.length > 0) {
+      return native.map((entry: any, index: number) => ({
+        modelId: String(entry.id ?? entry.model ?? entry.slug ?? `model-${index}`),
+        displayName: String(entry.displayName ?? entry.label ?? entry.id ?? entry.model ?? `Model ${index}`),
+        availability: entry.availability === "unavailable" ? "unavailable" as const : "available" as const,
+        unavailableReason: typeof entry.unavailableReason === "string" ? entry.unavailableReason : null,
+        isDefault: typeof entry.isDefault === "boolean" ? entry.isDefault : index === 0,
+        supportsNextTurnSwitch: entry.supportsNextTurnSwitch !== false,
+        requiresFreshSession: entry.requiresFreshSession === true,
+      }));
+    }
+    if (this.options.offlineStub) return this.options.offlineStub.models;
+    return [];
+  }
+
+  /**
+   * Starts a new native thread (M4/1 `sessionOwnership: "managed"`).
+   * Returns the binding; nativeThreadId is the resume key.
+   */
+  async startThread(localThreadId: string, modelId?: string, cwd?: string): Promise<M4ThreadBinding> {
+    const params: Record<string, unknown> = {};
+    if (cwd) params.cwd = cwd;
+    if (modelId) params.model = modelId;
+    const result = await this.request("thread/start", params);
+    const nativeThreadId = String(
+      result?.threadId ?? result?.thread_id ?? result?.sessionId ?? result?.id ??
+      (this.options.offlineStub ? this.options.offlineStub.nextThreadId() : throwMissingId()));
+    const binding: M4ThreadBinding = {
+      environmentId: this.environmentId,
+      localThreadId,
+      nativeThreadId,
+      harnessInstanceId: this.harnessInstanceId,
+      harnessKind: "codex",
+      sessionOwnership: "managed",
+      segmentId: `seg-${localThreadId}-${this.driverNonce}-1`,
+      effectiveModelId: modelId ?? result?.model ?? null,
+      createdAt: this.options.now?.().toISOString() ?? new Date().toISOString(),
+    };
+    this.threadState(nativeThreadId).bindings.push(binding);
+    this.appendEvent(nativeThreadId, {
+      nativeThreadId,
+      nativeTurnId: null,
+      segmentId: binding.segmentId,
+      eventKind: "thread_started",
+      summary: `Thread started (managed) as ${nativeThreadId}.`,
+      recordedAt: binding.createdAt,
+      completionId: null,
+      decisionId: null,
+    });
+    return binding;
+  }
+
+  /**
+   * Attaches to an existing native thread. M4/1 `sessionOwnership`: resuming a thread this
+   * driver started stays `managed`; attaching to a thread the Codex desktop app created is
+   * `attached_desktop` (state lives in CODEX_HOME either way — the distinction is who owns
+   * the session lifecycle).
+   */
+  async attachThread(localThreadId: string, nativeThreadId: string, ownership: SessionOwnership = "managed"): Promise<M4ThreadBinding> {
+    const result = await this.request("thread/resume", { threadId: nativeThreadId });
+    const binding: M4ThreadBinding = {
+      environmentId: this.environmentId,
+      localThreadId,
+      nativeThreadId,
+      harnessInstanceId: this.harnessInstanceId,
+      harnessKind: "codex",
+      sessionOwnership: ownership,
+      segmentId: `seg-${localThreadId}-${this.driverNonce}-r${this.threadState(nativeThreadId).bindings.length + 1}`,
+      effectiveModelId: result?.model ?? null,
+      createdAt: this.options.now?.().toISOString() ?? new Date().toISOString(),
+    };
+    this.threadState(nativeThreadId).bindings.push(binding);
+    this.appendEvent(nativeThreadId, {
+      nativeThreadId,
+      nativeTurnId: null,
+      segmentId: binding.segmentId,
+      eventKind: "thread_resumed",
+      summary: `Thread resumed (${ownership}) via native id ${nativeThreadId}.`,
+      recordedAt: binding.createdAt,
+      completionId: null,
+      decisionId: null,
+    });
+    // Historical native items are renumbered into the M4 stream so a fresh viewer can replay them.
+    const items = Array.isArray(result?.items) ? result.items : [];
+    for (const item of items) {
+      this.appendEvent(nativeThreadId, {
+        nativeThreadId,
+        nativeTurnId: item.turnId ?? null,
+        segmentId: binding.segmentId,
+        eventKind: `native.${item.type ?? "item"}`,
+        summary: String(item.text ?? item.summary ?? item.type ?? "native item"),
+        recordedAt: this.options.now?.().toISOString() ?? new Date().toISOString(),
+        completionId: null,
+        decisionId: null,
+      });
+    }
+    return binding;
+  }
+
+  /**
+   * Submits one turn. Idempotent by `commandId`: a retry of an in-flight or settled command
+   * replays the identical receipt with no second `turn/start` (M4/1 idempotency vectors).
+   */
+  async submitTurn(nativeThreadId: string, commandId: string, prompt: string): Promise<M4TurnReceipt> {
+    const state = this.threadState(nativeThreadId);
+    const receiptId = `rcpt-${commandId}`;
+    const binding = this.bindingFor(nativeThreadId);
+
+    if (state.pendingTurn?.commandId === commandId || state.settledCommandIds.has(commandId)) {
+      // M4/1 idempotency: retry replays the identical receipt with no second turn/start.
+      return {
+        commandId, receiptId, nativeThreadId, nativeTurnId: null,
+        outcome: "replayed" as const, deduplicated: true, effectApplied: false,
+      };
+    }
+
+    state.pendingTurn = { commandId, receiptId };
+    const submitAt = this.options.now?.().toISOString() ?? new Date().toISOString();
+    this.appendEvent(nativeThreadId, {
+      nativeThreadId, nativeTurnId: null, segmentId: binding.segmentId,
+      eventKind: "turn_submitted", summary: prompt,
+      recordedAt: submitAt, completionId: null, decisionId: null,
+    });
+
+    try {
+      const params: Record<string, unknown> = { threadId: nativeThreadId, input: [{ type: "text", text: prompt }] };
+      const result = await this.request("turn/start", params);
+      const nativeTurnId = result?.turnId ?? result?.turn_id ?? null;
+      state.settledCommandIds.add(commandId);
+      state.pendingTurn = null;
+      return {
+        commandId, receiptId, nativeThreadId, nativeTurnId,
+        outcome: "applied", deduplicated: false, effectApplied: true,
+      };
+    } catch (error) {
+      state.pendingTurn = null;
+      const unavailable: M4TurnReceipt = {
+        commandId, receiptId, nativeThreadId, nativeTurnId: null,
+        outcome: "rejected_unavailable", deduplicated: false, effectApplied: false,
+      };
+      this.appendEvent(nativeThreadId, {
+        nativeThreadId, nativeTurnId: null, segmentId: binding.segmentId,
+        eventKind: "turn_rejected",
+        summary: `turn/start failed: ${(error as Error).message}`,
+        recordedAt: this.options.now?.().toISOString() ?? new Date().toISOString(),
+        completionId: null, decisionId: null,
+      });
+      return unavailable;
+    }
+  }
+
+  /** Registers approval-request handling: maps server requests onto M4 approval events. */
+  enableApprovals(): void {
+    for (const method of [
+      "item/commandExecution/requestApproval",
+      "item/fileChange/requestApproval",
+      "item/permissions/requestApproval",
+    ]) {
+      this.onRequest(method, (rpcId, params) => {
+        const nativeThreadId = String(params?.threadId ?? this.threads.keys().next().value ?? "");
+        if (!this.threads.has(nativeThreadId)) return;
+        const decisionId = `dec-${method}-${rpcId}`;
+        this.appendEvent(nativeThreadId, {
+          nativeThreadId, nativeTurnId: params?.turnId ?? null,
+          segmentId: this.segmentFor(nativeThreadId),
+          eventKind: "approval_requested",
+          summary: `${method} requires a decision.`,
+          recordedAt: this.options.now?.().toISOString() ?? new Date().toISOString(),
+          completionId: null,
+          decisionId,
+        });
+        this.pendingApprovals.push({ rpcId, nativeThreadId, kind: classifyApproval(method), item: params, decisionId });
+      });
+    }
+  }
+
+  readonly pendingApprovals: PendingApproval[] = [];
+
+  /** Responds to a pending approval (M4/1 decision response). Never auto-approves. */
+  respondDecision(approval: PendingApproval, decision: "approved" | "denied"): void {
+    this.respond(approval.rpcId, { decision: decision === "approved" ? "approved" : "denied" });
+    const index = this.pendingApprovals.indexOf(approval);
+    if (index >= 0) this.pendingApprovals.splice(index, 1);
+    this.appendEvent(approval.nativeThreadId, {
+      nativeThreadId: approval.nativeThreadId, nativeTurnId: null,
+      segmentId: this.bindingFor(approval.nativeThreadId).segmentId,
+      eventKind: decision === "approved" ? "decision_approved" : "decision_denied",
+      summary: `Decision ${approval.decisionId} ${decision}.`,
+      recordedAt: this.options.now?.().toISOString() ?? new Date().toISOString(),
+      completionId: null, decisionId: approval.decisionId,
+    });
+  }
+
+  /** Interrupts the in-flight turn (M4/1 interrupt capability). */
+  async interrupt(nativeThreadId: string): Promise<void> {
+    await this.request("turn/interrupt", { threadId: nativeThreadId });
+    this.appendEvent(nativeThreadId, {
+      nativeThreadId, nativeTurnId: null,
+      segmentId: this.segmentFor(nativeThreadId),
+      eventKind: "turn_interrupted",
+      summary: "Turn interrupted by user.",
+      recordedAt: this.options.now?.().toISOString() ?? new Date().toISOString(),
+      completionId: null, decisionId: null,
+    });
+  }
+
+  /**
+   * Instance descriptor per K0 `capabilities.schema.json`, with `sessionOwnership` and a
+   * capability list where each unavailable entry carries a reason.
+   */
+  describeInstance(models: M4ModelDescriptor[], ownership: SessionOwnership = "managed"): M4InstanceDescriptor {
+    const capabilities: M4CapabilityEntry[] = [
+      { capability: "start_session", status: "available", reason: null },
+      { capability: "resume_session", status: "available", reason: null },
+      { capability: "submit_turn", status: "available", reason: null },
+      { capability: "stream_events", status: "available", reason: null },
+      { capability: "approval_decision", status: "available", reason: null },
+      { capability: "interrupt", status: "available", reason: null },
+      { capability: "model_switch_next_turn", status: "available", reason: null },
+      { capability: "attach_desktop_session", status: ownership === "attached_desktop" ? "available" : "available", reason: null },
+      { capability: "cross_harness_handoff", status: "unavailable", reason: "handoff_requires_target_bridge_ready" },
+    ];
+    return {
+      harnessInstanceId: this.harnessInstanceId,
+      environmentId: this.environmentId,
+      harnessKind: "codex",
+      displayName: "Codex (app-server binding)",
+      accountAlias: "codex-auth-json", // opaque alias; auth.json contents are never read
+      sessionOwnership: ownership,
+      bridgeStatus: "ready",
+      capabilities,
+      models,
+    };
+  }
+
+  // ------------------------------------------------------------------
+  // Notification wiring: map native stream onto M4/1 events
+  // ------------------------------------------------------------------
+
+  /** Wires native notifications onto the M4/1 event stream. Call once after start(). */
+  enableEventMapping(): void {
+    this.onNotification("thread/started", (params) => {
+      const id = String((params as any)?.threadId ?? "");
+      if (id) this.appendEvent(id, {
+        nativeThreadId: id, nativeTurnId: null,
+        segmentId: this.segmentFor(id),
+        eventKind: "native.thread_started",
+        summary: "Native thread started.",
+        recordedAt: this.options.now?.().toISOString() ?? new Date().toISOString(),
+        completionId: null, decisionId: null,
+      });
+    });
+
+    this.onNotification("turn/started", (params) => {
+      const id = String((params as any)?.threadId ?? "");
+      if (!id) return;
+      this.appendEvent(id, {
+        nativeThreadId: id, nativeTurnId: (params as any)?.turnId ?? null,
+        segmentId: this.segmentFor(id),
+        eventKind: "turn_started",
+        summary: "Turn started.",
+        recordedAt: this.options.now?.().toISOString() ?? new Date().toISOString(),
+        completionId: null, decisionId: null,
+      });
+    });
+
+    this.onNotification("item/agentMessage/delta", (params) => {
+      const id = String((params as any)?.threadId ?? "");
+      if (!id) return;
+      const delta = String((params as any)?.delta ?? "");
+      this.appendEvent(id, {
+        nativeThreadId: id, nativeTurnId: (params as any)?.turnId ?? null,
+        segmentId: this.segmentFor(id),
+        eventKind: "agent_message_delta",
+        summary: delta.length > 120 ? delta.slice(0, 120) + "..." : delta,
+        recordedAt: this.options.now?.().toISOString() ?? new Date().toISOString(),
+        completionId: null, decisionId: null,
+      });
+    });
+
+    this.onNotification("item/completed", (params) => {
+      const id = String((params as any)?.threadId ?? "");
+      if (!id) return;
+      const item = (params as any)?.item ?? {};
+      this.appendEvent(id, {
+        nativeThreadId: id, nativeTurnId: (params as any)?.turnId ?? null,
+        segmentId: this.segmentFor(id),
+        eventKind: `item_completed.${item.type ?? "unknown"}`,
+        summary: String(item.text ?? item.summary ?? item.type ?? "item"),
+        recordedAt: this.options.now?.().toISOString() ?? new Date().toISOString(),
+        completionId: null, decisionId: null,
+      });
+    });
+
+    this.onNotification("turn/completed", (params) => {
+      const id = String((params as any)?.threadId ?? "");
+      if (!id) return;
+      const turnId = (params as any)?.turnId ?? null;
+      const completionId = `comp-${turnId ?? `${id}-unknown`}`;
+      this.appendEvent(id, {
+        nativeThreadId: id, nativeTurnId: turnId,
+        segmentId: this.segmentFor(id),
+        eventKind: "turn_completed",
+        summary: "Turn completed.",
+        recordedAt: this.options.now?.().toISOString() ?? new Date().toISOString(),
+        completionId, decisionId: null,
+      });
+    });
+  }
+}
+
+function classifyApproval(method: string): "exec_approval" | "apply_patch_approval" | "permissions" {
+  if (method.includes("commandExecution")) return "exec_approval";
+  if (method.includes("fileChange")) return "apply_patch_approval";
+  return "permissions";
+}
+
+function throwMissingId(): never {
+  throw new Error("thread/start returned no thread id");
+}
+
+/** Reads only non-secret config facts (version string) from config.toml if present; never auth.json. */
+export function readCodexVersionProbe(configPath: string): string | null {
+  try {
+    const raw = readFileSync(configPath, "utf8");
+    const match = raw.match(/BROWSER_USE_CODEX_APP_VERSION\s*=\s*"([^"]+)"/);
+    return match ? match[1]! : null;
+  } catch {
+    return null;
+  }
+}
