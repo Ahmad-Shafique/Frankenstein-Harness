@@ -25,6 +25,8 @@
 - `adb devices -l` could not start the ADB server (`could not read ok from ADB Server`). This leaves attached-device presence unknown; it is not proof that no device is attached.
 - No APK, cold launch, live FCM, or all-five-harness desktop-to-phone pilot was verified in this checkpoint. The M4 acceptance register remains 0/20.
 - D3/01 was tested at `174d2b2` (8/8 vectors) and merged to main at `5ad5356`. Its receipt records live DeepSeek blockers: the product is not installed and needs its own authenticated ACP profile.
-- Reconciled claims and assignments are recorded in `docs/checkpoints/M4-ASSIGNMENTS.md`. D1/D2 working trees were left intact. N1/02 continues the release APK attempt; D4/01 is checking its supported route without signing into an account.
+- D4/01 was tested at `5328be2` (5/5 route vectors) and merged at `a3c8495`. It keeps the Kimi Work desktop Remote Control route distinct from Kimi Code CLI; live same-task behavior is blocked on account, qualifying membership, pairing and transport evidence.
+- Reconciled claims and assignments are recorded in `docs/checkpoints/M4-ASSIGNMENTS.md`. D1/D2 working trees were left intact. N1/02 continues the release APK attempt; C1/02 is assigned to repair the narrow composer issue.
 - Visual review of C1's 420px capture found the recipient label truncated and offline composer status clipped under the send affordance. Retest on the packaged candidate at the specified narrow viewport, with keyboard and large text.
+- The user reports no Android phone/emulator or provider sign-in/pairing available yet. H1/P1 also list deployment-owned identity, relay and FCM prerequisites for live remote/push checks.
 - **Next:** finish N1/02 and D4/01, integrate tested handbacks, then continue independent ready cards. The package and test checks in this receipt are interim candidate evidence, not M4 sign-offs.
