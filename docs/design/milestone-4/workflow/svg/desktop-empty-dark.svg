@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900" font-family="Segoe UI, Roboto, sans-serif">
+<desc>
+Custom Harness · V0 planning mockup · Desktop EMPTY state (new/empty thread) · DARK theme
+Composition per strategy: Claude Web May 2026 empty frame — quiet canvas, ONE small harness-owned
+line-art mark, short serif heading, composer as the primary control.
+Tokens (dark): --ch-canvas #252623 · --ch-surface #30302E · --ch-surface-muted #2B2C28
+  --ch-text #F0EFED · --ch-text-secondary #A9A7A1 · --ch-text-muted #7F7D77
+  --ch-accent #D97757 · --ch-hairline #3B3C37 · --ch-hairline-strong #4A4B45
+Eye order: serif heading, then composer, nothing else (rail stays quiet).
+data-ch attributes name the token(s) each element consumes.
+</desc>
+<rect width="1440" height="900" fill="#252623" data-ch="--ch-canvas"/>
+
+<!-- ===================== Rail (quiet; no selection) ===================== -->
+<rect x="0" y="0" width="264" height="900" fill="#2B2C28" data-ch="--ch-surface-muted"/>
+<line x1="264.5" y1="0" x2="264.5" y2="900" stroke="#3B3C37" data-ch="--ch-hairline"/>
+
+<text x="16" y="44" font-size="16" font-weight="600" fill="#F0EFED" data-ch="--ch-text">Acme Studio</text>
+<path d="M126 36 l6 6 6 -6" fill="none" stroke="#A9A7A1" stroke-width="1.5" stroke-linecap="round" data-ch="--ch-text-secondary"/>
+<path d="M228 36 v-6 a2 2 0 0 1 2 -2 h6 M236 28 v10 h-10" fill="none" stroke="#A9A7A1" stroke-width="1.5" stroke-linecap="round" data-ch="--ch-text-secondary" transform="translate(0,2)"/>
+
+<text x="16" y="100" font-size="13" fill="#A9A7A1" data-ch="--ch-text-secondary">Needs attention</text>
+<text x="16" y="130" font-size="13" fill="#7F7D77" data-ch="--ch-text-muted">Nothing needs you right now</text>
+
+<line x1="0" y1="788.5" x2="264" y2="788.5" stroke="#3B3C37" data-ch="--ch-hairline"/>
+<path d="M18 806 l6 6 -6 6" fill="none" stroke="#A9A7A1" stroke-width="1.5" stroke-linecap="round" data-ch="--ch-text-secondary"/>
+<text x="34" y="818" font-size="15" font-weight="600" fill="#F0EFED" data-ch="--ch-text-row-title">Working</text>
+<text x="248" y="818" font-size="15" fill="#A9A7A1" data-ch="--ch-text-secondary" text-anchor="end">0</text>
+<path d="M18 846 l6 6 -6 6" fill="none" stroke="#A9A7A1" stroke-width="1.5" stroke-linecap="round" data-ch="--ch-text-secondary"/>
+<text x="34" y="858" font-size="15" font-weight="600" fill="#F0EFED" data-ch="--ch-text-row-title">Settled</text>
+<text x="248" y="858" font-size="15" fill="#A9A7A1" data-ch="--ch-text-secondary" text-anchor="end">0</text>
+
+<!-- ===================== Empty conversation pane ===================== -->
+<!-- ONE small harness-owned graphic: quiet terminal prompt mark (muted stroke, see data-ch below) -->
+<g transform="translate(824 300)" fill="none" stroke="#7F7D77" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-ch="--ch-text-muted">
+  <rect x="0" y="0" width="56" height="44" rx="8"/>
+  <path d="M12 14 l8 8 -8 8"/>
+  <line x1="26" y1="30" x2="40" y2="30"/>
+</g>
+
+<text x="852" y="416" font-size="28" font-family="Georgia, Times New Roman, serif" fill="#F0EFED" text-anchor="middle" data-ch="--ch-font-serif --ch-text-display">What should we work on?</text>
+<text x="852" y="452" font-size="16" fill="#A9A7A1" text-anchor="middle" data-ch="--ch-text-secondary">Start a task — it will appear here when it needs you.</text>
+
+<!-- Composer is the primary control of this state, centered at the reading measure -->
+<rect x="492" y="512" width="720" height="58" rx="29" fill="#30302E" stroke="#4A4B45" data-ch="--ch-surface --ch-hairline-strong --ch-radius-composer"/>
+<g stroke="#A9A7A1" stroke-width="1.5" stroke-linecap="round" data-ch="--ch-text-secondary">
+  <line x1="518" y1="541" x2="534" y2="541"/><line x1="526" y1="533" x2="526" y2="549"/>
+</g>
+<text x="550" y="547" font-size="15" fill="#7F7D77" data-ch="--ch-text-muted">Describe the task...</text>
+<circle cx="1172" cy="541" r="18" fill="#D97757" data-ch="--ch-accent"/>
+<g fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-ch="--ch-text-on-accent">
+  <line x1="1172" y1="549" x2="1172" y2="533"/>
+  <path d="M1165 540 l7 -7 7 7"/>
+</g>
+</svg>

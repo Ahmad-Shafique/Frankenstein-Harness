@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="412" height="940" viewBox="0 0 412 940" font-family="Roboto, Segoe UI, sans-serif">
+<desc>
+Custom Harness · V0 planning mockup · Phone MODEL PICKER bottom sheet · LIGHT theme
+Source proof: docs/design/milestone-4/model-picker-mobile.png
+Sheet carries: grab handle · dismiss X · "Select model" · harness + execution device line
+("Codex · Studio PC") · searchable list · ONE clay checkmark on the active model ·
+plain-language footnote. Draft + focus preserved behind the scrim; dismissal returns
+focus to the invoking control (references-n1.md §3, references-u1.md §4).
+Tokens (light): --ch-canvas #FAF8F4 · --ch-surface #FFFFFF · --ch-surface-muted #F1EEE6
+  --ch-accent #C15F3C · --ch-text #22211F · --ch-text-secondary #6E6B65 · --ch-text-muted #98948C
+  --ch-hairline #E5E1D8 · --ch-hairline-strong #D6D2C8 · --ch-radius-sheet 28
+data-ch attributes name the token(s) each element consumes.
+</desc>
+<rect width="412" height="940" fill="#FAF8F4" data-ch="--ch-canvas"/>
+
+<!-- Thread behind the sheet (stays recognizable) -->
+<text x="64" y="76" font-size="20" font-weight="600" fill="#22211F" data-ch="--ch-text-title">CSV export</text>
+<text x="64" y="98" font-size="13" fill="#6E6B65" data-ch="--ch-text-secondary">Studio PC</text>
+<g fill="#22211F" data-ch="--ch-text">
+  <circle cx="366" cy="72" r="2.2"/><circle cx="376" cy="72" r="2.2"/><circle cx="386" cy="72" r="2.2"/>
+</g>
+<path d="M24 66 l-8 10 8 10" fill="none" stroke="#22211F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-ch="--ch-text"/>
+<line x1="0" y1="112.5" x2="412" y2="112.5" stroke="#E5E1D8" data-ch="--ch-hairline"/>
+<rect x="177" y="136" width="219" height="44" rx="18" fill="#EFEAE1" data-ch="--ch-bubble-user"/>
+<text x="193" y="163" font-size="16" fill="#22211F" data-ch="--ch-text-body">Export the verified rows.</text>
+<text x="24" y="288" font-size="24" font-family="Georgia, Times New Roman, serif" fill="#22211F" data-ch="--ch-font-serif --ch-text-display">The export is ready.</text>
+<rect x="24" y="348" width="178" height="48" rx="12" fill="none" stroke="#D6D2C8" data-ch="--ch-hairline-strong"/>
+<g fill="none" stroke="#22211F" stroke-width="1.6" stroke-linejoin="round" data-ch="--ch-text">
+  <path d="M44 384 v-18 a2 2 0 0 1 2 -2 h11 l7 7 v13 z"/>
+  <path d="M57 364 v7 h7"/>
+</g>
+<text x="76" y="377" font-size="15" font-weight="600" fill="#22211F" data-ch="--ch-text">verified.csv</text>
+
+<!-- Dimmed scrim: current thread remains recognizable behind it (~35%) -->
+<rect x="0" y="0" width="412" height="940" fill="#000000" opacity="0.35"/>
+
+<!-- ===================== Bottom sheet (28 radius, raised surface — see data-ch) ===================== -->
+<path d="M0 940 V468 a28 28 0 0 1 28 -28 h356 a28 28 0 0 1 28 28 V940 Z" fill="#FFFFFF" data-ch="--ch-surface --ch-radius-sheet"/>
+
+<!-- Grab handle -->
+<rect x="182" y="456" width="48" height="4" rx="2" fill="#D6D2C8" data-ch="--ch-hairline-strong"/>
+
+<!-- Dismiss control (48dp) + title + harness/device identity -->
+<circle cx="48" cy="516" r="22" fill="#F1EEE6" data-ch="--ch-surface-muted --ch-touch-android"/>
+<g stroke="#22211F" stroke-width="2" stroke-linecap="round" data-ch="--ch-text">
+  <line x1="40" y1="508" x2="56" y2="524"/><line x1="56" y1="508" x2="40" y2="524"/>
+</g>
+<text x="206" y="524" font-size="22" font-weight="600" fill="#22211F" text-anchor="middle" data-ch="--ch-text">Select model</text>
+<text x="206" y="552" font-size="15" fill="#6E6B65" text-anchor="middle" data-ch="--ch-text-secondary">Codex · Studio PC</text>
+
+<!-- Searchable list -->
+<rect x="24" y="580" width="364" height="52" rx="26" fill="#F1EEE6" data-ch="--ch-surface-muted"/>
+<circle cx="56" cy="604" r="8" fill="none" stroke="#6E6B65" stroke-width="1.8" data-ch="--ch-text-secondary"/>
+<line x1="62" y1="610" x2="68" y2="616" stroke="#6E6B65" stroke-width="1.8" stroke-linecap="round" data-ch="--ch-text-secondary"/>
+<text x="80" y="612" font-size="16" fill="#98948C" data-ch="--ch-text-muted">Search models</text>
+
+<!-- Active model row: ONE clay checkmark -->
+<text x="32" y="678" font-size="20" font-weight="600" fill="#22211F" data-ch="--ch-text">Astra</text>
+<path d="M366 668 l8 8 15 -17" fill="none" stroke="#C15F3C" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" data-ch="--ch-accent"/>
+<line x1="32" y1="700.5" x2="380" y2="700.5" stroke="#E5E1D8" data-ch="--ch-hairline"/>
+
+<text x="32" y="746" font-size="20" font-weight="600" fill="#22211F" data-ch="--ch-text">Luna</text>
+<line x1="32" y1="768.5" x2="380" y2="768.5" stroke="#E5E1D8" data-ch="--ch-hairline"/>
+
+<!-- Plain-language footnote -->
+<text x="32" y="810" font-size="14" fill="#6E6B65" data-ch="--ch-text-secondary">Applies to your next turn.</text>
+
+<!-- System gesture area -->
+<rect x="156" y="926" width="100" height="4" rx="2" fill="#22211F" opacity="0.85" data-ch="--ch-gesture-clearance"/>
+</svg>
