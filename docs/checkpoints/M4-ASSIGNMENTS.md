@@ -2,6 +2,8 @@
 
 **M4-plan-r5 · authorized build started 4 December 2026.** Integration owner and coordinator: ZCode direct mode on this host (`F:\Harnesses`). Integration target: local `main`. Base for all first-wave claims: `6d5e513` (`M4-plan-r5`). Workers write their own attempt receipts under `docs/evidence/milestone-4/<card>/<attempt>/` and return them to the owner, who records handbacks here and in the [acceptance register](../MILESTONE-4.md#acceptance-register).
 
+**Dispatch protocol change (4 December 2026, user instruction):** one card executes at a time — no parallel worker dispatch. Active claim: C1/01. Cards B1/N1/D1/D2/D5 remain claimed with committed progress on their branches (`m4/B1-01` @ 2bf4eec, `m4/N1-01` @ a0ef264, `m4/D1-01`, `m4/D2-01`, `m4/D5-01` at base); they resume sequentially after the current card integrates, in integrator-chosen order.
+
 | Card / attempt | Actual assignee and host | Base SHA / contract SHA | Branch or bundle / reserved paths and device | State / tested SHA / integrated SHA | Receipt / blocker / next check |
 |---|---|---|---|---|---|
 | K0 / 01 | ZCode worker 1, this host | 6d5e513 / **M4/1 = ab5716fd76db2329be1ebeb5c21130cadfe1dde0915f74a19eb0c6534c500581** | `m4/K0-01` / `docs/contracts/m4/`, `src/Core/M4/Contracts/`, `tests/fixtures/m4/contracts/` | integrated / d8d6370 / 1fe6448 | Receipt: docs/evidence/milestone-4/K0/01/attempt-1.md · 502/502 PASS re-verified on integrated tip; `.gitattributes` eol=lf landed by integrator (057a9df); open questions routed to B1/H1/C1/N1/D1-D5/P1/R1 |
