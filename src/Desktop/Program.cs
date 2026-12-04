@@ -65,6 +65,21 @@ internal static class Program
             return;
         }
 
+        // C1 desktop workspace entries, e.g.
+        //   CustomHarness --m4-desktop            (clean view)
+        //   CustomHarness --m4-desktop-demo       (K0 scenario strip for captures)
+        //   CustomHarness --m4-desktop [demo] <pipeName>
+        if (args.Length >= 1 && (args[0] == "--m4-desktop" || args[0] == "--m4-desktop-demo"))
+        {
+            var demoSwitch = args[0] == "--m4-desktop-demo";
+            var rest = args.Skip(1).ToList();
+            var desktopPipe = rest.FirstOrDefault(a => !a.StartsWith("--", StringComparison.Ordinal)) ?? FixtureProtocol.PipeName;
+            var demoArg = demoSwitch || rest.Contains("--demo", StringComparer.Ordinal);
+            var desktopApp = new Application { ShutdownMode = ShutdownMode.OnLastWindowClose };
+            desktopApp.Run(new M4DesktopWindow(desktopPipe, demoArg));
+            return;
+        }
+
         var palette = new ThemePalette();
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         var window = new Window
@@ -198,12 +213,14 @@ internal static class Program
         var applicationModels = new Button { Content = "App models", Margin = new Thickness(0, 0, 4, 4), Padding = new Thickness(7, 3, 7, 3) };
         var assistance = new Button { Content = "Assistance", Margin = new Thickness(0, 0, 4, 4), Padding = new Thickness(7, 3, 7, 3) };
         var t3Host = new Button { Content = "T3 host", Margin = new Thickness(0, 0, 4, 4), Padding = new Thickness(7, 3, 7, 3) };
+        var t3Desktop = new Button { Content = "T3 desktop", Margin = new Thickness(0, 0, 4, 4), Padding = new Thickness(7, 3, 7, 3) };
         AutomationProperties.SetName(planning, "Open planning controls");
         AutomationProperties.SetName(usageDetails, "Open usage details");
         AutomationProperties.SetName(projectModels, "Open project model settings");
         AutomationProperties.SetName(applicationModels, "Open application model settings");
         AutomationProperties.SetName(assistance, "Open browser and desktop assistance");
         AutomationProperties.SetName(t3Host, "Open T3 host spike window");
+        AutomationProperties.SetName(t3Desktop, "Open T3 desktop workspace window");
 
         var toolNav = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
         toolNav.Children.Add(planning);
@@ -212,6 +229,7 @@ internal static class Program
         toolNav.Children.Add(applicationModels);
         toolNav.Children.Add(assistance);
         toolNav.Children.Add(t3Host);
+        toolNav.Children.Add(t3Desktop);
 
         var navTop = new StackPanel();
         var workspaceHeading = new TextBlock { Text = "Workspace & Sessions", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4) };
@@ -972,6 +990,7 @@ internal static class Program
         planning.Click += (_, _) => new PlanningWindow(window, pipe).ShowDialog();
         assistance.Click += (_, _) => new AssistanceWindow(window, pipe, () => selectedRunId ?? activeCoordinatorRunId).Show();
         t3Host.Click += (_, _) => new M4HostWindow(pipe).Show();
+        t3Desktop.Click += (_, _) => new M4DesktopWindow(pipe, demoMode: false).Show();
         automaticWorkers.Click += async (_, _) => await ExchangeAsync(new Command(Guid.NewGuid(), "/workers auto"), true);
         applyWorkers.Click += async (_, _) =>
         {
