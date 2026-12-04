@@ -21,7 +21,10 @@ export function loadFixtures() {
     for (const area of AREAS) {
       const perCase = new Map();
       for (const caseClass of CASES) {
-        const response = await fetch(`../fixtures/${area}/${caseClass}.json`);
+        // Relative to this module (not the document) so the loader works from
+        // any document path, including the WebView2 virtual host sub-paths.
+        const url = new URL(`../fixtures/${area}/${caseClass}.json`, import.meta.url);
+        const response = await fetch(url);
         if (!response.ok) {
           throw new Error(`Fixture ${area}/${caseClass}.json failed to load: ${response.status}`);
         }

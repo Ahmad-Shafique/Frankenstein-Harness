@@ -4,6 +4,10 @@
 
 * { box-sizing: border-box; }
 
+/* Component display values below must not resurrect hidden elements
+   (banner, drawer, progress line, jump chip all start [hidden]). */
+[hidden] { display: none !important; }
+
 html, body { height: 100%; margin: 0; }
 
 body {
@@ -967,6 +971,21 @@ code, .mono {
 .preview-context b { color: var(--ch-text); font-weight: 600; }
 
 .preview-actions { display: flex; gap: var(--ch-space-3); justify-content: flex-end; }
+
+/* Transient Undo chip (M4-16): primary slot above the composer for 15 s. */
+.undo-chip {
+  margin: 0 auto var(--ch-space-2);
+  display: block;
+  padding: 8px 18px;
+  border-radius: 999px;
+  border: 1px solid var(--ch-hairline-strong);
+  background: var(--ch-surface);
+  color: var(--ch-text);
+  font: inherit;
+  cursor: pointer;
+}
+.undo-chip:hover { border-color: var(--ch-accent); color: var(--ch-accent); }
+.undo-chip:focus-visible { outline: 2px solid var(--ch-accent); outline-offset: 2px; }
 
 /* ============ Toasts (transient, quiet) ============ */
 

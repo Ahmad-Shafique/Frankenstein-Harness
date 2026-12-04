@@ -8,6 +8,17 @@
   <link rel="stylesheet" href="styles/app.css" />
 </head>
 <body>
+  <!-- Diagnostic trap: module-eval errors otherwise disappear silently. -->
+  <script>
+    window.__errs = [];
+    window.addEventListener("error", function (e) {
+      window.__errs.push(
+        (e.filename || "?") + ":" + e.lineno + ":" + e.colno +
+        " " + String(e.message) + " | " + (e.error && e.error.stack ? e.error.stack.split("\n").slice(0, 3).join(" <- ") : "")
+      );
+      document.title = "ERR: " + String(e.message).slice(0, 80);
+    });
+  </script>
   <div id="app" class="app">
     <!-- ================= Rail (references-c1 §1–§3) ================= -->
     <aside id="rail" class="rail" aria-label="Threads">

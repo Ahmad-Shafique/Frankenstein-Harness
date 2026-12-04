@@ -23,7 +23,9 @@ import {
   newCommandId,
 } from "./state.js";
 
-const store = createWorld();
+// The world exists only after fixtures load inside boot(); keep this a
+// module-level binding so event closures read the current value.
+let store = null;
 const $ = (id) => document.getElementById(id);
 
 const els = {
@@ -48,6 +50,7 @@ const els = {
   bannerRetry: $("banner-retry"),
   transcript: $("transcript"),
   progressLine: $("progress-line"), progressText: $("progress-text"), stopBtn: $("stop-btn"),
+  composerZone: document.querySelector(".composer-zone"),
   jumpLatest: $("jump-latest"),
   composer: $("composer"), composerInput: $("composer-input"), sendBtn: $("send-btn"),
   recipientTarget: $("recipient-target"), recipientRoute: $("recipient-route"),
@@ -610,7 +613,8 @@ function renderComposerState(thread) {
     : "Reply to this thread…";
   els.composerInput.placeholder = placeholder;
   els.composerInput.disabled = false; // draft stays editable (states.md §6)
-  els.composer.setAttribute("aria-disabled", offline ? "true" : "false");
+  // No aria-disabled on the form: it inherits to every descendant in the
+  // accessibility tree. Send carries the offline gate; the draft stays usable.
   if (!thread) els.composerInput.value = "";
 }
 
@@ -667,11 +671,46 @@ function doSettle(thread) {
     return;
   }
   renderAll();
+  showUndoChip(thread);
   // U1 §4: settle is the one deliberate focus move — focus lands on Undo.
   const undo = document.querySelector(".undo-chip");
   undo?.focus();
   // U1: announce (T3).
   announceTransition(thread.title, "t3-settled");
+}
+
+/* Transient Undo affordance (references-n1/U1, M4-16): the primary slot offers
+   Undo for a short window; the Settled section keeps the persistent recovery. */
+let undoChipTimer = null;
+function showUndoChip(thread) {
+  clearUndoChip();
+  const chip = document.createElement("button");
+  chip.className = "undo-chip";
+  chip.type = "button";
+  chip.dataset.key = thread.key;
+  chip.setAttribute("aria-label", `Undo settle of ${thread.title}`);
+  chip.textContent = "Undo";
+  chip.addEventListener("click", () => {
+    const key = chip.dataset.key;
+    const target = store.threadsById.get(key);
+    clearUndoChip();
+    if (!target) return;
+    const undo = transitionUndoSettle(store, key);
+    if (undo.accepted === false) {
+      toast(undo.stale ? "A newer completion exists — the settlement stays" : "This settlement can no longer be undone");
+      return;
+    }
+    renderAll();
+    toast("Settlement undone — the result is back in Needs attention");
+    announceTransition(target.title, "t2-ready");
+  });
+  els.composerZone.prepend(chip);
+  undoChipTimer = setTimeout(clearUndoChip, 15000);
+}
+
+function clearUndoChip() {
+  if (undoChipTimer) { clearTimeout(undoChipTimer); undoChipTimer = null; }
+  document.querySelector(".undo-chip")?.remove();
 }
 
 function resolveDecision(thread, approve) {
@@ -1525,7 +1564,15 @@ async function boot() {
     toast(String(error));
     return;
   }
-  renderAll();
+  try {
+    store = createWorld();
+    renderAll();
+  } catch (error) {
+    els.title.textContent = "Startup failed";
+    toast(String((error && error.stack) || error));
+    console.error(error);
+    return;
+  }
   // states.md §2: focus lands on the composer on first paint of the empty state.
   els.composerInput.focus({ preventScroll: true });
 
