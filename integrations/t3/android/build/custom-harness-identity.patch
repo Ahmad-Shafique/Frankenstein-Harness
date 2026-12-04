@@ -1,0 +1,82 @@
+diff --git a/apps/mobile/app.config.ts b/apps/mobile/app.config.ts
+index 08f475f9..226ed7c1 100644
+--- a/apps/mobile/app.config.ts
++++ b/apps/mobile/app.config.ts
+@@ -79,10 +79,10 @@ const RELEASE_ASSETS = {
+ 
+ const VARIANT_CONFIG = {
+   development: {
+-    appName: "T3 Code Dev",
+-    scheme: "t3code-dev",
++    appName: "Custom Harness Dev",
++    scheme: "customharness-dev",
+     iosBundleIdentifier: "com.t3tools.t3code.dev",
+-    androidPackage: "com.t3tools.t3code.dev",
++    androidPackage: "com.customharness.mobile.dev",
+     relyingParty: "clerk.t3.codes",
+     assets: DEVELOPMENT_ASSETS,
+   },
+@@ -95,10 +95,10 @@ const VARIANT_CONFIG = {
+     assets: PREVIEW_ASSETS,
+   },
+   production: {
+-    appName: "T3 Code",
+-    scheme: "t3code",
++    appName: "Custom Harness",
++    scheme: "customharness",
+     iosBundleIdentifier: "com.t3tools.t3code",
+-    androidPackage: "com.t3tools.t3code",
++    androidPackage: "com.customharness.mobile",
+     relyingParty: "clerk.t3.codes",
+     assets: RELEASE_ASSETS,
+   },
+@@ -241,10 +241,10 @@ const sharingPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
+ 
+ const config: ExpoConfig = {
+   name: variant.appName,
+-  slug: "t3-code",
++  slug: "custom-harness",
+   platforms: ["ios", "android"],
+   scheme: variant.scheme,
+-  version: repoEnv.T3CODE_MOBILE_VERSION ?? "2.4.0",
++  version: repoEnv.T3CODE_MOBILE_VERSION ?? "0.1.0",
+   runtimeVersion: {
+     // Skip costly fingerprinting on dev launches; preview and production OTAs require matching native projects.
+     policy: runtimeVersionPolicy,
+@@ -253,8 +253,8 @@ const config: ExpoConfig = {
+   icon: variant.assets.appIcon,
+   userInterfaceStyle: "automatic",
+   updates: {
+-    enabled: repoEnv.T3CODE_MOBILE_UPDATES_ENABLED !== "0",
+-    url: "https://u.expo.dev/d763fcb8-d37c-41ea-a773-b54a0ab4a454",
++    // Custom Harness (N0 APP-IDENTITY field 10): no updates project yet — never point at upstream's.
++    enabled: false,
+     checkAutomatically: "ON_LOAD",
+     fallbackToCacheTimeout: 0,
+   },
+@@ -321,14 +321,8 @@ const config: ExpoConfig = {
+     predictiveBackGestureEnabled: true,
+     // expo-sensors declares this for its pedometer, which the app does not use.
+     blockedPermissions: ["android.permission.ACTIVITY_RECOGNITION"],
+-    intentFilters: [
+-      {
+-        action: "VIEW",
+-        autoVerify: true,
+-        data: [{ scheme: "https", host: HOSTED_APP_HOST, pathPrefix: "/threads/" }],
+-        category: ["BROWSABLE", "DEFAULT"],
+-      },
+-    ],
++    // Custom Harness (N0 APP-IDENTITY field 11): upstream app.t3.codes App Links removed
++    // until this project owns an assetlinks-published domain.
+   },
+   web: {
+     favicon: variant.assets.appIcon,
+@@ -511,7 +505,7 @@ const config: ExpoConfig = {
+       tracesToken: repoEnv.EXPO_PUBLIC_OTLP_TRACES_TOKEN ?? null,
+     },
+     eas: {
+-      projectId: "d763fcb8-d37c-41ea-a773-b54a0ab4a454",
++      // Custom Harness (N0 APP-IDENTITY field 13): upstream EAS project id removed.
+       observe: { endpointUrl: observeEndpointUrl },
+     },
+   },
