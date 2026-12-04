@@ -113,6 +113,18 @@ try
         return;
     }
 
+    if (args is ["--m4-contracts"])
+    {
+        M4ContractsCheck.Run(null, Check);
+        return;
+    }
+
+    if (args is ["--m4-contracts", var m4ContractsRoot])
+    {
+        M4ContractsCheck.Run(m4ContractsRoot, Check);
+        return;
+    }
+
     if (args is ["--sessions", var sessionsDirectory])
     {
         await SessionContracts.RunAsync(sessionsDirectory, Check);

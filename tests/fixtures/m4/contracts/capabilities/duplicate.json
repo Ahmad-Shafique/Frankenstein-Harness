@@ -1,0 +1,137 @@
+{
+  "contractVersion": "M4/1",
+  "area": "capabilities",
+  "caseClass": "duplicate",
+  "fixtureId": "capabilities.duplicate.unavailable-model-reason-shown-once",
+  "description": "The same unavailable model entry (quota exhausted) appears in the catalog for two instances; each instance lists the model with an explicit unavailability reason, a single-model ZCode instance still displays its model, and a cross-harness handoff to a fresh-session model produces the required context preview.",
+  "input": {
+    "hostOwnerAccountId": "acct-owner-001",
+    "instances": [
+      {
+        "harnessInstanceId": "inst-zcode-desk",
+        "environmentId": "env-studio-7f3a",
+        "harnessKind": "zcode",
+        "displayName": "ZCode (Studio PC)",
+        "accountAlias": "acct-provider-zcode",
+        "sessionOwnership": "attached_desktop",
+        "bridgeStatus": "ready",
+        "capabilities": [
+          {
+            "capability": "attach_desktop_session",
+            "status": "available",
+            "reason": null
+          },
+          {
+            "capability": "submit_turn",
+            "status": "available",
+            "reason": null
+          },
+          {
+            "capability": "stream_events",
+            "status": "available",
+            "reason": null
+          },
+          {
+            "capability": "interrupt",
+            "status": "unavailable",
+            "reason": "desktop_controller_owns_interrupt"
+          }
+        ],
+        "models": [
+          {
+            "modelId": "zcode-flagship",
+            "displayName": "ZCode Flagship",
+            "availability": "available",
+            "unavailableReason": null,
+            "isDefault": true,
+            "supportsNextTurnSwitch": true,
+            "requiresFreshSession": false
+          }
+        ],
+        "refreshedAt": "2026-12-04T09:15:00.000Z"
+      },
+      {
+        "harnessInstanceId": "inst-kimi-acp",
+        "environmentId": "env-studio-7f3a",
+        "harnessKind": "kimi_desktop",
+        "displayName": "Kimi Desktop (ACP)",
+        "accountAlias": "acct-provider-kimi",
+        "sessionOwnership": "managed",
+        "bridgeStatus": "ready",
+        "capabilities": [
+          {
+            "capability": "start_session",
+            "status": "available",
+            "reason": null
+          },
+          {
+            "capability": "submit_turn",
+            "status": "available",
+            "reason": null
+          },
+          {
+            "capability": "stream_events",
+            "status": "available",
+            "reason": null
+          },
+          {
+            "capability": "cross_harness_handoff",
+            "status": "available",
+            "reason": null
+          }
+        ],
+        "models": [
+          {
+            "modelId": "kimi-work-latest",
+            "displayName": "Kimi Work Latest",
+            "availability": "available",
+            "unavailableReason": null,
+            "isDefault": true,
+            "supportsNextTurnSwitch": true,
+            "requiresFreshSession": false
+          },
+          {
+            "modelId": "kimi-research-max",
+            "displayName": "Kimi Research Max",
+            "availability": "unavailable",
+            "unavailableReason": "instance_quota_exhausted_until_2026-12-05",
+            "isDefault": false,
+            "supportsNextTurnSwitch": false,
+            "requiresFreshSession": true
+          }
+        ],
+        "refreshedAt": "2026-12-04T09:16:00.000Z"
+      }
+    ],
+    "selectionRequest": {
+      "threadKey": {
+        "environmentId": "env-studio-7f3a",
+        "localThreadId": "thread-0020"
+      },
+      "actor": {
+        "accountId": "acct-owner-001",
+        "clientId": "client-desktop-shell",
+        "deviceLabel": "Studio PC",
+        "viewerTokenId": "vtok-200b",
+        "viewerRevoked": false
+      },
+      "targetHarnessInstanceId": "inst-kimi-acp",
+      "targetModelId": "kimi-research-max",
+      "requiredCapability": "cross_harness_handoff",
+      "hasInFlightTurn": false,
+      "inFlightHarnessInstanceId": null,
+      "inFlightModelId": null,
+      "userCancelledSwitch": false
+    }
+  },
+  "expectation": {
+    "selectionAccepted": false,
+    "rejectionReasonCode": "instance_quota_exhausted_until_2026-12-05",
+    "silentSubstitutionAllowed": false,
+    "draftPreserved": true,
+    "inFlightRecipientUnchanged": true,
+    "singleModelStillDisplayed": true,
+    "allUnavailableEntriesHaveReason": true,
+    "handoffPreview": null
+  }
+}

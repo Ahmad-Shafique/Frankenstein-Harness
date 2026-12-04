@@ -1,0 +1,335 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://custom-harness.local/contracts/m4/v1/cursor.schema.json",
+  "title": "M4/1 Area 3: Per-Thread Event Cursor and Gap Recovery",
+  "description": "Per-thread monotonic event cursors keyed by (environmentId, localThreadId), replay-from-cursor, duplicate suppression on reconnect, gap detection, resync requests, and independent read position.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contractVersion",
+    "area",
+    "caseClass",
+    "fixtureId",
+    "description",
+    "input",
+    "expectation"
+  ],
+  "properties": {
+    "contractVersion": {
+      "$ref": "common.schema.json#/$defs/ContractVersion"
+    },
+    "area": {
+      "type": "string",
+      "const": "cursor"
+    },
+    "caseClass": {
+      "$ref": "common.schema.json#/$defs/CaseClass"
+    },
+    "fixtureId": {
+      "type": "string",
+      "minLength": 3
+    },
+    "description": {
+      "type": "string",
+      "minLength": 10
+    },
+    "input": {
+      "$ref": "#/$defs/CursorScenarioInput"
+    },
+    "expectation": {
+      "$ref": "#/$defs/CursorExpectation"
+    }
+  },
+  "$defs": {
+    "ThreadEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "threadKey",
+        "sequence",
+        "segmentId",
+        "eventKind",
+        "summary",
+        "recordedAt"
+      ],
+      "properties": {
+        "threadKey": {
+          "$ref": "common.schema.json#/$defs/ThreadKey"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "segmentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "eventKind": {
+          "type": "string",
+          "minLength": 1
+        },
+        "summary": {
+          "type": "string"
+        },
+        "recordedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "nativeTurnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "completionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "decisionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "CursorReplayRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "threadKey",
+        "actor",
+        "clientLastSequence"
+      ],
+      "properties": {
+        "threadKey": {
+          "$ref": "common.schema.json#/$defs/ThreadKey"
+        },
+        "actor": {
+          "$ref": "common.schema.json#/$defs/ActorContext"
+        },
+        "clientLastSequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "clientAppliedSequences": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "maxEvents": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 100
+        },
+        "hasUnsentLocalDraft": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "ResyncRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "threadKey",
+        "reason",
+        "clientLastSequence",
+        "requestedSnapshotFromSequence",
+        "preserveLocalDraft"
+      ],
+      "properties": {
+        "threadKey": {
+          "$ref": "common.schema.json#/$defs/ThreadKey"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "clientLastSequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "requestedSnapshotFromSequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "preserveLocalDraft": {
+          "type": "boolean"
+        }
+      }
+    },
+    "CursorReplayResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "threadKey",
+        "status",
+        "earliestAvailableSequence",
+        "latestSequence",
+        "nextCursor",
+        "gapDetected",
+        "hasMore",
+        "reconcileStatus",
+        "events"
+      ],
+      "properties": {
+        "threadKey": {
+          "$ref": "common.schema.json#/$defs/ThreadKey"
+        },
+        "status": {
+          "$ref": "common.schema.json#/$defs/ReplayStatus"
+        },
+        "earliestAvailableSequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "latestSequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "nextCursor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "gapDetected": {
+          "type": "boolean"
+        },
+        "hasMore": {
+          "type": "boolean"
+        },
+        "reconcileStatus": {
+          "$ref": "common.schema.json#/$defs/ReconcileStatus"
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ThreadEvent"
+          }
+        },
+        "resyncRequest": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/ResyncRequest"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "denialReasonCode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "CursorScenarioInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "hostOwnerAccountId",
+        "earliestAvailableSequence",
+        "latestSequence",
+        "hostEvents",
+        "request"
+      ],
+      "properties": {
+        "hostOwnerAccountId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "earliestAvailableSequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "latestSequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hostEvents": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ThreadEvent"
+          }
+        },
+        "request": {
+          "$ref": "#/$defs/CursorReplayRequest"
+        },
+        "readPosition": {
+          "oneOf": [
+            {
+              "$ref": "common.schema.json#/$defs/ReadPosition"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "CursorExpectation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "gapDetected",
+        "resyncRequested",
+        "preserveLocalDraft",
+        "freshEventsAppliedCount",
+        "expectedFreshSequences",
+        "expectedNextCursor"
+      ],
+      "properties": {
+        "status": {
+          "$ref": "common.schema.json#/$defs/ReplayStatus"
+        },
+        "gapDetected": {
+          "type": "boolean"
+        },
+        "resyncRequested": {
+          "type": "boolean"
+        },
+        "preserveLocalDraft": {
+          "type": "boolean"
+        },
+        "freshEventsAppliedCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "expectedFreshSequences": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "expectedNextCursor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "expectedUnchangedReadPosition": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "denialReasonCode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,439 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://custom-harness.local/contracts/m4/v1/review.schema.json",
+  "title": "M4/1 Area 5: Review, Read Position, Settlement, and Undo",
+  "description": "Root vs child completion handling, Ready for review projection, mark-reviewed & settle with exact reviewedCompletionId, request-changes, undo settlement without restarting work, and stale/duplicate/denied invariants.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contractVersion",
+    "area",
+    "caseClass",
+    "fixtureId",
+    "description",
+    "input",
+    "expectation"
+  ],
+  "properties": {
+    "contractVersion": {
+      "$ref": "common.schema.json#/$defs/ContractVersion"
+    },
+    "area": {
+      "type": "string",
+      "const": "review"
+    },
+    "caseClass": {
+      "$ref": "common.schema.json#/$defs/CaseClass"
+    },
+    "fixtureId": {
+      "type": "string",
+      "minLength": 3
+    },
+    "description": {
+      "type": "string",
+      "minLength": 10
+    },
+    "input": {
+      "$ref": "#/$defs/ReviewScenarioInput"
+    },
+    "expectation": {
+      "$ref": "#/$defs/ReviewExpectation"
+    }
+  },
+  "$defs": {
+    "CompletionRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "completionId",
+        "threadKey",
+        "segmentId",
+        "nativeTurnId",
+        "isRootCompletion",
+        "terminalStatus",
+        "completedAt",
+        "summary",
+        "changedFilesCount",
+        "artifactsCount",
+        "eventSequence"
+      ],
+      "properties": {
+        "completionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "threadKey": {
+          "$ref": "common.schema.json#/$defs/ThreadKey"
+        },
+        "segmentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "nativeTurnId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "isRootCompletion": {
+          "type": "boolean"
+        },
+        "terminalStatus": {
+          "$ref": "common.schema.json#/$defs/TerminalStatus"
+        },
+        "completedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "changedFilesCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "artifactsCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "eventSequence": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "SettlementRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "settlementId",
+        "reviewedCompletionId",
+        "settledByAccountId",
+        "settledByClientId",
+        "settledAt",
+        "undoable"
+      ],
+      "properties": {
+        "settlementId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reviewedCompletionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "settledByAccountId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "settledByClientId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "settledAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "undoable": {
+          "type": "boolean"
+        },
+        "undoExpiresAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "undoneAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        }
+      }
+    },
+    "ThreadReviewState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "threadKey",
+        "hostOwnerAccountId",
+        "activeWorkRunning",
+        "pendingApprovalIds",
+        "pendingQuestionIds",
+        "pendingRecoveryDecisionIds",
+        "recordedCompletions",
+        "currentCursor",
+        "settledReceipts"
+      ],
+      "properties": {
+        "threadKey": {
+          "$ref": "common.schema.json#/$defs/ThreadKey"
+        },
+        "hostOwnerAccountId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "activeWorkRunning": {
+          "type": "boolean"
+        },
+        "pendingApprovalIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "pendingQuestionIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "pendingRecoveryDecisionIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "recordedCompletions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CompletionRecord"
+          }
+        },
+        "currentCursor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "settledReceipts": {
+          "type": "array",
+          "items": {
+            "$ref": "idempotency.schema.json#/$defs/CommandReceipt"
+          }
+        },
+        "latestRootCompletionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reviewedCompletionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "activeSettlement": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/SettlementRecord"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "readPosition": {
+          "oneOf": [
+            {
+              "$ref": "common.schema.json#/$defs/ReadPosition"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "ReviewActionStep": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stepId",
+        "actionType",
+        "actor",
+        "commandId",
+        "timestamp"
+      ],
+      "properties": {
+        "stepId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "actionType": {
+          "type": "string",
+          "enum": [
+            "record_completion",
+            "update_read_position",
+            "mark_reviewed_and_settle",
+            "request_changes",
+            "undo_settlement"
+          ]
+        },
+        "actor": {
+          "$ref": "common.schema.json#/$defs/ActorContext"
+        },
+        "commandId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "completion": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/CompletionRecord"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "newReadSequence": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "targetCompletionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "targetSettlementId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "followUpPrompt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "generatedReceiptId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "generatedSettlementId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "ReviewStepExpectation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stepId",
+        "outcome",
+        "deduplicated",
+        "effectApplied",
+        "resultingGroup",
+        "resultingPendingReview",
+        "resultingPendingReviewCount",
+        "restartsNativeWork"
+      ],
+      "properties": {
+        "stepId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "outcome": {
+          "$ref": "common.schema.json#/$defs/CommandOutcome"
+        },
+        "deduplicated": {
+          "type": "boolean"
+        },
+        "effectApplied": {
+          "type": "boolean"
+        },
+        "resultingGroup": {
+          "$ref": "common.schema.json#/$defs/ThreadGroup"
+        },
+        "resultingAttentionReason": {
+          "oneOf": [
+            {
+              "$ref": "common.schema.json#/$defs/AttentionReason"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "resultingPendingReview": {
+          "type": "boolean"
+        },
+        "resultingPendingReviewCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "resultingReviewedCompletionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "restartsNativeWork": {
+          "type": "boolean"
+        },
+        "expectedReceiptId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reasonCode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "ReviewScenarioInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "initialState",
+        "steps"
+      ],
+      "properties": {
+        "initialState": {
+          "$ref": "#/$defs/ThreadReviewState"
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/ReviewActionStep"
+          }
+        }
+      }
+    },
+    "ReviewExpectation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stepExpectations"
+      ],
+      "properties": {
+        "stepExpectations": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/ReviewStepExpectation"
+          }
+        }
+      }
+    }
+  }
+}

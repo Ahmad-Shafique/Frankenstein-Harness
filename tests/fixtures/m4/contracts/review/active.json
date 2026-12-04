@@ -1,0 +1,159 @@
+{
+  "contractVersion": "M4/1",
+  "area": "review",
+  "caseClass": "active",
+  "fixtureId": "review.active.child-completion-and-reading-preserve-lifecycle",
+  "description": "A child task completion leaves the running parent in working without creating a review item; once the root completion arrives it moves to needs_attention (ready_for_review), and advancing read position never clears the pending review.",
+  "input": {
+    "initialState": {
+      "threadKey": {
+        "environmentId": "env-studio-7f3a",
+        "localThreadId": "thread-0100"
+      },
+      "hostOwnerAccountId": "acct-owner-001",
+      "activeWorkRunning": true,
+      "pendingApprovalIds": [],
+      "pendingQuestionIds": [],
+      "pendingRecoveryDecisionIds": [],
+      "recordedCompletions": [],
+      "currentCursor": 10,
+      "settledReceipts": [],
+      "latestRootCompletionId": null,
+      "reviewedCompletionId": null,
+      "activeSettlement": null,
+      "readPosition": {
+        "accountId": "acct-owner-001",
+        "threadKey": {
+          "environmentId": "env-studio-7f3a",
+          "localThreadId": "thread-0100"
+        },
+        "lastReadEventSequence": 10,
+        "unseenAnchorSequence": null,
+        "updatedAt": "2026-12-04T13:00:00.000Z"
+      }
+    },
+    "steps": [
+      {
+        "stepId": "step-child-finish",
+        "actionType": "record_completion",
+        "actor": {
+          "accountId": "acct-owner-001",
+          "clientId": "host-coordinator",
+          "deviceLabel": "Studio PC",
+          "viewerTokenId": null,
+          "viewerRevoked": false
+        },
+        "commandId": "cmd-child-001",
+        "timestamp": "2026-12-04T13:01:00.000Z",
+        "completion": {
+          "completionId": "comp-child-001",
+          "threadKey": {
+            "environmentId": "env-studio-7f3a",
+            "localThreadId": "thread-0100"
+          },
+          "segmentId": "seg-0100",
+          "nativeTurnId": "native-codex-t-child1",
+          "isRootCompletion": false,
+          "terminalStatus": "completed",
+          "completedAt": "2026-12-04T13:01:00.000Z",
+          "summary": "Sub-agent finished linting tests.",
+          "changedFilesCount": 1,
+          "artifactsCount": 0,
+          "eventSequence": 14
+        },
+        "generatedReceiptId": "rcpt-child-001"
+      },
+      {
+        "stepId": "step-root-finish",
+        "actionType": "record_completion",
+        "actor": {
+          "accountId": "acct-owner-001",
+          "clientId": "host-coordinator",
+          "deviceLabel": "Studio PC",
+          "viewerTokenId": null,
+          "viewerRevoked": false
+        },
+        "commandId": "cmd-root-001",
+        "timestamp": "2026-12-04T13:02:00.000Z",
+        "completion": {
+          "completionId": "comp-root-001",
+          "threadKey": {
+            "environmentId": "env-studio-7f3a",
+            "localThreadId": "thread-0100"
+          },
+          "segmentId": "seg-0100",
+          "nativeTurnId": "native-codex-t-root1",
+          "isRootCompletion": true,
+          "terminalStatus": "completed",
+          "completedAt": "2026-12-04T13:02:00.000Z",
+          "summary": "All billing tests pass and CSV exporter updated.",
+          "changedFilesCount": 3,
+          "artifactsCount": 1,
+          "eventSequence": 20
+        },
+        "generatedReceiptId": "rcpt-root-001"
+      },
+      {
+        "stepId": "step-read-transcript",
+        "actionType": "update_read_position",
+        "actor": {
+          "accountId": "acct-owner-001",
+          "clientId": "client-phone-companion",
+          "deviceLabel": "Pixel 9",
+          "viewerTokenId": "vtok-400d",
+          "viewerRevoked": false
+        },
+        "commandId": "cmd-read-001",
+        "timestamp": "2026-12-04T13:03:00.000Z",
+        "newReadSequence": 20,
+        "generatedReceiptId": "rcpt-read-001"
+      }
+    ]
+  },
+  "expectation": {
+    "stepExpectations": [
+      {
+        "stepId": "step-child-finish",
+        "outcome": "applied",
+        "deduplicated": false,
+        "effectApplied": true,
+        "resultingGroup": "working",
+        "resultingAttentionReason": null,
+        "resultingPendingReview": false,
+        "resultingPendingReviewCount": 0,
+        "resultingReviewedCompletionId": null,
+        "restartsNativeWork": false,
+        "expectedReceiptId": "rcpt-child-001",
+        "reasonCode": null
+      },
+      {
+        "stepId": "step-root-finish",
+        "outcome": "applied",
+        "deduplicated": false,
+        "effectApplied": true,
+        "resultingGroup": "needs_attention",
+        "resultingAttentionReason": "ready_for_review",
+        "resultingPendingReview": true,
+        "resultingPendingReviewCount": 1,
+        "resultingReviewedCompletionId": null,
+        "restartsNativeWork": false,
+        "expectedReceiptId": "rcpt-root-001",
+        "reasonCode": null
+      },
+      {
+        "stepId": "step-read-transcript",
+        "outcome": "applied",
+        "deduplicated": false,
+        "effectApplied": true,
+        "resultingGroup": "needs_attention",
+        "resultingAttentionReason": "ready_for_review",
+        "resultingPendingReview": true,
+        "resultingPendingReviewCount": 1,
+        "resultingReviewedCompletionId": null,
+        "restartsNativeWork": false,
+        "expectedReceiptId": "rcpt-read-001",
+        "reasonCode": null
+      }
+    ]
+  }
+}

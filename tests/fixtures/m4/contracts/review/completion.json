@@ -1,0 +1,166 @@
+{
+  "contractVersion": "M4/1",
+  "area": "review",
+  "caseClass": "completion",
+  "fixtureId": "review.completion.settle-undo-and-request-changes-lifecycle",
+  "description": "Full review lifecycle: root completion enters ready_for_review, mark_reviewed_and_settle moves to settled with reviewedCompletionId, undo_settlement restores ready_for_review without restarting native work, and request_changes resumes working.",
+  "input": {
+    "initialState": {
+      "threadKey": {
+        "environmentId": "env-studio-7f3a",
+        "localThreadId": "thread-0101"
+      },
+      "hostOwnerAccountId": "acct-owner-001",
+      "activeWorkRunning": true,
+      "pendingApprovalIds": [],
+      "pendingQuestionIds": [],
+      "pendingRecoveryDecisionIds": [],
+      "recordedCompletions": [],
+      "currentCursor": 30,
+      "settledReceipts": [],
+      "latestRootCompletionId": null,
+      "reviewedCompletionId": null,
+      "activeSettlement": null,
+      "readPosition": null
+    },
+    "steps": [
+      {
+        "stepId": "step-1-complete",
+        "actionType": "record_completion",
+        "actor": {
+          "accountId": "acct-owner-001",
+          "clientId": "host-coordinator",
+          "deviceLabel": "Studio PC",
+          "viewerTokenId": null,
+          "viewerRevoked": false
+        },
+        "commandId": "cmd-lc-1",
+        "timestamp": "2026-12-04T13:10:00.000Z",
+        "completion": {
+          "completionId": "comp-root-010",
+          "threadKey": {
+            "environmentId": "env-studio-7f3a",
+            "localThreadId": "thread-0101"
+          },
+          "segmentId": "seg-0101",
+          "nativeTurnId": "native-codex-t-010",
+          "isRootCompletion": true,
+          "terminalStatus": "completed",
+          "completedAt": "2026-12-04T13:10:00.000Z",
+          "summary": "Implemented region-grouped billing totals.",
+          "changedFilesCount": 2,
+          "artifactsCount": 1,
+          "eventSequence": 35
+        },
+        "generatedReceiptId": "rcpt-lc-1"
+      },
+      {
+        "stepId": "step-2-settle",
+        "actionType": "mark_reviewed_and_settle",
+        "actor": {
+          "accountId": "acct-owner-001",
+          "clientId": "client-phone-companion",
+          "deviceLabel": "Pixel 9",
+          "viewerTokenId": "vtok-400d",
+          "viewerRevoked": false
+        },
+        "commandId": "cmd-lc-2",
+        "timestamp": "2026-12-04T13:11:00.000Z",
+        "targetCompletionId": "comp-root-010",
+        "generatedReceiptId": "rcpt-lc-2",
+        "generatedSettlementId": "stl-0010"
+      },
+      {
+        "stepId": "step-3-undo",
+        "actionType": "undo_settlement",
+        "actor": {
+          "accountId": "acct-owner-001",
+          "clientId": "client-phone-companion",
+          "deviceLabel": "Pixel 9",
+          "viewerTokenId": "vtok-400d",
+          "viewerRevoked": false
+        },
+        "commandId": "cmd-lc-3",
+        "timestamp": "2026-12-04T13:11:08.000Z",
+        "targetCompletionId": "comp-root-010",
+        "targetSettlementId": "stl-0010",
+        "generatedReceiptId": "rcpt-lc-3"
+      },
+      {
+        "stepId": "step-4-request-changes",
+        "actionType": "request_changes",
+        "actor": {
+          "accountId": "acct-owner-001",
+          "clientId": "client-desktop-shell",
+          "deviceLabel": "Studio PC",
+          "viewerTokenId": "vtok-200b",
+          "viewerRevoked": false
+        },
+        "commandId": "cmd-lc-4",
+        "timestamp": "2026-12-04T13:12:00.000Z",
+        "followUpPrompt": "Include currency code column in the regional CSV.",
+        "generatedReceiptId": "rcpt-lc-4"
+      }
+    ]
+  },
+  "expectation": {
+    "stepExpectations": [
+      {
+        "stepId": "step-1-complete",
+        "outcome": "applied",
+        "deduplicated": false,
+        "effectApplied": true,
+        "resultingGroup": "needs_attention",
+        "resultingAttentionReason": "ready_for_review",
+        "resultingPendingReview": true,
+        "resultingPendingReviewCount": 1,
+        "resultingReviewedCompletionId": null,
+        "restartsNativeWork": false,
+        "expectedReceiptId": "rcpt-lc-1",
+        "reasonCode": null
+      },
+      {
+        "stepId": "step-2-settle",
+        "outcome": "applied",
+        "deduplicated": false,
+        "effectApplied": true,
+        "resultingGroup": "settled",
+        "resultingAttentionReason": null,
+        "resultingPendingReview": false,
+        "resultingPendingReviewCount": 0,
+        "resultingReviewedCompletionId": "comp-root-010",
+        "restartsNativeWork": false,
+        "expectedReceiptId": "rcpt-lc-2",
+        "reasonCode": null
+      },
+      {
+        "stepId": "step-3-undo",
+        "outcome": "applied",
+        "deduplicated": false,
+        "effectApplied": true,
+        "resultingGroup": "needs_attention",
+        "resultingAttentionReason": "ready_for_review",
+        "resultingPendingReview": true,
+        "resultingPendingReviewCount": 1,
+        "resultingReviewedCompletionId": null,
+        "restartsNativeWork": false,
+        "expectedReceiptId": "rcpt-lc-3",
+        "reasonCode": null
+      },
+      {
+        "stepId": "step-4-request-changes",
+        "outcome": "applied",
+        "deduplicated": false,
+        "effectApplied": true,
+        "resultingGroup": "working",
+        "resultingAttentionReason": null,
+        "resultingPendingReview": false,
+        "resultingPendingReviewCount": 0,
+        "resultingReviewedCompletionId": "comp-root-010",
+        "restartsNativeWork": true,
+        "expectedReceiptId": "rcpt-lc-4",
+        "reasonCode": null
+      }
+    ]
+  }
+}

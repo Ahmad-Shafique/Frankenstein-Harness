@@ -1,0 +1,48 @@
+{
+  "contractVersion": "M4/1",
+  "area": "idempotency",
+  "caseClass": "active",
+  "fixtureId": "idempotency.active.first-submission-applies-once",
+  "description": "A fresh submit_turn command with a unique commandId applies exactly once: effectApplied is true, the cursor advances by one, and the thread moves to working.",
+  "input": {
+    "hostOwnerAccountId": "acct-owner-001",
+    "currentGroup": "settled",
+    "currentCursor": 41,
+    "settledReceipts": [],
+    "incomingCommand": {
+      "contractVersion": "M4/1",
+      "commandId": "cmd-1001",
+      "threadKey": {
+        "environmentId": "env-studio-7f3a",
+        "localThreadId": "thread-0001"
+      },
+      "actor": {
+        "accountId": "acct-owner-001",
+        "clientId": "client-phone-companion",
+        "deviceLabel": "Pixel 9",
+        "viewerTokenId": "vtok-400d",
+        "viewerRevoked": false
+      },
+      "kind": "submit_turn",
+      "issuedAt": "2026-12-04T12:00:00.000Z",
+      "expectedCompletionId": null,
+      "expectedDecisionId": null,
+      "expectedSequence": null,
+      "payload": {
+        "prompt": "Split the export per region and rerun."
+      }
+    },
+    "nextGeneratedReceiptId": "rcpt-1001-a",
+    "currentPendingDecisionId": null,
+    "currentLatestCompletionId": "comp-0001"
+  },
+  "expectation": {
+    "outcome": "applied",
+    "expectedReceiptId": "rcpt-1001-a",
+    "deduplicated": false,
+    "effectApplied": true,
+    "resultingGroup": "working",
+    "resultingCursor": 42,
+    "reasonCode": null
+  }
+}

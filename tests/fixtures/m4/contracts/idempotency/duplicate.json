@@ -1,0 +1,66 @@
+{
+  "contractVersion": "M4/1",
+  "area": "idempotency",
+  "caseClass": "duplicate",
+  "fixtureId": "idempotency.duplicate.retry-returns-settled-receipt-without-second-effect",
+  "description": "The exact submit_turn commandId is retried over a flaky cellular link after its receipt already settled; the host returns the identical receiptId with outcome replayed, deduplicated true, no second effect, and the cursor unchanged.",
+  "input": {
+    "hostOwnerAccountId": "acct-owner-001",
+    "currentGroup": "working",
+    "currentCursor": 42,
+    "settledReceipts": [
+      {
+        "commandId": "cmd-1001",
+        "receiptId": "rcpt-1001-a",
+        "threadKey": {
+          "environmentId": "env-studio-7f3a",
+          "localThreadId": "thread-0001"
+        },
+        "outcome": "applied",
+        "deduplicated": false,
+        "effectApplied": true,
+        "originalCommandId": "cmd-1001",
+        "appliedAt": "2026-12-04T12:00:00.500Z",
+        "resultingGroup": "working",
+        "resultingCursor": 42,
+        "reasonCode": null,
+        "reasonDetail": null
+      }
+    ],
+    "incomingCommand": {
+      "contractVersion": "M4/1",
+      "commandId": "cmd-1001",
+      "threadKey": {
+        "environmentId": "env-studio-7f3a",
+        "localThreadId": "thread-0001"
+      },
+      "actor": {
+        "accountId": "acct-owner-001",
+        "clientId": "client-phone-companion",
+        "deviceLabel": "Pixel 9",
+        "viewerTokenId": "vtok-400d",
+        "viewerRevoked": false
+      },
+      "kind": "submit_turn",
+      "issuedAt": "2026-12-04T12:00:00.000Z",
+      "expectedCompletionId": null,
+      "expectedDecisionId": null,
+      "expectedSequence": null,
+      "payload": {
+        "prompt": "Split the export per region and rerun."
+      }
+    },
+    "nextGeneratedReceiptId": "rcpt-1001-b-unused",
+    "currentPendingDecisionId": null,
+    "currentLatestCompletionId": "comp-0001"
+  },
+  "expectation": {
+    "outcome": "replayed",
+    "expectedReceiptId": "rcpt-1001-a",
+    "deduplicated": true,
+    "effectApplied": false,
+    "resultingGroup": "working",
+    "resultingCursor": 42,
+    "reasonCode": null
+  }
+}

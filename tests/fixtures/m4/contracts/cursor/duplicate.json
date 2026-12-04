@@ -1,0 +1,98 @@
+{
+  "contractVersion": "M4/1",
+  "area": "cursor",
+  "caseClass": "duplicate",
+  "fixtureId": "cursor.duplicate.replayed-pages-produce-no-duplicates",
+  "description": "A Wi-Fi/cellular switch re-delivers a replay page the client already applied; the tracker recognises the already-applied sequences and reports up_to_date with zero fresh events and an unchanged cursor.",
+  "input": {
+    "hostOwnerAccountId": "acct-owner-001",
+    "earliestAvailableSequence": 1,
+    "latestSequence": 8,
+    "hostEvents": [
+      {
+        "threadKey": {
+          "environmentId": "env-laptop-2c9d",
+          "localThreadId": "thread-0004"
+        },
+        "sequence": 6,
+        "segmentId": "seg-0006",
+        "eventKind": "progress",
+        "summary": "First half of docs rewrite streamed.",
+        "recordedAt": "2026-12-04T10:00:00.000Z",
+        "nativeTurnId": "native-claude-t-6e01",
+        "completionId": null,
+        "decisionId": null
+      },
+      {
+        "threadKey": {
+          "environmentId": "env-laptop-2c9d",
+          "localThreadId": "thread-0004"
+        },
+        "sequence": 7,
+        "segmentId": "seg-0006",
+        "eventKind": "question",
+        "summary": "Keep the legacy changelog page?",
+        "recordedAt": "2026-12-04T10:00:30.000Z",
+        "nativeTurnId": "native-claude-t-6e01",
+        "completionId": null,
+        "decisionId": "dec-0006"
+      },
+      {
+        "threadKey": {
+          "environmentId": "env-laptop-2c9d",
+          "localThreadId": "thread-0004"
+        },
+        "sequence": 8,
+        "segmentId": "seg-0006",
+        "eventKind": "progress",
+        "summary": "Waiting for the changelog decision.",
+        "recordedAt": "2026-12-04T10:00:35.000Z",
+        "nativeTurnId": "native-claude-t-6e01",
+        "completionId": null,
+        "decisionId": null
+      }
+    ],
+    "request": {
+      "threadKey": {
+        "environmentId": "env-laptop-2c9d",
+        "localThreadId": "thread-0004"
+      },
+      "actor": {
+        "accountId": "acct-owner-001",
+        "clientId": "client-phone-companion",
+        "deviceLabel": "Pixel 9",
+        "viewerTokenId": "vtok-400d",
+        "viewerRevoked": false
+      },
+      "clientLastSequence": 8,
+      "clientAppliedSequences": [
+        6,
+        7,
+        8
+      ],
+      "maxEvents": 100,
+      "hasUnsentLocalDraft": false
+    },
+    "readPosition": {
+      "accountId": "acct-owner-001",
+      "threadKey": {
+        "environmentId": "env-laptop-2c9d",
+        "localThreadId": "thread-0004"
+      },
+      "lastReadEventSequence": 8,
+      "unseenAnchorSequence": null,
+      "updatedAt": "2026-12-04T10:01:00.000Z"
+    }
+  },
+  "expectation": {
+    "status": "up_to_date",
+    "gapDetected": false,
+    "resyncRequested": false,
+    "preserveLocalDraft": true,
+    "freshEventsAppliedCount": 0,
+    "expectedFreshSequences": [],
+    "expectedNextCursor": 8,
+    "expectedUnchangedReadPosition": 8,
+    "denialReasonCode": null
+  }
+}

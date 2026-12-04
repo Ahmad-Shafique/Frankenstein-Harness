@@ -1,0 +1,359 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://custom-harness.local/contracts/m4/v1/capabilities.schema.json",
+  "title": "M4/1 Area 2: Route Capabilities and Per-Instance Model Catalog",
+  "description": "Harness instance descriptors, capability availability with mandatory reasons when unavailable, per-instance model availability, and safe cross-harness handoff previews.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contractVersion",
+    "area",
+    "caseClass",
+    "fixtureId",
+    "description",
+    "input",
+    "expectation"
+  ],
+  "properties": {
+    "contractVersion": {
+      "$ref": "common.schema.json#/$defs/ContractVersion"
+    },
+    "area": {
+      "type": "string",
+      "const": "capabilities"
+    },
+    "caseClass": {
+      "$ref": "common.schema.json#/$defs/CaseClass"
+    },
+    "fixtureId": {
+      "type": "string",
+      "minLength": 3
+    },
+    "description": {
+      "type": "string",
+      "minLength": 10
+    },
+    "input": {
+      "$ref": "#/$defs/CapabilitiesScenarioInput"
+    },
+    "expectation": {
+      "$ref": "#/$defs/CapabilitiesExpectation"
+    }
+  },
+  "$defs": {
+    "CapabilityEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "capability",
+        "status"
+      ],
+      "properties": {
+        "capability": {
+          "$ref": "common.schema.json#/$defs/HarnessCapability"
+        },
+        "status": {
+          "$ref": "common.schema.json#/$defs/CapabilityStatus"
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "if": {
+        "properties": {
+          "status": {
+            "const": "unavailable"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "ModelDescriptor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "modelId",
+        "displayName",
+        "availability"
+      ],
+      "properties": {
+        "modelId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "availability": {
+          "$ref": "common.schema.json#/$defs/CapabilityStatus"
+        },
+        "unavailableReason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "isDefault": {
+          "type": "boolean",
+          "default": false
+        },
+        "supportsNextTurnSwitch": {
+          "type": "boolean",
+          "default": true
+        },
+        "requiresFreshSession": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "if": {
+        "properties": {
+          "availability": {
+            "const": "unavailable"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "unavailableReason"
+        ],
+        "properties": {
+          "unavailableReason": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "HarnessInstanceDescriptor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "harnessInstanceId",
+        "environmentId",
+        "harnessKind",
+        "displayName",
+        "accountAlias",
+        "sessionOwnership",
+        "bridgeStatus",
+        "capabilities",
+        "models",
+        "refreshedAt"
+      ],
+      "properties": {
+        "harnessInstanceId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "environmentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "harnessKind": {
+          "$ref": "common.schema.json#/$defs/HarnessKind"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "accountAlias": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sessionOwnership": {
+          "$ref": "common.schema.json#/$defs/SessionOwnership"
+        },
+        "bridgeStatus": {
+          "$ref": "common.schema.json#/$defs/BridgeStatus"
+        },
+        "capabilities": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/CapabilityEntry"
+          }
+        },
+        "models": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/ModelDescriptor"
+          }
+        },
+        "refreshedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "RouteSelectionRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "threadKey",
+        "actor",
+        "targetHarnessInstanceId",
+        "targetModelId",
+        "requiredCapability"
+      ],
+      "properties": {
+        "threadKey": {
+          "$ref": "common.schema.json#/$defs/ThreadKey"
+        },
+        "actor": {
+          "$ref": "common.schema.json#/$defs/ActorContext"
+        },
+        "targetHarnessInstanceId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "targetModelId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "requiredCapability": {
+          "$ref": "common.schema.json#/$defs/HarnessCapability"
+        },
+        "hasInFlightTurn": {
+          "type": "boolean",
+          "default": false
+        },
+        "inFlightHarnessInstanceId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "inFlightModelId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "userCancelledSwitch": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "HandoffPreview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "required",
+        "targetHarnessInstanceId",
+        "targetModelId",
+        "contextSummary",
+        "preservesLocalThreadHistory"
+      ],
+      "properties": {
+        "required": {
+          "type": "boolean"
+        },
+        "targetHarnessInstanceId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "targetModelId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "contextSummary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "preservesLocalThreadHistory": {
+          "type": "boolean"
+        }
+      }
+    },
+    "CapabilitiesScenarioInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "hostOwnerAccountId",
+        "instances",
+        "selectionRequest"
+      ],
+      "properties": {
+        "hostOwnerAccountId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "instances": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/HarnessInstanceDescriptor"
+          }
+        },
+        "selectionRequest": {
+          "$ref": "#/$defs/RouteSelectionRequest"
+        }
+      }
+    },
+    "CapabilitiesExpectation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "selectionAccepted",
+        "silentSubstitutionAllowed",
+        "draftPreserved",
+        "inFlightRecipientUnchanged",
+        "singleModelStillDisplayed",
+        "allUnavailableEntriesHaveReason"
+      ],
+      "properties": {
+        "selectionAccepted": {
+          "type": "boolean"
+        },
+        "rejectionReasonCode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "silentSubstitutionAllowed": {
+          "type": "boolean",
+          "const": false
+        },
+        "draftPreserved": {
+          "type": "boolean"
+        },
+        "inFlightRecipientUnchanged": {
+          "type": "boolean"
+        },
+        "singleModelStillDisplayed": {
+          "type": "boolean"
+        },
+        "allUnavailableEntriesHaveReason": {
+          "type": "boolean"
+        },
+        "handoffPreview": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/HandoffPreview"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "contractVersion": "M4/1",
+  "area": "idempotency",
+  "caseClass": "stale",
+  "fixtureId": "idempotency.stale.fenced-command-after-decision-changed-rejected",
+  "description": "A delayed approve_decision arrives after the pending decision was already answered; the expectedDecisionId fence rejects it as rejected_stale with no effect and no cursor advance.",
+  "input": {
+    "hostOwnerAccountId": "acct-owner-001",
+    "currentGroup": "working",
+    "currentCursor": 58,
+    "settledReceipts": [
+      {
+        "commandId": "cmd-2100",
+        "receiptId": "rcpt-2100-a",
+        "threadKey": {
+          "environmentId": "env-studio-7f3a",
+          "localThreadId": "thread-0001"
+        },
+        "outcome": "applied",
+        "deduplicated": false,
+        "effectApplied": true,
+        "originalCommandId": "cmd-2100",
+        "appliedAt": "2026-12-04T12:04:00.000Z",
+        "resultingGroup": "working",
+        "resultingCursor": 58,
+        "reasonCode": null,
+        "reasonDetail": null
+      }
+    ],
+    "incomingCommand": {
+      "contractVersion": "M4/1",
+      "commandId": "cmd-2101",
+      "threadKey": {
+        "environmentId": "env-studio-7f3a",
+        "localThreadId": "thread-0001"
+      },
+      "actor": {
+        "accountId": "acct-owner-001",
+        "clientId": "client-desktop-shell",
+        "deviceLabel": "Studio PC",
+        "viewerTokenId": "vtok-200b",
+        "viewerRevoked": false
+      },
+      "kind": "approve_decision",
+      "issuedAt": "2026-12-04T12:09:00.000Z",
+      "expectedCompletionId": null,
+      "expectedDecisionId": "dec-0005",
+      "expectedSequence": null,
+      "payload": null
+    },
+    "nextGeneratedReceiptId": "rcpt-2101-x",
+    "currentPendingDecisionId": "dec-0007",
+    "currentLatestCompletionId": "comp-0002"
+  },
+  "expectation": {
+    "outcome": "rejected_stale",
+    "expectedReceiptId": "rcpt-2101-x",
+    "deduplicated": false,
+    "effectApplied": false,
+    "resultingGroup": "working",
+    "resultingCursor": 58,
+    "reasonCode": "stale_fence"
+  }
+}
