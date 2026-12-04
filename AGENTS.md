@@ -10,7 +10,7 @@ Give the next AI this repository at the intended revision, including any checkpo
 
 Discover the project from the checkout. All current plan and receipt paths are relative to its Git root. The [runbook's execution modes](docs/BUILD-RUNBOOK.md#choose-the-execution-mode) explain how a single assistant can carry a slice or several can coordinate ownership. Plans, acceptance and evidence are readable from Git. Private chat history, an installed skill and another machine's worktree paths are optional context for a new contributor.
 
-For **Milestone 4**, read the [strategy and acceptance register](docs/MILESTONE-4.md) and [tactical handoff](docs/MILESTONE-4-RUNBOOK.md). They pin the main T3 source and define review of finished work, the five native harnesses, account-based cross-device access and sidebar device details. The published scope is planning only.
+For **Milestone 4**, read the [strategy and acceptance register](docs/MILESTONE-4.md) and [tactical handoff](docs/MILESTONE-4-RUNBOOK.md). They pin the main T3 source and define review of finished work, the five native harnesses, account-based cross-device access, the signed T3-derived Android companion, selective phone alerts and the desktop/Android visual and accessibility gates. For a multi-AI assignment, use the [M4 parallel work cards](docs/MILESTONE-4-PARALLEL.md) and [shared ledger](docs/checkpoints/M4-ASSIGNMENTS.md). The published scope is planning only.
 
 ## Files to read at handover
 

@@ -1,6 +1,6 @@
 # Milestone 4 visual brief
 
-These planning concepts show the proposed desktop review screen in both themes and the model picker on a phone. The CSV, host and model names illustrate the layout. Production content comes from the selected thread and its connected harness.
+These planning concepts show the proposed desktop review screen in both themes, the Android review screen and the model picker on a phone. The CSV, host and model names illustrate the layout. Production content comes from the selected thread and its connected harness.
 
 ## Desktop review
 
@@ -14,7 +14,26 @@ Use a 240–280 px rail at full desktop size. Give the conversation a 65–78 ch
 
 [Open the full-size phone concept](model-picker-mobile.png)
 
-Keep the current thread recognizable behind a dimmed scrim. The model sheet identifies the harness and execution device above its searchable list. One checkmark identifies the active model. Opening and dismissing it keeps the draft and returns focus to the invoking control. A model the account cannot use gets a plain-language reason on its row. Use at least a 44 px touch area for the close button, option rows and composer controls.
+Keep the current thread recognizable behind a dimmed scrim. The model sheet identifies the harness and execution device above its searchable list. One checkmark identifies the active model. Opening and dismissing it keeps the draft and returns focus to the invoking control. A model the account cannot use gets a plain-language reason on its row. Use at least 48 dp hit areas on native Android and 44 CSS px on touch web. The visible icon can stay small inside that space. [Android touch targets](https://developer.android.com/develop/ui/compose/accessibility/api-defaults)
+
+## One-handed Android review
+
+[Open the Android review concept](android-review.png)
+
+The desktop gives the result and conversation room to sit side by side with navigation. The phone shows one conversation, names its execution device beneath the title and places the first unseen result below a quiet **Since you last looked** divider. The clay primary action, outlined secondary action and reply field sit in the thumb zone above the system gesture area. Reuse the same verbs, type hierarchy, file glyphs and meaning of color on both devices. In dark mode carry over the charcoal canvas, raised composer and legible focus treatment from the paired desktop proof.
+
+| Situation | Interaction to design and check |
+|---|---|
+| A result arrives while reading | Keep the reader's paragraph in place. Show **Jump to latest** and offer the new result when requested. With reduced motion, update lists without moving or pulsing rows. TalkBack announces a meaningful change, such as “CSV export is ready for review”, once. |
+| Reviewing one-handed | Put **Mark reviewed & settle**, **Request changes** and Reply within reach. Move Stop to the separate active-run controls. After settling, offer **Undo** within reach and a persistent recovery action in Settled. Visually distinguish an approval question from ordinary review. |
+| Large text or open keyboard | At 200%, let the title, host and question wrap and the action buttons stack. If fixed controls would cover the conversation, allow the actions to scroll with the result. Keep the focused field visible, give code/diffs their own horizontal scroll, and preserve the draft after Back dismisses the keyboard or sheet. |
+| Returning from a notification | The locked-phone preview can say simply “A thread needs your attention.” After unlock, open the named host and thread and show its current status. If already handled on desktop, show that disposition. If permission is denied, keep the actionable thread in the inbox. |
+
+## Cross-device design review
+
+Use the same sample task and host across the paired desktop image, Android review and model picker. During implementation capture the first working review flow in light and dark. Compare the hierarchy with the supplied Claude Web, ChatGPT Web and Claude iOS frames below. Check what draws the eye first, whether the file and next action can be found quickly, and whether the active thread and host are recognizable after a device switch. Give busy, empty, approval, disconnected and completed states the same care. Test the narrowest supported width, 200% text, keyboard open, TalkBack and reduced motion.
+
+For the final walkthrough, give an evaluator a goal in their own words, for example “Continue yesterday's export from your phone, ask for one change, then find the finished file on your PC.” Let them find their way. Record where they hesitate, pick the wrong host or action, lose their reading position or cannot tell what finished. Attach the original capture, revised capture and actual repeat result to M4-20. Record any aesthetic feedback separately from whether the task succeeded. The new phone image is a planning reference for composition; check reach, contrast, focus and actual behavior on the devices.
 
 ## Where the graphics came from
 
