@@ -17,6 +17,8 @@
 | Environments | `dotnet run --project tests/ContractTests --no-build -- --m4-environments` — 74/74 PASS. |
 | Sessions | `eng/verify.ps1 -Scope Focused -Check Sessions` — 16/16 PASS, 0 warnings/errors. Manifest: `artifacts/evidence/M0/0d81ecc88ef141caaab2afe9acc47cc8/manifest.json`. |
 | Android UI | From `integrations/t3/android/ui`, `F:\Tools\node\node.exe --test tests` — 47/47 PASS. |
+| Worktree isolation | On clean combined candidate `bff836c84bdbcdf825c991104d8882341d8604a9`, `eng/verify.ps1 -Scope Focused -Check GitChanges` — 14/14 PASS, 0 warnings/errors. Manifest: `artifacts/evidence/M0/611ebd5532d84f5d80fa39ec721f52e2/manifest.json`. |
+| Windows package | `eng/verify.ps1 -Scope Package -ExpectedCommit bff836c84bdbcdf825c991104d8882341d8604a9` — PASS: package build, unpacked Desktop/Coordinator smoke, isolated sign-in recovery, and default packaged CSV run. ZIP: `artifacts/evidence/M5/cbb07a46e5f541e48aeac92b18490bf1/CustomHarness-0.1.0-preview.1-windows.zip`; SHA-256 `27C926B1E7D923DF9DFD6B5F1D66EC6C35A765F004FE40497A50A596FBF29206`; manifest: `artifacts/evidence/M5/cbb07a46e5f541e48aeac92b18490bf1/manifest.json`. |
 
 ## Limits and next checks
 

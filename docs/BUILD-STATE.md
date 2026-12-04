@@ -8,7 +8,9 @@ Design, aesthetics and ease of use lead the milestone. Follow the [Android sourc
 
 - **Identity:** local `main`, verification SHA `65bcee51efc7bc128592142e4cfaa38d61a3db87`. The tree was clean before verification.
 - **Build:** `dotnet build Harness.sln -v q -m:1 -p:RestoreLockedMode=true -p:UseSharedCompilation=false` passed with 0 warnings and 0 errors using the SDK under `F:\Tools\dotnet`.
+- **Windows package:** on clean combined candidate `bff836c84bdbcdf825c991104d8882341d8604a9`, `eng/verify.ps1 -Scope Package -ExpectedCommit bff836c84bdbcdf825c991104d8882341d8604a9` passed. ZIP: `artifacts/evidence/M5/cbb07a46e5f541e48aeac92b18490bf1/CustomHarness-0.1.0-preview.1-windows.zip`; SHA-256 `27C926B1E7D923DF9DFD6B5F1D66EC6C35A765F004FE40497A50A596FBF29206`; manifest `artifacts/evidence/M5/cbb07a46e5f541e48aeac92b18490bf1/manifest.json`.
 - **Integrated checks:** `--m4-threads` 51/51, `--m4-reading` 34/34, `--m4-contracts` 502/502, `--m4-environments` 74/74, focused Sessions 16/16, and Android UI 47/47. The focused Sessions manifest is `artifacts/evidence/M0/0d81ecc88ef141caaab2afe9acc47cc8/manifest.json`.
+- **Worktree isolation:** focused GitChanges 14/14 PASS on the current main tree. Manifest: `artifacts/evidence/M0/611ebd5532d84f5d80fa39ec721f52e2/manifest.json`.
 - **Limits:** ADB server startup failed; device presence is unknown. No Android APK, cold launch, live FCM, or complete desktop-to-phone pilot was established. The M4 acceptance register remains 0/20.
 - **Claims:** reconciled D1, D2 and D5; see the [assignment ledger](checkpoints/M4-ASSIGNMENTS.md#current-resumption--4-december-2026). D3/01 and N1/02 are dispatched in isolated worktrees from this baseline.
 - **Receipt:** [coordinator verification](evidence/milestone-4/COORDINATOR/attempt-1.md).
