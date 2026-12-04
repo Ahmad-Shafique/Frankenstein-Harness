@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900" font-family="Segoe UI, Roboto, sans-serif">
+<desc>
+Custom Harness · V0 planning mockup · Desktop review state · LIGHT theme
+Source proof: docs/design/milestone-4/review-light-dark.png (left window)
+Geometry: --ch-rail-width 264 · --ch-header-height 56 · --ch-measure 640 (max 680)
+Tokens used (light values from workflow/tokens.md):
+  --ch-canvas #FAF8F4        --ch-surface #FFFFFF       --ch-surface-muted #F1EEE6
+  --ch-surface-selected #ECE7DB                          --ch-surface-hover #F3F0E8
+  --ch-bubble-user #EFEAE1   --ch-accent #C15F3C        --ch-text-on-accent #FFFFFF
+  --ch-text #22211F          --ch-text-secondary #6E6B65 --ch-text-muted #98948C
+  --ch-hairline #E5E1D8      --ch-hairline-strong #D6D2C8
+Inline data-ch attributes name the token(s) each element consumes.
+Sample content only (Acme Studio / CSV export / Studio PC / Codex / Astra are placeholders).
+</desc>
+<rect width="1440" height="900" fill="#FAF8F4" data-ch="--ch-canvas"/>
+
+<!-- ===================== Rail ===================== -->
+<rect x="0" y="0" width="264" height="900" fill="#F1EEE6" data-ch="--ch-surface-muted --ch-rail-width"/>
+<line x1="264.5" y1="0" x2="264.5" y2="900" stroke="#E5E1D8" data-ch="--ch-hairline"/>
+
+<!-- Workspace switcher + New thread -->
+<text x="16" y="44" font-size="16" font-weight="600" fill="#22211F" data-ch="--ch-text">Acme Studio</text>
+<path d="M126 36 l6 6 6 -6" fill="none" stroke="#6E6B65" stroke-width="1.5" stroke-linecap="round" data-ch="--ch-text-secondary"/>
+<path d="M228 36 v-6 a2 2 0 0 1 2 -2 h6 M236 28 v10 h-10" fill="none" stroke="#6E6B65" stroke-width="1.5" stroke-linecap="round" data-ch="--ch-text-secondary" transform="translate(0,2)"/>
+
+<!-- Section: Needs attention (expanded) -->
+<text x="16" y="100" font-size="13" fill="#6E6B65" data-ch="--ch-text-secondary">Needs attention</text>
+
+<!-- Selected row: filled fill AND bold title (brief) -->
+<rect x="8" y="116" width="248" height="56" rx="8" fill="#ECE7DB" data-ch="--ch-surface-selected"/>
+<circle cx="28" cy="136" r="4" fill="#C15F3C" data-ch="--ch-accent"/>
+<text x="44" y="141" font-size="15" font-weight="600" fill="#22211F" data-ch="--ch-text-row-title">CSV export</text>
+<text x="44" y="161" font-size="13" fill="#6E6B65" data-ch="--ch-text-secondary">Ready for review</text>
+
+<circle cx="28" cy="200" r="4" fill="#C15F3C" data-ch="--ch-accent"/>
+<text x="44" y="205" font-size="15" font-weight="600" fill="#22211F" data-ch="--ch-text-row-title">Import rules</text>
+<text x="44" y="225" font-size="13" fill="#6E6B65" data-ch="--ch-text-secondary">Question</text>
+
+<!-- Collapsed sections anchored bottom: Working above Settled -->
+<line x1="0" y1="788.5" x2="264" y2="788.5" stroke="#E5E1D8" data-ch="--ch-hairline"/>
+<path d="M18 806 l6 6 -6 6" fill="none" stroke="#6E6B65" stroke-width="1.5" stroke-linecap="round" data-ch="--ch-text-secondary"/>
+<text x="34" y="818" font-size="15" font-weight="600" fill="#22211F" data-ch="--ch-text-row-title">Working</text>
+<text x="248" y="818" font-size="15" fill="#6E6B65" data-ch="--ch-text-secondary" text-anchor="end">3</text>
+<path d="M18 846 l6 6 -6 6" fill="none" stroke="#6E6B65" stroke-width="1.5" stroke-linecap="round" data-ch="--ch-text-secondary"/>
+<text x="34" y="858" font-size="15" font-weight="600" fill="#22211F" data-ch="--ch-text-row-title">Settled</text>
+<text x="248" y="858" font-size="15" fill="#6E6B65" data-ch="--ch-text-secondary" text-anchor="end">8</text>
+
+<!-- ===================== Header ===================== -->
+<text x="296" y="41" font-size="20" font-weight="600" fill="#22211F" data-ch="--ch-text-title">CSV export</text>
+<!-- Harness picker chip -->
+<rect x="1152" y="18" width="90" height="28" rx="14" fill="#FFFFFF" stroke="#D6D2C8" data-ch="--ch-surface --ch-hairline-strong"/>
+<text x="1170" y="37" font-size="13" fill="#22211F" data-ch="--ch-text">Codex</text>
+<path d="M1224 31 l5 5 5 -5" fill="none" stroke="#6E6B65" stroke-width="1.5" stroke-linecap="round" data-ch="--ch-text-secondary"/>
+<!-- Model picker chip -->
+<rect x="1258" y="18" width="90" height="28" rx="14" fill="#FFFFFF" stroke="#D6D2C8" data-ch="--ch-surface --ch-hairline-strong"/>
+<text x="1276" y="37" font-size="13" fill="#22211F" data-ch="--ch-text">Astra</text>
+<path d="M1330 31 l5 5 5 -5" fill="none" stroke="#6E6B65" stroke-width="1.5" stroke-linecap="round" data-ch="--ch-text-secondary"/>
+<!-- Appearance control (sun) -->
+<circle cx="1376" cy="32" r="5.5" fill="none" stroke="#6E6B65" stroke-width="1.5" data-ch="--ch-text-secondary"/>
+<g stroke="#6E6B65" stroke-width="1.5" stroke-linecap="round" data-ch="--ch-text-secondary">
+  <line x1="1376" y1="21" x2="1376" y2="24"/><line x1="1376" y1="40" x2="1376" y2="43"/>
+  <line x1="1365" y1="32" x2="1368" y2="32"/><line x1="1384" y1="32" x2="1387" y2="32"/>
+  <line x1="1368.2" y1="24.2" x2="1370.3" y2="26.3"/><line x1="1381.7" y1="37.7" x2="1383.8" y2="39.8"/>
+  <line x1="1368.2" y1="39.8" x2="1370.3" y2="37.7"/><line x1="1381.7" y1="26.3" x2="1383.8" y2="24.2"/>
+</g>
+<line x1="264.5" y1="64" x2="1440" y2="64" stroke="#E5E1D8" data-ch="--ch-hairline --ch-header-height"/>
+
+<!-- ===================== Transcript column (x 328..968, reading measure) ===================== -->
+<!-- User turn: compact right-aligned bubble -->
+<rect x="749" y="116" width="219" height="44" rx="18" fill="#EFEAE1" data-ch="--ch-bubble-user --ch-radius-bubble"/>
+<text x="765" y="143" font-size="16" fill="#22211F" data-ch="--ch-text --ch-text-body">Export the verified rows.</text>
+
+<!-- Assistant reply open on canvas: file glyph + short serif completion heading -->
+<g fill="none" stroke="#22211F" stroke-width="1.5" stroke-linejoin="round" data-ch="--ch-text">
+  <path d="M332 228 v-18 a2 2 0 0 1 2 -2 h12 l8 8 v12"/>
+  <path d="M346 208 v8 h8"/>
+</g>
+<text x="364" y="234" font-size="24" font-family="Georgia, Times New Roman, serif" fill="#22211F" data-ch="--ch-font-serif --ch-text-display">The export is ready.</text>
+
+<text x="328" y="274" font-size="16" fill="#22211F" data-ch="--ch-text-body">All 24 verified rows are included.</text>
+
+<!-- Artifact row: outlined pill + file glyph + download -->
+<rect x="328" y="296" width="170" height="44" rx="10" fill="#FFFFFF" stroke="#E5E1D8" data-ch="--ch-surface --ch-hairline --ch-radius-control"/>
+<g fill="none" stroke="#6E6B65" stroke-width="1.5" stroke-linejoin="round" data-ch="--ch-text-secondary">
+  <path d="M344 330 v-16 a2 2 0 0 1 2 -2 h10 l6 6 v12 z"/>
+  <path d="M356 312 v6 h6"/>
+</g>
+<text x="372" y="323" font-size="14" font-weight="600" fill="#22211F" data-ch="--ch-text">verified.csv</text>
+
+<!-- Review action row -->
+<rect x="328" y="368" width="206" height="40" rx="10" fill="#C15F3C" data-ch="--ch-accent --ch-radius-control"/>
+<text x="431" y="393" font-size="15" font-weight="600" fill="#FFFFFF" text-anchor="middle" data-ch="--ch-text-on-accent">Mark reviewed &amp; settle</text>
+<rect x="550" y="368" width="150" height="40" rx="10" fill="none" stroke="#D6D2C8" data-ch="--ch-hairline-strong --ch-radius-control"/>
+<text x="625" y="393" font-size="15" fill="#22211F" text-anchor="middle" data-ch="--ch-text">Request changes</text>
+<!-- Quiet secondary cluster: copy + overflow -->
+<g fill="none" stroke="#6E6B65" stroke-width="1.5" data-ch="--ch-text-secondary">
+  <rect x="722" y="382" width="14" height="14" rx="2"/>
+  <path d="M718 386 v10 a2 2 0 0 0 2 2 h10"/>
+</g>
+<g fill="#6E6B65" data-ch="--ch-text-secondary">
+  <circle cx="762" cy="388" r="2"/><circle cx="772" cy="388" r="2"/><circle cx="782" cy="388" r="2"/>
+</g>
+
+<!-- ===================== Composer (anchored pill) ===================== -->
+<rect x="296" y="806" width="1112" height="58" rx="29" fill="#FFFFFF" stroke="#E5E1D8" data-ch="--ch-surface --ch-hairline --ch-radius-composer"/>
+<g stroke="#6E6B65" stroke-width="1.5" stroke-linecap="round" data-ch="--ch-text-secondary">
+  <line x1="322" y1="835" x2="338" y2="835"/><line x1="330" y1="827" x2="330" y2="843"/>
+</g>
+<text x="354" y="841" font-size="15" fill="#98948C" data-ch="--ch-text-muted">Reply to this thread...</text>
+<circle cx="1366" cy="835" r="18" fill="#C15F3C" data-ch="--ch-accent"/>
+<g fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-ch="--ch-text-on-accent">
+  <line x1="1366" y1="843" x2="1366" y2="827"/>
+  <path d="M1359 834 l7 -7 7 7"/>
+</g>
+</svg>
