@@ -53,6 +53,7 @@ const els = {
   composerZone: document.querySelector(".composer-zone"),
   jumpLatest: $("jump-latest"),
   composer: $("composer"), composerInput: $("composer-input"), sendBtn: $("send-btn"),
+  composerStatus: $("composer-status"),
   recipientTarget: $("recipient-target"), recipientRoute: $("recipient-route"),
   drawer: $("drawer"), drawerClose: $("drawer-close"),
   popoverLayer: $("popover-layer"),
@@ -608,10 +609,11 @@ function renderProgressLine(thread) {
 function renderComposerState(thread) {
   const offline = thread?.connection === "offline" || thread?.connection === "reconnecting";
   els.sendBtn.disabled = offline;
-  const placeholder = offline
+  els.composerStatus.hidden = !offline;
+  els.composerStatus.textContent = offline
     ? `${thread?.hostLabel ?? "Host"} is offline — you can keep drafting`
-    : "Reply to this thread…";
-  els.composerInput.placeholder = placeholder;
+    : "";
+  els.composerInput.placeholder = "Reply to this thread…";
   els.composerInput.disabled = false; // draft stays editable (states.md §6)
   // No aria-disabled on the form: it inherits to every descendant in the
   // accessibility tree. Send carries the offline gate; the draft stays usable.

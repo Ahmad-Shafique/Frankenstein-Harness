@@ -698,6 +698,14 @@ code, .mono {
   min-width: 0;
 }
 
+.composer-status {
+  margin: 0;
+  padding: 0 var(--ch-space-3) var(--ch-space-2);
+  color: var(--ch-text-secondary);
+  font-size: var(--ch-text-caption);
+  overflow-wrap: anywhere;
+}
+
 .composer-row { display: flex; align-items: flex-end; gap: var(--ch-space-1); }
 
 .composer textarea {
@@ -1077,4 +1085,12 @@ code, .mono {
   .header-chips .icon-btn { display: inline-flex; }
   .transcript { padding: var(--ch-space-3); }
   .composer-zone { padding: 0 var(--ch-space-3) var(--ch-space-3); }
+  .recipient-line { align-items: flex-start; flex-wrap: wrap; gap: var(--ch-space-2) var(--ch-space-3); }
+  .recipient-hint {
+    flex: 1 1 100%;
+    overflow: visible;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+    white-space: normal;
+  }
 }
