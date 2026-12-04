@@ -60,7 +60,7 @@ Append one row per issued attempt. Record dependency readbacks and any shared-fi
 
 ## Third resumption · 5 December 2026 (Codex coordinator)
 
-**Coordinator:** this thread on local `main`; baseline `9bedf04abe86951f634c5d63ad384aca5c0cff67`, plan M4-plan-r7, contract M4/1. The user requested default worker settings; no weekly-quota pacing was requested. C1/02 and N1/02 remain the two active executor claims. The earlier 4 December coordinator checkpoint integrated D1/01 and D2/01 offline evidence; their live rows stay open.
+**Coordinator:** this thread on local `main`; reconciliation baseline `9bedf04abe86951f634c5d63ad384aca5c0cff67`, current integrated tip `030cef3faa701b0d2db4a16a6baec26528b9a593`, plan M4-plan-r7, contract M4/1. The user requested default worker settings; no weekly-quota pacing was requested. C1/02 and N1/02 remain the two active executor claims. Since the checkpoint, D1/01 integrated a live Codex app-server journey at `5b68cc0` (M4-06 partial; UI route display remains) and D3 runtime/profile discovery was recorded at `030cef3` (live ACP still awaits sign-in).
 
 **Claim reconciliation and recovery:**
 
@@ -71,7 +71,7 @@ Append one row per issued attempt. Record dependency readbacks and any shared-fi
 
 **Host/device recheck (5 December, outside sandbox):** `emulator.exe -accel-check` exited 0 and reported WHPX 10.0.26300 usable. `adb devices -l` exited 0 and listed `emulator-5554 device product:sdk_gphone64_x86_64`. This confirms the restart and supports the earlier [cold-boot evidence](../evidence/milestone-4/COORDINATOR/attempt-2.md). A sandboxed status command could not access WHPX/ADB; it is excluded from device qualification. The physical phone, provider accounts/pairing, identity/relay deployment and FCM configuration are still unavailable.
 
-**Mainline:** `9bedf04` has no code drift in either active worker's reserved paths. The two recovery commits remain on their claim branches; do not merge product changes until the owners return the requested evidence and handback.
+**Mainline:** `030cef3` has no code drift in either active worker's reserved paths. The two recovery commits remain on their claim branches; do not merge product changes until the owners return the requested evidence and handback.
 
 ## Next review
 
@@ -81,7 +81,7 @@ The integration owner updates this section when a handback or prerequisite chang
 |---|---|---|
 | Signed Android package | N1/02 owner | Return the APK hash, source SHA and signing verification, or the exact failing build step, error and next command. A physical device is needed for the install and cellular journey. APK production can proceed independently. |
 | Narrow desktop composer | C1/02 owner | Compare the [before capture](../evidence/milestone-4/C1/01/captures/review-narrow-420.png) with the corrected screen at the same size and state. Also check 420×320, keyboard visible and large text. Show the full recipient, readable offline message and accessible send control. |
-| First two live routes for E1 | Integration owner with the driver owners | No pair has qualified yet. Prefer Codex and Claude. Record the first two integrated routes that each return a live native session receipt and have the required capabilities. Once a phone and deployed identity/relay are available, run the desktop → cellular phone → desktop pilot. |
+| Second live route for E1 | Integration owner with the driver owners | D1/Codex is one live integrated route, with a denied execution decision, interrupt and native-ID resume recorded. Qualify a second live route, preferably D2/Claude after sign-in, before E1 concurrent-routing proof. Then run the desktop → cellular phone → desktop pilot when a phone and deployed identity/relay are available. |
 
 **External checks.** The integration owner maintains these retry conditions. A change in a prerequisite prompts a targeted check. Independent build, offline and design work can continue.
 
