@@ -125,6 +125,18 @@ try
         return;
     }
 
+    if (args is ["--m4-threads"])
+    {
+        M4ThreadStateContracts.Run(null, null, Check);
+        return;
+    }
+
+    if (args is ["--m4-threads", var m4ThreadsDirectory])
+    {
+        M4ThreadStateContracts.Run(m4ThreadsDirectory, null, Check);
+        return;
+    }
+
     if (args is ["--sessions", var sessionsDirectory])
     {
         await SessionContracts.RunAsync(sessionsDirectory, Check);

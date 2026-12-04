@@ -32,6 +32,70 @@ public sealed record M4UpstreamAutoSettleDecision(
     M4ThreadReviewProjection CurrentProjection);
 
 /// <summary>
+/// C# mirror of U1's accessible announcement string table
+/// (integrations/t3/accessibility/core/strings.ts). C1 (desktop) and N1 (Android) MUST render
+/// announcements and row labels through these helpers; they must never compose announcement
+/// strings at call sites. Child progress never announces.
+/// </summary>
+public static class M4AnnouncementStrings
+{
+    /// <summary>Renders the exact U1 reference string for a thread's projected state.</summary>
+    public static string RenderThreadAnnouncement(
+        M4ThreadReviewProjection projection,
+        string threadTitle,
+        string? hostName = null,
+        bool preferHostContext = false)
+    {
+        var title = string.IsNullOrWhiteSpace(threadTitle) ? "A thread" : threadTitle.Trim();
+        var withHost = preferHostContext && !string.IsNullOrWhiteSpace(hostName);
+
+        // Child progress (parent still working) announces nothing (references-u1.md section 2).
+        if (projection.Group == M4ThreadGroup.Working)
+            return $"{title} is working.";
+
+        return (projection.Group, projection.AttentionReason) switch
+        {
+            (M4ThreadGroup.NeedsAttention, M4AttentionReason.ApprovalNeeded) => $"{title} needs your approval.",
+            (M4ThreadGroup.NeedsAttention, M4AttentionReason.Question) => $"{title} asks a question.",
+            (M4ThreadGroup.NeedsAttention, M4AttentionReason.RecoveryDecision) => $"{title} needs a decision.",
+            (M4ThreadGroup.NeedsAttention, M4AttentionReason.ReadyForReview) => withHost
+                ? $"{title} on {hostName} is ready for review."
+                : $"{title} is ready for review.",
+            (M4ThreadGroup.Settled, _) => $"{title} was settled.",
+            _ => $"{title} is working."
+        };
+    }
+
+    /// <summary>Delivery priority mirroring U1: decisions (3) outrank review results (2) outrank status (1).</summary>
+    public static int AnnouncementPriority(M4ThreadReviewProjection projection) =>
+        projection.Group == M4ThreadGroup.NeedsAttention && projection.AttentionReason is M4AttentionReason.ApprovalNeeded
+            or M4AttentionReason.Question
+            or M4AttentionReason.RecoveryDecision
+            ? 3
+            : projection.Group == M4ThreadGroup.NeedsAttention ? 2 : 1;
+
+    /// <summary>Dedupe key mirroring U1: same kind on the same thread never repeats inside the window.</summary>
+    public static string DedupeKeyFor(M4ThreadReviewProjection projection, string threadTitle)
+    {
+        var title = string.IsNullOrWhiteSpace(threadTitle) ? "A thread" : threadTitle.Trim();
+        var kind = (projection.Group, projection.AttentionReason) switch
+        {
+            (M4ThreadGroup.NeedsAttention, M4AttentionReason.ApprovalNeeded) => "approval_needed",
+            (M4ThreadGroup.NeedsAttention, M4AttentionReason.Question) => "question",
+            (M4ThreadGroup.NeedsAttention, M4AttentionReason.RecoveryDecision) => "recovery_decision",
+            (M4ThreadGroup.NeedsAttention, _) => "ready_for_review",
+            (M4ThreadGroup.Settled, _) => "settled",
+            _ => "working"
+        };
+        return $"{kind}:{title}";
+    }
+
+    /// <summary>references-u1.md section 6: a thread row announces as ONE element.</summary>
+    public static string RenderThreadRowLabel(string title, string reason, string host, string section) =>
+        string.Join(", ", new[] { title, reason, host, section }.Select(part => part.Trim()).Where(part => part.Length > 0));
+}
+
+/// <summary>
 /// Pure host-side review projector and pending-review hold enforcer.
 /// Implements MILESTONE-4.md "When a thread moves" priority rules and A0's upstream auto-settle hold.
 /// </summary>
