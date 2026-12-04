@@ -1,0 +1,80 @@
+{
+  "contractVersion": "M4/1",
+  "area": "identifiers",
+  "caseClass": "stale",
+  "fixtureId": "identifiers.stale.host-rename-preserves-thread-identity",
+  "description": "A host rename changes only the display label; environmentId, localThreadId, nativeSessionId and nativeTurnId remain byte-identical so old events stay anchored to the same thread key.",
+  "input": {
+    "hosts": [
+      {
+        "environmentId": "env-studio-7f3a",
+        "friendlyName": "Studio PC",
+        "disambiguator": null,
+        "displayLabel": "Studio PC",
+        "isCurrentDevice": true,
+        "ownerAccountId": "acct-owner-001",
+        "connectionStatus": "online",
+        "lastSeenAt": "2026-12-04T09:40:00.000Z"
+      }
+    ],
+    "threads": [
+      {
+        "threadKey": {
+          "environmentId": "env-studio-7f3a",
+          "localThreadId": "thread-0009"
+        },
+        "workspacePath": "C:/work/billing-service",
+        "title": "Billing CSV export",
+        "ownerAccountId": "acct-owner-001",
+        "activeSegment": {
+          "segmentId": "seg-0003",
+          "harnessInstanceId": "inst-codex-studio",
+          "harnessKind": "codex",
+          "accountRef": "acct-provider-codex",
+          "sessionOwnership": "managed",
+          "nativeSessionId": "native-codex-s-91f2",
+          "nativeTurnId": "native-codex-t-04aa",
+          "effectiveModelId": "codex-standard",
+          "segmentStartSequence": 1,
+          "segmentCursor": 30
+        },
+        "priorSegments": null,
+        "legacyReadOnly": false,
+        "legacyRunId": null
+      }
+    ],
+    "requestingActor": {
+      "accountId": "acct-owner-001",
+      "clientId": "client-desktop-shell",
+      "deviceLabel": "Studio PC",
+      "viewerTokenId": "vtok-300c",
+      "viewerRevoked": false
+    },
+    "targetThreadKey": {
+      "environmentId": "env-studio-7f3a",
+      "localThreadId": "thread-0009"
+    },
+    "renameEvent": {
+      "environmentId": "env-studio-7f3a",
+      "previousFriendlyName": "Studio PC",
+      "newFriendlyName": "Editing Rig",
+      "renamedAt": "2026-12-04T09:41:00.000Z"
+    }
+  },
+  "expectation": {
+    "accessAllowed": true,
+    "denialReasonCode": null,
+    "expectedDisplayLabels": [
+      "Editing Rig"
+    ],
+    "threadKeysDistinct": true,
+    "renamePreservesIds": true,
+    "legacyArchiveIsReadOnly": false,
+    "resolvedThreadKey": {
+      "environmentId": "env-studio-7f3a",
+      "localThreadId": "thread-0009"
+    },
+    "resolvedNativeSessionId": "native-codex-s-91f2",
+    "resolvedNativeTurnId": "native-codex-t-04aa"
+  }
+}

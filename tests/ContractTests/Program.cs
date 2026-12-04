@@ -137,6 +137,18 @@ try
         return;
     }
 
+    if (args is ["--m4-environments"])
+    {
+        M4EnvironmentRegistryCheck.Run(null, Check);
+        return;
+    }
+
+    if (args is ["--m4-environments", var m4EnvironmentsRoot])
+    {
+        M4EnvironmentRegistryCheck.Run(m4EnvironmentsRoot, Check);
+        return;
+    }
+
     if (args is ["--sessions", var sessionsDirectory])
     {
         await SessionContracts.RunAsync(sessionsDirectory, Check);

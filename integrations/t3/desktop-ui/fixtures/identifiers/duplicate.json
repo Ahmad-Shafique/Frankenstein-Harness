@@ -1,0 +1,110 @@
+{
+  "contractVersion": "M4/1",
+  "area": "identifiers",
+  "caseClass": "duplicate",
+  "fixtureId": "identifiers.duplicate.friendly-names-get-non-secret-suffix",
+  "description": "Two enrolled hosts share the friendly name 'Studio PC'; each row gains a non-secret distinguishing suffix derived from its durable environmentId while thread keys stay globally distinct across equal localThreadId values.",
+  "input": {
+    "hosts": [
+      {
+        "environmentId": "env-studio-7f3a",
+        "friendlyName": "Studio PC",
+        "disambiguator": null,
+        "displayLabel": "Studio PC",
+        "isCurrentDevice": true,
+        "ownerAccountId": "acct-owner-001",
+        "connectionStatus": "online",
+        "lastSeenAt": "2026-12-04T09:50:00.000Z"
+      },
+      {
+        "environmentId": "env-studio-b1e4",
+        "friendlyName": "Studio PC",
+        "disambiguator": null,
+        "displayLabel": "Studio PC",
+        "isCurrentDevice": false,
+        "ownerAccountId": "acct-owner-001",
+        "connectionStatus": "offline",
+        "lastSeenAt": "2026-12-03T22:15:00.000Z"
+      }
+    ],
+    "threads": [
+      {
+        "threadKey": {
+          "environmentId": "env-studio-7f3a",
+          "localThreadId": "thread-0001"
+        },
+        "workspacePath": "C:/work/billing-service",
+        "title": "Billing CSV export (home studio)",
+        "ownerAccountId": "acct-owner-001",
+        "activeSegment": {
+          "segmentId": "seg-0004",
+          "harnessInstanceId": "inst-codex-studio-home",
+          "harnessKind": "codex",
+          "accountRef": "acct-provider-codex",
+          "sessionOwnership": "managed",
+          "nativeSessionId": "native-codex-s-a110",
+          "nativeTurnId": "native-codex-t-b220",
+          "effectiveModelId": "codex-standard",
+          "segmentStartSequence": 1,
+          "segmentCursor": 12
+        },
+        "priorSegments": null,
+        "legacyReadOnly": false,
+        "legacyRunId": null
+      },
+      {
+        "threadKey": {
+          "environmentId": "env-studio-b1e4",
+          "localThreadId": "thread-0001"
+        },
+        "workspacePath": "C:/work/billing-service",
+        "title": "Billing CSV export (office studio)",
+        "ownerAccountId": "acct-owner-001",
+        "activeSegment": {
+          "segmentId": "seg-0005",
+          "harnessInstanceId": "inst-codex-studio-office",
+          "harnessKind": "codex",
+          "accountRef": "acct-provider-codex",
+          "sessionOwnership": "managed",
+          "nativeSessionId": "native-codex-s-c330",
+          "nativeTurnId": null,
+          "effectiveModelId": null,
+          "segmentStartSequence": 1,
+          "segmentCursor": 3
+        },
+        "priorSegments": null,
+        "legacyReadOnly": false,
+        "legacyRunId": null
+      }
+    ],
+    "requestingActor": {
+      "accountId": "acct-owner-001",
+      "clientId": "client-phone-companion",
+      "deviceLabel": "Pixel 9",
+      "viewerTokenId": "vtok-400d",
+      "viewerRevoked": false
+    },
+    "targetThreadKey": {
+      "environmentId": "env-studio-7f3a",
+      "localThreadId": "thread-0001"
+    },
+    "renameEvent": null
+  },
+  "expectation": {
+    "accessAllowed": true,
+    "denialReasonCode": null,
+    "expectedDisplayLabels": [
+      "Studio PC (7f3a)",
+      "Studio PC (b1e4)"
+    ],
+    "threadKeysDistinct": true,
+    "renamePreservesIds": true,
+    "legacyArchiveIsReadOnly": false,
+    "resolvedThreadKey": {
+      "environmentId": "env-studio-7f3a",
+      "localThreadId": "thread-0001"
+    },
+    "resolvedNativeSessionId": "native-codex-s-a110",
+    "resolvedNativeTurnId": "native-codex-t-b220"
+  }
+}

@@ -1,0 +1,88 @@
+{
+  "contractVersion": "M4/1",
+  "area": "identifiers",
+  "caseClass": "completion",
+  "fixtureId": "identifiers.completion.native-ids-bound-to-completion",
+  "description": "A root completion records its native session and turn IDs under the same durable thread key; a follow-up segment keeps the original thread key while adding a new native turn binding.",
+  "input": {
+    "hosts": [
+      {
+        "environmentId": "env-studio-7f3a",
+        "friendlyName": "Studio PC",
+        "disambiguator": null,
+        "displayLabel": "Studio PC",
+        "isCurrentDevice": true,
+        "ownerAccountId": "acct-owner-001",
+        "connectionStatus": "online",
+        "lastSeenAt": "2026-12-04T09:30:00.000Z"
+      }
+    ],
+    "threads": [
+      {
+        "threadKey": {
+          "environmentId": "env-studio-7f3a",
+          "localThreadId": "thread-0007"
+        },
+        "workspacePath": "C:/work/billing-service",
+        "title": "Billing CSV export",
+        "ownerAccountId": "acct-owner-001",
+        "activeSegment": {
+          "segmentId": "seg-0002",
+          "harnessInstanceId": "inst-codex-studio",
+          "harnessKind": "codex",
+          "accountRef": "acct-provider-codex",
+          "sessionOwnership": "managed",
+          "nativeSessionId": "native-codex-s-91f2",
+          "nativeTurnId": "native-codex-t-11c7",
+          "effectiveModelId": "codex-standard",
+          "segmentStartSequence": 43,
+          "segmentCursor": 61
+        },
+        "priorSegments": [
+          {
+            "segmentId": "seg-0001",
+            "harnessInstanceId": "inst-codex-studio",
+            "harnessKind": "codex",
+            "accountRef": "acct-provider-codex",
+            "sessionOwnership": "managed",
+            "nativeSessionId": "native-codex-s-91f2",
+            "nativeTurnId": "native-codex-t-04aa",
+            "effectiveModelId": "codex-standard",
+            "segmentStartSequence": 1,
+            "segmentCursor": 42
+          }
+        ],
+        "legacyReadOnly": false,
+        "legacyRunId": null
+      }
+    ],
+    "requestingActor": {
+      "accountId": "acct-owner-001",
+      "clientId": "client-desktop-shell",
+      "deviceLabel": "Studio PC",
+      "viewerTokenId": "vtok-200b",
+      "viewerRevoked": false
+    },
+    "targetThreadKey": {
+      "environmentId": "env-studio-7f3a",
+      "localThreadId": "thread-0007"
+    },
+    "renameEvent": null
+  },
+  "expectation": {
+    "accessAllowed": true,
+    "denialReasonCode": null,
+    "expectedDisplayLabels": [
+      "Studio PC"
+    ],
+    "threadKeysDistinct": true,
+    "renamePreservesIds": true,
+    "legacyArchiveIsReadOnly": false,
+    "resolvedThreadKey": {
+      "environmentId": "env-studio-7f3a",
+      "localThreadId": "thread-0007"
+    },
+    "resolvedNativeSessionId": "native-codex-s-91f2",
+    "resolvedNativeTurnId": "native-codex-t-11c7"
+  }
+}

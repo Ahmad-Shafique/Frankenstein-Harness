@@ -1,0 +1,90 @@
+{
+  "contractVersion": "M4/1",
+  "area": "capabilities",
+  "caseClass": "completion",
+  "fixtureId": "capabilities.completion.single-model-instance-still-displayed",
+  "description": "After a completed turn, a single-model Claude Code instance still displays its only model explicitly, and selecting it is accepted without substitution or handoff.",
+  "input": {
+    "hostOwnerAccountId": "acct-owner-001",
+    "instances": [
+      {
+        "harnessInstanceId": "inst-claude-laptop",
+        "environmentId": "env-laptop-2c9d",
+        "harnessKind": "claude_code",
+        "displayName": "Claude Code (Balcony Laptop)",
+        "accountAlias": "acct-provider-claude",
+        "sessionOwnership": "attached_desktop",
+        "bridgeStatus": "ready",
+        "capabilities": [
+          {
+            "capability": "attach_desktop_session",
+            "status": "available",
+            "reason": null
+          },
+          {
+            "capability": "submit_turn",
+            "status": "available",
+            "reason": null
+          },
+          {
+            "capability": "stream_events",
+            "status": "available",
+            "reason": null
+          },
+          {
+            "capability": "model_switch_next_turn",
+            "status": "available",
+            "reason": null
+          },
+          {
+            "capability": "approval_decision",
+            "status": "unavailable",
+            "reason": "attached_desktop_owns_permission_prompts"
+          }
+        ],
+        "models": [
+          {
+            "modelId": "claude-sonnet",
+            "displayName": "Claude Sonnet",
+            "availability": "available",
+            "unavailableReason": null,
+            "isDefault": true,
+            "supportsNextTurnSwitch": true,
+            "requiresFreshSession": false
+          }
+        ],
+        "refreshedAt": "2026-12-04T09:05:00.000Z"
+      }
+    ],
+    "selectionRequest": {
+      "threadKey": {
+        "environmentId": "env-laptop-2c9d",
+        "localThreadId": "thread-0001"
+      },
+      "actor": {
+        "accountId": "acct-owner-001",
+        "clientId": "client-desktop-shell",
+        "deviceLabel": "Studio PC",
+        "viewerTokenId": "vtok-200b",
+        "viewerRevoked": false
+      },
+      "targetHarnessInstanceId": "inst-claude-laptop",
+      "targetModelId": "claude-sonnet",
+      "requiredCapability": "submit_turn",
+      "hasInFlightTurn": false,
+      "inFlightHarnessInstanceId": null,
+      "inFlightModelId": null,
+      "userCancelledSwitch": false
+    }
+  },
+  "expectation": {
+    "selectionAccepted": true,
+    "rejectionReasonCode": null,
+    "silentSubstitutionAllowed": false,
+    "draftPreserved": true,
+    "inFlightRecipientUnchanged": true,
+    "singleModelStillDisplayed": true,
+    "allUnavailableEntriesHaveReason": true,
+    "handoffPreview": null
+  }
+}

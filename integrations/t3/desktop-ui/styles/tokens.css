@@ -1,0 +1,151 @@
+/* Semantic design tokens --ch-* — Card V0 attempt 01, verbatim from
+   docs/design/milestone-4/workflow/tokens.md at base 3e851f9.
+   C1 must not introduce raw hex values in component code (tokens.md §6). */
+
+:root[data-theme="light"] {
+  --ch-canvas: #FAF8F4;
+  --ch-surface: #FFFFFF;
+  --ch-surface-muted: #F1EEE6;
+  --ch-surface-selected: #ECE7DB;
+  --ch-surface-hover: #F3F0E8;
+  --ch-bubble-user: #EFEAE1;
+  --ch-text: #22211F;
+  --ch-text-secondary: #6E6B65;
+  --ch-text-muted: #98948C;
+  --ch-text-on-accent: #FFFFFF;
+  --ch-accent: #C15F3C;
+  --ch-accent-pressed: #A94F30;
+  --ch-accent-soft: #F2DDD3;
+  --ch-hairline: #E5E1D8;
+  --ch-hairline-strong: #D6D2C8;
+  --ch-focus: #C15F3C;
+  --ch-danger: #9C3A28;
+
+  --ch-code-bg: #F3F1EA;
+  --ch-code-text: #33322F;
+  --ch-code-muted: #8A877F;
+  --ch-diff-add-bg: #E7F0E3;
+  --ch-diff-add-fg: #2F6B33;
+  --ch-diff-del-bg: #F6E4E0;
+  --ch-diff-del-fg: #A03D2C;
+
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --ch-canvas: #252623;
+  --ch-surface: #30302E;
+  --ch-surface-muted: #2B2C28;
+  --ch-surface-selected: #3B3C36;
+  --ch-surface-hover: #32332E;
+  --ch-bubble-user: #3B3C38;
+  --ch-text: #F0EFED;
+  --ch-text-secondary: #A9A7A1;
+  --ch-text-muted: #7F7D77;
+  --ch-text-on-accent: #FFFFFF;
+  --ch-accent: #D97757;
+  --ch-accent-pressed: #C4683F;
+  --ch-accent-soft: #46332B;
+  --ch-hairline: #3B3C37;
+  --ch-hairline-strong: #4A4B45;
+  --ch-focus: #D97757;
+  --ch-danger: #E58B76;
+
+  --ch-code-bg: #1D1E1B;
+  --ch-code-text: #E4E2DE;
+  --ch-code-muted: #8A8880;
+  --ch-diff-add-bg: #223528;
+  --ch-diff-add-fg: #7FC48C;
+  --ch-diff-del-bg: #3C2622;
+  --ch-diff-del-fg: #E79B8A;
+
+  color-scheme: dark;
+}
+
+:root {
+  --ch-font-sans: "Segoe UI", -apple-system, "Inter", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --ch-font-serif: "Georgia", "Iowan Old Style", "Times New Roman", serif;
+  --ch-font-mono: "Cascadia Mono", Consolas, "Roboto Mono", monospace;
+
+  --ch-text-caption: 13px/18px;
+  --ch-text-secondary-size: 14px/20px;
+  --ch-text-body: 16px/24px;
+  --ch-text-row-title: 15px/20px;
+  --ch-text-title: 20px/28px;
+  --ch-text-display: 24px/32px;
+
+  --ch-rail-width: 264px;            /* clamp 240–280 */
+  --ch-header-height: 56px;
+  --ch-measure: 680px;               /* 65–78 characters */
+  --ch-drawer-width: 400px;          /* clamp 360–440 */
+  --ch-narrow-breakpoint: 960px;
+  --ch-touch-web: 44px;
+
+  --ch-space-1: 4px;
+  --ch-space-2: 8px;
+  --ch-space-3: 12px;
+  --ch-space-4: 16px;
+  --ch-space-5: 24px;
+  --ch-space-6: 32px;
+  --ch-space-7: 48px;
+
+  --ch-radius-row: 8px;
+  --ch-radius-control: 10px;
+  --ch-radius-bubble: 18px;
+  --ch-radius-composer: 28px;
+  --ch-radius-sheet: 28px;
+
+  --ch-motion-fast: 120ms;
+  --ch-motion-base: 200ms;
+  --ch-motion-sheet: 280ms;
+  --ch-ease: cubic-bezier(0.2, 0, 0, 1);
+
+  --ch-focus-width: 2px;
+  --ch-focus-offset: 2px;
+}
+
+/* System preference resolves to the same two value sets. */
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] {
+    --ch-canvas: #252623;
+    --ch-surface: #30302E;
+    --ch-surface-muted: #2B2C28;
+    --ch-surface-selected: #3B3C36;
+    --ch-surface-hover: #32332E;
+    --ch-bubble-user: #3B3C38;
+    --ch-text: #F0EFED;
+    --ch-text-secondary: #A9A7A1;
+    --ch-text-muted: #7F7D77;
+    --ch-text-on-accent: #FFFFFF;
+    --ch-accent: #D97757;
+    --ch-accent-pressed: #C4683F;
+    --ch-accent-soft: #46332B;
+    --ch-hairline: #3B3C37;
+    --ch-hairline-strong: #4A4B45;
+    --ch-focus: #D97757;
+    --ch-danger: #E58B76;
+    --ch-code-bg: #1D1E1B;
+    --ch-code-text: #E4E2DE;
+    --ch-code-muted: #8A8880;
+    --ch-diff-add-bg: #223528;
+    --ch-diff-add-fg: #7FC48C;
+    --ch-diff-del-bg: #3C2622;
+    --ch-diff-del-fg: #E79B8A;
+    color-scheme: dark;
+  }
+}
+
+/* Reduced motion (tokens.md §4, normative): every state change instant,
+   opacity fades <=120ms only. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --ch-motion-fast: 0ms;
+    --ch-motion-base: 0ms;
+    --ch-motion-sheet: 0ms;
+  }
+  * {
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

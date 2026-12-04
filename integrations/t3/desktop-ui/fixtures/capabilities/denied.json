@@ -1,0 +1,80 @@
+{
+  "contractVersion": "M4/1",
+  "area": "capabilities",
+  "caseClass": "denied",
+  "fixtureId": "capabilities.denied.offline-bridge-and-revoked-viewer-refused",
+  "description": "A revoked viewer is refused any route selection; an authorized viewer selecting on a stopped-bridge instance is refused with an explicit reason and the unsent draft is preserved.",
+  "input": {
+    "hostOwnerAccountId": "acct-owner-001",
+    "instances": [
+      {
+        "harnessInstanceId": "inst-kimi-acp",
+        "environmentId": "env-studio-7f3a",
+        "harnessKind": "kimi_desktop",
+        "displayName": "Kimi Desktop (ACP)",
+        "accountAlias": "acct-provider-kimi",
+        "sessionOwnership": "managed",
+        "bridgeStatus": "stopped",
+        "capabilities": [
+          {
+            "capability": "start_session",
+            "status": "unavailable",
+            "reason": "bridge_stopped_restart_required"
+          },
+          {
+            "capability": "submit_turn",
+            "status": "unavailable",
+            "reason": "bridge_stopped_restart_required"
+          },
+          {
+            "capability": "stream_events",
+            "status": "unavailable",
+            "reason": "bridge_stopped_restart_required"
+          }
+        ],
+        "models": [
+          {
+            "modelId": "kimi-work-latest",
+            "displayName": "Kimi Work Latest",
+            "availability": "available",
+            "unavailableReason": null,
+            "isDefault": true,
+            "supportsNextTurnSwitch": true,
+            "requiresFreshSession": false
+          }
+        ],
+        "refreshedAt": "2026-12-04T09:20:00.000Z"
+      }
+    ],
+    "selectionRequest": {
+      "threadKey": {
+        "environmentId": "env-studio-7f3a",
+        "localThreadId": "thread-0025"
+      },
+      "actor": {
+        "accountId": "acct-owner-001",
+        "clientId": "client-phone-companion",
+        "deviceLabel": "Pixel 9",
+        "viewerTokenId": "vtok-999z",
+        "viewerRevoked": true
+      },
+      "targetHarnessInstanceId": "inst-kimi-acp",
+      "targetModelId": "kimi-work-latest",
+      "requiredCapability": "submit_turn",
+      "hasInFlightTurn": false,
+      "inFlightHarnessInstanceId": null,
+      "inFlightModelId": null,
+      "userCancelledSwitch": false
+    }
+  },
+  "expectation": {
+    "selectionAccepted": false,
+    "rejectionReasonCode": "viewer_revoked",
+    "silentSubstitutionAllowed": false,
+    "draftPreserved": true,
+    "inFlightRecipientUnchanged": true,
+    "singleModelStillDisplayed": true,
+    "allUnavailableEntriesHaveReason": true,
+    "handoffPreview": null
+  }
+}
