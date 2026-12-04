@@ -7,9 +7,10 @@
  * replaces the primary slot transiently and takes focus (references-u1.md §4; V0 open
  * question 3 — placement confirmed with the review.completion fixture lifecycle).
  */
-import { memo } from "react";
+import { memo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
+import { touchTargetProps } from "../../../../accessibility/native/touch-target.ts";
 import type { ChTheme } from "../tokens.ts";
 import { touchTargetStyle } from "./uiProps.ts";
 
@@ -26,6 +27,16 @@ export interface ReviewStackProps {
 
 export const ReviewStack = memo(function ReviewStack(props: ReviewStackProps) {
   const { theme } = props;
+  // N1.2: measured sizes feed U1 touchTargetProps on every review button (≥48 dp).
+  const [sizes, setSizes] = useState<Record<string, { width: number | null; height: number | null }>>({});
+  const measure = (key: string) => (event: { nativeEvent: { layout: { width: number; height: number } } }) =>
+    setSizes((previous) => ({
+      ...previous,
+      [key]: {
+        width: event.nativeEvent.layout.width,
+        height: event.nativeEvent.layout.height,
+      },
+    }));
   const buttonStyle = {
     minHeight: theme.layout.reviewButtonHeight,
     borderRadius: theme.radius.control,
@@ -56,6 +67,10 @@ export const ReviewStack = memo(function ReviewStack(props: ReviewStackProps) {
           accessibilityRole="button"
           accessibilityLabel="Undo settle"
           onPress={props.onUndo}
+          {...touchTargetProps(sizes.undo ?? { width: null, height: null }, {
+            label: "undoSettle",
+          })}
+          onLayout={measure("undo")}
           style={{
             ...touchTargetStyle(theme, {
               ...buttonStyle,
@@ -73,6 +88,10 @@ export const ReviewStack = memo(function ReviewStack(props: ReviewStackProps) {
           accessibilityRole="button"
           accessibilityLabel="Mark reviewed and settle"
           onPress={props.onSettle}
+          {...touchTargetProps(sizes.settle ?? { width: null, height: null }, {
+            label: "Mark reviewed and settle",
+          })}
+          onLayout={measure("settle")}
           style={{
             ...touchTargetStyle(theme, {
               ...buttonStyle,
@@ -91,6 +110,10 @@ export const ReviewStack = memo(function ReviewStack(props: ReviewStackProps) {
         accessibilityRole="button"
         accessibilityLabel="Request changes"
         onPress={props.onRequestChanges}
+        {...touchTargetProps(sizes.changes ?? { width: null, height: null }, {
+          label: "Request changes",
+        })}
+        onLayout={measure("changes")}
         style={touchTargetStyle(theme, {
           ...buttonStyle,
           borderWidth: 1,

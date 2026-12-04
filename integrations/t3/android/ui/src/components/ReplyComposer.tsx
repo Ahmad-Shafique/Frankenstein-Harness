@@ -14,8 +14,9 @@
  * leading attachments/model chip, restyled with `--ch-*` tokens.
  */
 import { memo, useEffect, useState } from "react";
-import { AccessibilityInfo, Keyboard, Pressable, Text, TextInput, View } from "react-native";
+import { Keyboard, Pressable, Text, TextInput, View } from "react-native";
 
+import { touchTargetProps } from "../../../../accessibility/native/touch-target.ts";
 import type { ChTheme } from "../tokens.ts";
 import { hitSlop48, touchTargetStyle } from "./uiProps.ts";
 
@@ -34,11 +35,18 @@ export interface ReplyComposerProps {
   /** True while a turn is in flight — sending queues per harness capability. */
   readonly inFlight: boolean;
   readonly onKeyboardDismissed?: () => void;
+  /** IME composition start — holds U1 announcements until composition ends (N1.1). */
+  readonly onCompositionStart?: () => void;
 }
 
 export const ReplyComposer = memo(function ReplyComposer(props: ReplyComposerProps) {
   const { theme } = props;
   const [focused, setFocused] = useState(false);
+  // N1.2: measured send size feeds U1's touchTargetProps (hitSlop to a 48 dp target).
+  const [sendSize, setSendSize] = useState<{ width: number | null; height: number | null }>({
+    width: null,
+    height: null,
+  });
 
   useEffect(() => {
     const dismissSubscription = Keyboard.addListener(
@@ -94,7 +102,10 @@ export const ReplyComposer = memo(function ReplyComposer(props: ReplyComposerPro
           multiline
           value={props.draftText}
           onChangeText={props.onChangeText}
-          onFocus={() => setFocused(true)}
+          onFocus={() => {
+            setFocused(true);
+            props.onCompositionStart?.();
+          }}
           onBlur={() => {
             setFocused(false);
             props.onKeyboardDismissed?.();
@@ -133,10 +144,15 @@ export const ReplyComposer = memo(function ReplyComposer(props: ReplyComposerPro
           accessibilityRole="button"
           accessibilityLabel="Send"
           disabled={!props.canSend}
-          onPress={() => {
-            props.onSend();
-            AccessibilityInfo.announceForAccessibility("Reply sent.");
-          }}
+          onPress={() => props.onSend()}
+          // N1.2: U1 touchTargetProps (hitSlop to ≥48 dp; re-measured on layout).
+          {...touchTargetProps(sendSize, { label: "send" })}
+          onLayout={(event) =>
+            setSendSize({
+              width: event.nativeEvent.layout.width,
+              height: event.nativeEvent.layout.height,
+            })
+          }
           hitSlop={hitSlop48(theme)}
           style={touchTargetStyle(theme, {
             borderRadius: theme.radius.control,
