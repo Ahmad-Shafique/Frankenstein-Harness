@@ -1,0 +1,4 @@
+# M4 contract bytes must stay byte-stable across OS checkouts so raw file
+# SHA-256 hashes match docs/contracts/m4/manifest.sha256 (integrator-owned).
+docs/contracts/m4/** text eol=lf
+tests/fixtures/m4/contracts/** text eol=lf
