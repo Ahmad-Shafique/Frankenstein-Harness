@@ -1,0 +1,82 @@
+{
+  "contractVersion": "M4/1",
+  "area": "notifications",
+  "caseClass": "duplicate",
+  "fixtureId": "notifications.duplicate.foreground-duplicate-suppressed-by-dedupe-key",
+  "description": "The same approval re-published after a foreground sync (and again after a Wi-Fi/cellular switch) is suppressed by its dedupe key; the inbox entry already created is not duplicated.",
+  "input": {
+    "cases": [
+      {
+        "caseId": "duplicate-approval-same-dedupe-key",
+        "context": {
+          "hostOwnerAccountId": "acct-owner-001",
+          "recipientActor": {
+            "accountId": "acct-owner-001",
+            "clientId": "client-phone-companion",
+            "deviceLabel": "Pixel 9",
+            "viewerTokenId": "vtok-400d",
+            "viewerRevoked": false
+          },
+          "preferences": {
+            "questionsEnabled": true,
+            "approvalsEnabled": true,
+            "completedWorkEnabled": true,
+            "genericLockScreenPreview": true
+          },
+          "deliveredDedupeKeys": [
+            "env-studio-7f3a/thread-0001/dec-0400"
+          ],
+          "currentThreadGroup": "needs_attention",
+          "currentPendingDecisionIds": [
+            "dec-0400"
+          ],
+          "currentThreadSequence": 70,
+          "currentLatestCompletionId": null,
+          "currentReviewedCompletionId": null,
+          "isTapResolution": false
+        },
+        "payload": {
+          "notificationId": "notif-0400-redelivered",
+          "dedupeKey": "env-studio-7f3a/thread-0001/dec-0400",
+          "category": "approval",
+          "threadKey": {
+            "environmentId": "env-studio-7f3a",
+            "localThreadId": "thread-0001"
+          },
+          "accountId": "acct-owner-001",
+          "eventSequence": 70,
+          "lockScreenTitle": "Custom Harness",
+          "lockScreenBody": "A thread needs your approval.",
+          "unlockedTitle": "Approval needed on Billing CSV export",
+          "unlockedBody": "Approve writing invoices-2026-11.csv in billing-service?",
+          "containsProjectDetailsInLockScreen": false,
+          "deepLinkUri": "customharness://thread/env-studio-7f3a/thread-0001?decision=dec-0400",
+          "issuedAt": "2026-12-04T14:20:00.000Z",
+          "targetCompletionId": null,
+          "targetDecisionId": "dec-0400"
+        }
+      }
+    ]
+  },
+  "expectation": {
+    "caseExpectations": [
+      {
+        "caseId": "duplicate-approval-same-dedupe-key",
+        "resolution": {
+          "action": "suppress_duplicate",
+          "resolvedThreadKey": {
+            "environmentId": "env-studio-7f3a",
+            "localThreadId": "thread-0001"
+          },
+          "resolvedGroup": "needs_attention",
+          "resolvedSequence": 70,
+          "lockScreenPrivacyPreserved": true,
+          "preservesUnreadAnchor": true,
+          "createsDuplicateAction": false,
+          "requiresAuthCheck": false,
+          "suppressReason": "duplicate_dedupe_key"
+        }
+      }
+    ]
+  }
+}

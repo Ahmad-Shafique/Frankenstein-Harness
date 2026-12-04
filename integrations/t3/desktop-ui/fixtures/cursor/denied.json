@@ -1,0 +1,66 @@
+{
+  "contractVersion": "M4/1",
+  "area": "cursor",
+  "caseClass": "denied",
+  "fixtureId": "cursor.denied.revoked-viewer-cannot-replay",
+  "description": "After device revocation the replay endpoint refuses the viewer token entirely; no events leak, no cursor advances, and the refusal names the reason for the client to sign out.",
+  "input": {
+    "hostOwnerAccountId": "acct-owner-001",
+    "earliestAvailableSequence": 1,
+    "latestSequence": 22,
+    "hostEvents": [
+      {
+        "threadKey": {
+          "environmentId": "env-studio-7f3a",
+          "localThreadId": "thread-0030"
+        },
+        "sequence": 22,
+        "segmentId": "seg-0010",
+        "eventKind": "turn_completed",
+        "summary": "Private migration report finished.",
+        "recordedAt": "2026-12-04T11:00:00.000Z",
+        "nativeTurnId": "native-codex-t-88fa",
+        "completionId": "comp-0031",
+        "decisionId": null
+      }
+    ],
+    "request": {
+      "threadKey": {
+        "environmentId": "env-studio-7f3a",
+        "localThreadId": "thread-0030"
+      },
+      "actor": {
+        "accountId": "acct-owner-001",
+        "clientId": "client-tablet-companion",
+        "deviceLabel": "Old iPad",
+        "viewerTokenId": "vtok-999z",
+        "viewerRevoked": true
+      },
+      "clientLastSequence": 21,
+      "clientAppliedSequences": null,
+      "maxEvents": 100,
+      "hasUnsentLocalDraft": false
+    },
+    "readPosition": {
+      "accountId": "acct-owner-001",
+      "threadKey": {
+        "environmentId": "env-studio-7f3a",
+        "localThreadId": "thread-0030"
+      },
+      "lastReadEventSequence": 21,
+      "unseenAnchorSequence": 22,
+      "updatedAt": "2026-12-04T10:50:00.000Z"
+    }
+  },
+  "expectation": {
+    "status": "denied",
+    "gapDetected": false,
+    "resyncRequested": false,
+    "preserveLocalDraft": true,
+    "freshEventsAppliedCount": 0,
+    "expectedFreshSequences": [],
+    "expectedNextCursor": 21,
+    "expectedUnchangedReadPosition": 21,
+    "denialReasonCode": "viewer_revoked"
+  }
+}

@@ -1,0 +1,181 @@
+{
+  "contractVersion": "M4/1",
+  "area": "review",
+  "caseClass": "duplicate",
+  "fixtureId": "review.duplicate.duplicate-completion-and-settle-retry",
+  "description": "A duplicate root completion for an already-recorded completionId does not create a second review item, and retrying mark_reviewed_and_settle with the same commandId replays the identical receiptId with no second effect.",
+  "input": {
+    "initialState": {
+      "threadKey": {
+        "environmentId": "env-studio-7f3a",
+        "localThreadId": "thread-0103"
+      },
+      "hostOwnerAccountId": "acct-owner-001",
+      "activeWorkRunning": true,
+      "pendingApprovalIds": [],
+      "pendingQuestionIds": [],
+      "pendingRecoveryDecisionIds": [],
+      "recordedCompletions": [],
+      "currentCursor": 60,
+      "settledReceipts": [],
+      "latestRootCompletionId": null,
+      "reviewedCompletionId": null,
+      "activeSettlement": null,
+      "readPosition": null
+    },
+    "steps": [
+      {
+        "stepId": "step-1-root-complete",
+        "actionType": "record_completion",
+        "actor": {
+          "accountId": "acct-owner-001",
+          "clientId": "host-coordinator",
+          "deviceLabel": "Studio PC",
+          "viewerTokenId": null,
+          "viewerRevoked": false
+        },
+        "commandId": "cmd-dup-1",
+        "timestamp": "2026-12-04T13:30:00.000Z",
+        "completion": {
+          "completionId": "comp-root-050",
+          "threadKey": {
+            "environmentId": "env-studio-7f3a",
+            "localThreadId": "thread-0103"
+          },
+          "segmentId": "seg-0103",
+          "nativeTurnId": "native-codex-t-050",
+          "isRootCompletion": true,
+          "terminalStatus": "completed",
+          "completedAt": "2026-12-04T13:30:00.000Z",
+          "summary": "Generated release notes.",
+          "changedFilesCount": 1,
+          "artifactsCount": 0,
+          "eventSequence": 65
+        },
+        "generatedReceiptId": "rcpt-dup-1"
+      },
+      {
+        "stepId": "step-2-duplicate-completion-event",
+        "actionType": "record_completion",
+        "actor": {
+          "accountId": "acct-owner-001",
+          "clientId": "host-coordinator",
+          "deviceLabel": "Studio PC",
+          "viewerTokenId": null,
+          "viewerRevoked": false
+        },
+        "commandId": "cmd-dup-2",
+        "timestamp": "2026-12-04T13:30:02.000Z",
+        "completion": {
+          "completionId": "comp-root-050",
+          "threadKey": {
+            "environmentId": "env-studio-7f3a",
+            "localThreadId": "thread-0103"
+          },
+          "segmentId": "seg-0103",
+          "nativeTurnId": "native-codex-t-050",
+          "isRootCompletion": true,
+          "terminalStatus": "completed",
+          "completedAt": "2026-12-04T13:30:00.000Z",
+          "summary": "Generated release notes.",
+          "changedFilesCount": 1,
+          "artifactsCount": 0,
+          "eventSequence": 65
+        },
+        "generatedReceiptId": "rcpt-dup-2"
+      },
+      {
+        "stepId": "step-3-settle-first",
+        "actionType": "mark_reviewed_and_settle",
+        "actor": {
+          "accountId": "acct-owner-001",
+          "clientId": "client-phone-companion",
+          "deviceLabel": "Pixel 9",
+          "viewerTokenId": "vtok-400d",
+          "viewerRevoked": false
+        },
+        "commandId": "cmd-dup-settle-50",
+        "timestamp": "2026-12-04T13:31:00.000Z",
+        "targetCompletionId": "comp-root-050",
+        "generatedReceiptId": "rcpt-dup-settle-50",
+        "generatedSettlementId": "stl-0050"
+      },
+      {
+        "stepId": "step-4-settle-retry-same-command-id",
+        "actionType": "mark_reviewed_and_settle",
+        "actor": {
+          "accountId": "acct-owner-001",
+          "clientId": "client-phone-companion",
+          "deviceLabel": "Pixel 9",
+          "viewerTokenId": "vtok-400d",
+          "viewerRevoked": false
+        },
+        "commandId": "cmd-dup-settle-50",
+        "timestamp": "2026-12-04T13:31:03.000Z",
+        "targetCompletionId": "comp-root-050",
+        "generatedReceiptId": "rcpt-dup-settle-50-unused",
+        "generatedSettlementId": "stl-0050-unused"
+      }
+    ]
+  },
+  "expectation": {
+    "stepExpectations": [
+      {
+        "stepId": "step-1-root-complete",
+        "outcome": "applied",
+        "deduplicated": false,
+        "effectApplied": true,
+        "resultingGroup": "needs_attention",
+        "resultingAttentionReason": "ready_for_review",
+        "resultingPendingReview": true,
+        "resultingPendingReviewCount": 1,
+        "resultingReviewedCompletionId": null,
+        "restartsNativeWork": false,
+        "expectedReceiptId": "rcpt-dup-1",
+        "reasonCode": null
+      },
+      {
+        "stepId": "step-2-duplicate-completion-event",
+        "outcome": "replayed",
+        "deduplicated": true,
+        "effectApplied": false,
+        "resultingGroup": "needs_attention",
+        "resultingAttentionReason": "ready_for_review",
+        "resultingPendingReview": true,
+        "resultingPendingReviewCount": 1,
+        "resultingReviewedCompletionId": null,
+        "restartsNativeWork": false,
+        "expectedReceiptId": "rcpt-dup-2",
+        "reasonCode": "duplicate_completion"
+      },
+      {
+        "stepId": "step-3-settle-first",
+        "outcome": "applied",
+        "deduplicated": false,
+        "effectApplied": true,
+        "resultingGroup": "settled",
+        "resultingAttentionReason": null,
+        "resultingPendingReview": false,
+        "resultingPendingReviewCount": 0,
+        "resultingReviewedCompletionId": "comp-root-050",
+        "restartsNativeWork": false,
+        "expectedReceiptId": "rcpt-dup-settle-50",
+        "reasonCode": null
+      },
+      {
+        "stepId": "step-4-settle-retry-same-command-id",
+        "outcome": "replayed",
+        "deduplicated": true,
+        "effectApplied": false,
+        "resultingGroup": "settled",
+        "resultingAttentionReason": null,
+        "resultingPendingReview": false,
+        "resultingPendingReviewCount": 0,
+        "resultingReviewedCompletionId": "comp-root-050",
+        "restartsNativeWork": false,
+        "expectedReceiptId": "rcpt-dup-settle-50",
+        "reasonCode": null
+      }
+    ]
+  }
+}

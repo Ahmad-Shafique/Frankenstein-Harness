@@ -1,0 +1,114 @@
+{
+  "contractVersion": "M4/1",
+  "area": "capabilities",
+  "caseClass": "active",
+  "fixtureId": "capabilities.active.model-selected-from-live-catalog",
+  "description": "An authorized viewer selects an available model on a ready Codex instance; selection is accepted, the draft is preserved, the in-flight turn keeps its recipient and model, and no silent substitution occurs.",
+  "input": {
+    "hostOwnerAccountId": "acct-owner-001",
+    "instances": [
+      {
+        "harnessInstanceId": "inst-codex-studio",
+        "environmentId": "env-studio-7f3a",
+        "harnessKind": "codex",
+        "displayName": "Codex (Studio PC)",
+        "accountAlias": "acct-provider-codex",
+        "sessionOwnership": "managed",
+        "bridgeStatus": "ready",
+        "capabilities": [
+          {
+            "capability": "start_session",
+            "status": "available",
+            "reason": null
+          },
+          {
+            "capability": "submit_turn",
+            "status": "available",
+            "reason": null
+          },
+          {
+            "capability": "stream_events",
+            "status": "available",
+            "reason": null
+          },
+          {
+            "capability": "approval_decision",
+            "status": "available",
+            "reason": null
+          },
+          {
+            "capability": "interrupt",
+            "status": "available",
+            "reason": null
+          },
+          {
+            "capability": "resume_session",
+            "status": "available",
+            "reason": null
+          },
+          {
+            "capability": "model_switch_next_turn",
+            "status": "available",
+            "reason": null
+          },
+          {
+            "capability": "cross_harness_handoff",
+            "status": "unavailable",
+            "reason": "handoff_requires_target_bridge_ready"
+          }
+        ],
+        "models": [
+          {
+            "modelId": "codex-standard",
+            "displayName": "Codex Standard",
+            "availability": "available",
+            "unavailableReason": null,
+            "isDefault": true,
+            "supportsNextTurnSwitch": true,
+            "requiresFreshSession": false
+          },
+          {
+            "modelId": "codex-mini",
+            "displayName": "Codex Mini",
+            "availability": "available",
+            "unavailableReason": null,
+            "isDefault": false,
+            "supportsNextTurnSwitch": true,
+            "requiresFreshSession": false
+          }
+        ],
+        "refreshedAt": "2026-12-04T09:00:00.000Z"
+      }
+    ],
+    "selectionRequest": {
+      "threadKey": {
+        "environmentId": "env-studio-7f3a",
+        "localThreadId": "thread-0001"
+      },
+      "actor": {
+        "accountId": "acct-owner-001",
+        "clientId": "client-phone-companion",
+        "deviceLabel": "Pixel 9",
+        "viewerTokenId": "vtok-400d",
+        "viewerRevoked": false
+      },
+      "targetHarnessInstanceId": "inst-codex-studio",
+      "targetModelId": "codex-mini",
+      "requiredCapability": "model_switch_next_turn",
+      "hasInFlightTurn": true,
+      "inFlightHarnessInstanceId": "inst-codex-studio",
+      "inFlightModelId": "codex-standard",
+      "userCancelledSwitch": false
+    }
+  },
+  "expectation": {
+    "selectionAccepted": true,
+    "rejectionReasonCode": null,
+    "silentSubstitutionAllowed": false,
+    "draftPreserved": true,
+    "inFlightRecipientUnchanged": true,
+    "singleModelStillDisplayed": true,
+    "allUnavailableEntriesHaveReason": true,
+    "handoffPreview": null
+  }
+}
