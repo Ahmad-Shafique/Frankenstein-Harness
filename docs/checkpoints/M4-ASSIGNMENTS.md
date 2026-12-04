@@ -1,9 +1,15 @@
 # Milestone 4 assignment ledger
 
-**M4-plan-r5 · planning only.** Zero active claims. On an authorized build, one integration owner issues assignments against the [parallel work cards](../MILESTONE-4-PARALLEL.md). Record the owner and authoritative checkout or exchange location here when dispatch starts. Workers write their own attempt receipts and return them to that owner.
+**M4-plan-r5 · authorized build started 4 December 2026.** Integration owner and coordinator: ZCode direct mode on this host (`F:\Harnesses`). Integration target: local `main`. Base for all first-wave claims: `6d5e513` (`M4-plan-r5`). Workers write their own attempt receipts under `docs/evidence/milestone-4/<card>/<attempt>/` and return them to the owner, who records handbacks here and in the [acceptance register](../MILESTONE-4.md#acceptance-register).
 
 | Card / attempt | Actual assignee and host | Base SHA / contract SHA | Branch or bundle / reserved paths and device | State / tested SHA / integrated SHA | Receipt / blocker / next check |
 |---|---|---|---|---|---|
+| K0 / 01 | ZCode worker 1, this host | 6d5e513 / — | `m4/K0-01` / `docs/contracts/m4/`, `src/Core/M4/Contracts/`, `tests/fixtures/m4/contracts/` | claimed | Receipt: docs/evidence/milestone-4/K0/01/ · Next: publish contracts v1 + contract check |
+| A0 / 01 | ZCode worker 2, this host | 6d5e513 / — | `m4/A0-01` / `integrations/t3/host/`, `src/Desktop/M4/Host/`; vendor T3 checkout outside product tree at `F:\Harnesses\vendor\t3code` | claimed | Receipt: docs/evidence/milestone-4/A0/01/ · Next: pin manifest + bridge spike |
+| N0 / 01 | ZCode worker 3, this host | 6d5e513 / — | `m4/N0-01` / `integrations/t3/android/build/` | claimed | Receipt: docs/evidence/milestone-4/N0/01/ · Next: Android dependency/build inventory |
+| V0 / 01 | ZCode worker 4, this host | 6d5e513 / — | `m4/V0-01` / `docs/design/milestone-4/workflow/` | claimed | Receipt: docs/evidence/milestone-4/V0/01/ · Next: state walkthrough + annotated refs |
+| QK / 01 | ZCode worker 5, this host | 6d5e513 / — | receipt only / QK attempt receipt; Kimi Desktop product not yet installed | claimed | Receipt: docs/evidence/milestone-4/QK/01/ · Next: install/locate product, probe disposable task |
+| QZ / 01 | ZCode worker 6, this host | 6d5e513 / — | receipt only / QZ attempt receipt; ZCode 4.0.0 installed at `F:\Users\Daemon\AppData\Local\Programs\ZCode` | claimed | Receipt: docs/evidence/milestone-4/QZ/01/ · Next: identify task-selection surface and account dependency |
 
 Append one row per issued attempt. Record dependency readbacks and any shared-file grant when claiming. Use claimed, in progress, parked, ready to integrate, integrated, or retired for assignment state. Product acceptance is recorded separately in the [acceptance register](../MILESTONE-4.md#acceptance-register). Reassignment closes or parks the previous attempt and cites its checkpoint.
 
