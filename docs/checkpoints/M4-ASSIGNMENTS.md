@@ -1,6 +1,6 @@
 # Milestone 4 assignment ledger
 
-**Build opened under M4-plan-r5 on 4 December 2026. Current dispatch plan: M4-plan-r6.** Integration owner and coordinator: ZCode direct mode on this host (`F:\Harnesses`). Integration target: local `main`. Base for all first-wave claims: `6d5e513` (`M4-plan-r5`). Workers write their own attempt receipts under `docs/evidence/milestone-4/<card>/<attempt>/` and return them to the owner, who records handbacks here and in the [acceptance register](../MILESTONE-4.md#acceptance-register).
+**Build opened under M4-plan-r5 on 4 December 2026. Current dispatch plan: M4-plan-r6.** The original integration owner/coordinator for the first-wave dispatch was ZCode direct mode on this host (`F:\Harnesses`). On the resumed run recorded below, the coordinator is this Codex thread. Integration target remains local `main`. Base for all first-wave claims: `6d5e513` (`M4-plan-r5`). Workers write their own attempt receipts under `docs/evidence/milestone-4/<card>/<attempt>/` and return them to the owner, who records handbacks here and in the [acceptance register](../MILESTONE-4.md#acceptance-register).
 
 **Earlier resume record (M4-plan-r6, D11).** The later instruction superseded the one-card dispatch rule in `20193d7`. Its target was two executor threads for ZCode, with no weekly-quota pacing. The records below preserve that prior dispatch; the current resumption and reconciled claims are recorded after it.
 
