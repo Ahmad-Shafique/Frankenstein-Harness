@@ -1,0 +1,207 @@
+{
+  "startedAt": "2026-12-04T22:20:29.886Z",
+  "stages": [
+    {
+      "stage": "start",
+      "at": "2026-12-04T22:20:30.649Z",
+      "codexExe": "F:\\Tools\\node\\node-v26.13.1-win-x64\\node_modules\\@openai\\codex\\node_modules\\@openai\\codex-win32-x64\\vendor\\x86_64-pc-windows-msvc\\bin\\codex.exe",
+      "started": true,
+      "nativeAppVersion": "custom-harness-m4-codex-driver/0.174.0 (Windows 10.0.26300; x86_64) unknown (custom-harness-m4-codex-driver; 0.1.0)"
+    },
+    {
+      "stage": "models",
+      "at": "2026-12-04T22:20:30.652Z",
+      "count": 8,
+      "models": [
+        {
+          "id": "gpt-6.2-sol",
+          "name": "GPT-6.2-Sol",
+          "available": "available",
+          "default": true
+        },
+        {
+          "id": "gpt-6.2-astra",
+          "name": "GPT-6.2-Astra",
+          "available": "available",
+          "default": false
+        },
+        {
+          "id": "gpt-6.1-terra",
+          "name": "GPT-6.1 Terra",
+          "available": "available",
+          "default": false
+        },
+        {
+          "id": "gpt-6.1-sol",
+          "name": "GPT-6.1-Sol",
+          "available": "available",
+          "default": false
+        },
+        {
+          "id": "gpt-6-astra",
+          "name": "GPT-6-Astra",
+          "available": "available",
+          "default": false
+        },
+        {
+          "id": "gpt-6-sol",
+          "name": "GPT-6-Sol",
+          "available": "available",
+          "default": false
+        },
+        {
+          "id": "gpt-6-luna",
+          "name": "GPT-6-Luna",
+          "available": "available",
+          "default": false
+        },
+        {
+          "id": "gpt-5.6-luna",
+          "name": "GPT-5.6-Luna",
+          "available": "available",
+          "default": false
+        }
+      ]
+    },
+    {
+      "stage": "start_thread",
+      "at": "2026-12-04T22:20:31.091Z",
+      "environmentId": "env-codex-d1",
+      "localThreadId": "thread-live-d1",
+      "nativeThreadId": "01a24325-0a47-77b3-bfc5-6bd207e4d331",
+      "segmentId": "seg-thread-live-d1-p248gd0w-1",
+      "ownership": "managed",
+      "effectiveModelId": "gpt-6-luna"
+    },
+    {
+      "stage": "turn_1_submitted",
+      "at": "2026-12-04T22:20:31.108Z",
+      "receipt": {
+        "commandId": "cmd-live-1",
+        "receiptId": "rcpt-cmd-live-1",
+        "nativeThreadId": "01a24325-0a47-77b3-bfc5-6bd207e4d331",
+        "nativeTurnId": "01a24325-0bf7-7441-b168-4009b732781e",
+        "outcome": "applied",
+        "deduplicated": false,
+        "effectApplied": true
+      }
+    },
+    {
+      "stage": "turn_1_completed",
+      "at": "2026-12-04T22:20:33.651Z",
+      "nativeTurnId": "01a24325-0bf7-7441-b168-4009b732781e",
+      "completionId": "comp-01a24325-0bf7-7441-b168-4009b732781e",
+      "summary": "Turn completed."
+    },
+    {
+      "stage": "turn_2_submitted",
+      "at": "2026-12-04T22:20:33.663Z",
+      "receipt": {
+        "commandId": "cmd-live-2",
+        "receiptId": "rcpt-cmd-live-2",
+        "nativeThreadId": "01a24325-0a47-77b3-bfc5-6bd207e4d331",
+        "nativeTurnId": "01a24325-15f7-7853-bc4b-740646c50a55",
+        "outcome": "applied",
+        "deduplicated": false,
+        "effectApplied": true
+      }
+    },
+    {
+      "stage": "turn_2_approval_requested",
+      "at": "2026-12-04T22:20:37.737Z",
+      "decisionId": "dec-item/commandExecution/requestApproval-0",
+      "kind": "exec_approval",
+      "nativeThreadId": "01a24325-0a47-77b3-bfc5-6bd207e4d331"
+    },
+    {
+      "stage": "turn_2_decision",
+      "at": "2026-12-04T22:20:37.738Z",
+      "outcome": "denied",
+      "decision": "denied (safe decision; never auto-approves)"
+    },
+    {
+      "stage": "turn_2_final",
+      "at": "2026-12-04T22:22:07.873Z",
+      "finalEvent": "no terminal event within timeout"
+    },
+    {
+      "stage": "turn_3_submitted",
+      "at": "2026-12-04T22:22:07.875Z",
+      "receipt": {
+        "commandId": "cmd-live-3",
+        "receiptId": "rcpt-cmd-live-3",
+        "nativeThreadId": "01a24325-0a47-77b3-bfc5-6bd207e4d331",
+        "nativeTurnId": "01a24325-15f7-7853-bc4b-740646c50a55",
+        "outcome": "applied",
+        "deduplicated": false,
+        "effectApplied": true
+      }
+    },
+    {
+      "stage": "turn_3_interrupted",
+      "at": "2026-12-04T22:22:07.924Z",
+      "nativeTurnId": "01a24325-15f7-7853-bc4b-740646c50a55",
+      "cursorAtInterrupt": 36
+    },
+    {
+      "stage": "turn_3_after_interrupt",
+      "at": "2026-12-04T22:22:15.932Z",
+      "events": [
+        {
+          "kind": "turn_completed",
+          "summary": "Turn completed."
+        }
+      ]
+    },
+    {
+      "stage": "stop_A",
+      "at": "2026-12-04T22:22:15.973Z",
+      "cursorBeforeStop": 37
+    },
+    {
+      "stage": "resume",
+      "at": "2026-12-04T22:22:16.965Z",
+      "nativeThreadId": "01a24325-0a47-77b3-bfc5-6bd207e4d331",
+      "segmentId": "seg-thread-live-d1-j226eiv1-r1",
+      "ownership": "managed",
+      "historicalEvents": 1,
+      "nativeItems": 0
+    },
+    {
+      "stage": "turn_4_submitted",
+      "at": "2026-12-04T22:22:16.988Z",
+      "receipt": {
+        "commandId": "cmd-live-4",
+        "receiptId": "rcpt-cmd-live-4",
+        "nativeThreadId": "01a24325-0a47-77b3-bfc5-6bd207e4d331",
+        "nativeTurnId": "01a24326-a987-7ce1-a780-c2f30363b70b",
+        "outcome": "applied",
+        "deduplicated": false,
+        "effectApplied": true
+      }
+    },
+    {
+      "stage": "turn_4_completed",
+      "at": "2026-12-04T22:22:21.564Z",
+      "nativeTurnId": "01a24326-a987-7ce1-a780-c2f30363b70b",
+      "completionId": "comp-01a24326-a987-7ce1-a780-c2f30363b70b",
+      "summary": "Turn completed."
+    },
+    {
+      "stage": "stop_B",
+      "at": "2026-12-04T22:22:21.590Z",
+      "finalCursor": 13
+    }
+  ],
+  "nativeEvents": [],
+  "result": "PASS",
+  "notes": {
+    "promptIsolation": "turn prompts carry the d1 probe tag; no file writes requested",
+    "decisionPolicy": "approval denied (safe); driver never auto-approves"
+  },
+  "finishedAt": "2026-12-04T22:22:21.590Z",
+  "stderrTail": [
+    "\u001b[2m2026-12-04T22:20:37.741081Z\u001b[0m \u001b[31mERROR\u001b[0m \u001b[2mcodex_app_server::bespoke_event_handling\u001b[0m\u001b[2m:\u001b[0m invalid approval response",
+    "\u001b[2m2026-12-04T22:20:37.749094Z\u001b[0m \u001b[31mERROR\u001b[0m \u001b[2mcodex_core::tools::router\u001b[0m\u001b[2m:\u001b[0m \u001b[3merror\u001b[0m\u001b[2m=\u001b[0mexec_command failed: CreateProcess { message: \"Rejected(\\\"approval request failed\\\")\" }"
+  ]
+}
