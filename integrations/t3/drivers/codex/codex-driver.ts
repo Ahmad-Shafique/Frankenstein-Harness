@@ -65,6 +65,7 @@ export class CodexDriver {
   private child: ReturnType<typeof spawn> | null = null;
   private buffer = "";
   private nextRpcId = 1;
+  private nativeUserAgent: string | null = null;
   private readonly pending = new Map<number | string, PendingRequest>();
   private readonly driverNonce = Math.random().toString(36).slice(2, 10);
   private readonly notificationHandlers = new Map<string, Array<(params: unknown) => void>>();
@@ -78,10 +79,13 @@ export class CodexDriver {
       sequence: number;
       events: M4DriverEvent[];
       bindings: M4ThreadBinding[];
-      pendingTurn: { commandId: string; receiptId: string } | null;
+      pendingTurn: { commandId: string; receiptId: string; nativeTurnId: string | null } | null;
       settledCommandIds: Set<string>;
     }
   >();
+
+  /** Last observed native turn id per thread (interrupt target resolution). */
+  private readonly lastTurnIds = new Map<string, string | null>();
 
   constructor(options: CodexDriverOptions) {
     this.options = options;
@@ -152,6 +156,24 @@ export class CodexDriver {
         reject(error);
       });
     });
+
+    // App-server handshake (observed live: every other method answers
+    // "Not initialized" until this completes; shape per the pinned T3
+    // effect-codex-app-server client tests at the vendor checkout).
+    const init = await this.request("initialize", {
+      clientInfo: {
+        name: "custom-harness-m4-codex-driver",
+        title: "Custom Harness M4 Codex driver",
+        version: "0.1.0",
+      },
+      capabilities: { experimentalApi: true, optOutNotificationMethods: null },
+    });
+    this.nativeUserAgent = typeof (init as any)?.userAgent === "string" ? (init as any).userAgent : null;
+  }
+
+  /** Native app-server user agent from the initialize handshake (live wire only). */
+  get nativeAppVersion(): string | null {
+    return this.nativeUserAgent;
   }
 
   /** Stops the wire cleanly. */
@@ -315,7 +337,8 @@ export class CodexDriver {
    */
   async listModels(): Promise<M4ModelDescriptor[]> {
     const result = await this.request("model/list", {});
-    const native = Array.isArray(result?.models) ? result.models : [];
+    // Live reply: { data: [...] }; scripted/offline reply: { models: [...] }.
+    const native = Array.isArray(result?.models) ? result.models : Array.isArray(result?.data) ? result.data : [];
     if (native.length > 0) {
       return native.map((entry: any, index: number) => ({
         modelId: String(entry.id ?? entry.model ?? entry.slug ?? `model-${index}`),
@@ -340,8 +363,9 @@ export class CodexDriver {
     if (cwd) params.cwd = cwd;
     if (modelId) params.model = modelId;
     const result = await this.request("thread/start", params);
+    // Live reply nests the thread: { thread: { id, ... } }; scripted reply is flat.
     const nativeThreadId = String(
-      result?.threadId ?? result?.thread_id ?? result?.sessionId ?? result?.id ??
+      result?.threadId ?? result?.thread_id ?? result?.thread?.id ?? result?.sessionId ?? result?.id ??
       (this.options.offlineStub ? this.options.offlineStub.nextThreadId() : throwMissingId()));
     const binding: M4ThreadBinding = {
       environmentId: this.environmentId,
@@ -351,7 +375,7 @@ export class CodexDriver {
       harnessKind: "codex",
       sessionOwnership: "managed",
       segmentId: `seg-${localThreadId}-${this.driverNonce}-1`,
-      effectiveModelId: modelId ?? result?.model ?? null,
+      effectiveModelId: modelId ?? result?.model ?? result?.thread?.model ?? null,
       createdAt: this.options.now?.().toISOString() ?? new Date().toISOString(),
     };
     this.threadState(nativeThreadId).bindings.push(binding);
@@ -384,7 +408,7 @@ export class CodexDriver {
       harnessKind: "codex",
       sessionOwnership: ownership,
       segmentId: `seg-${localThreadId}-${this.driverNonce}-r${this.threadState(nativeThreadId).bindings.length + 1}`,
-      effectiveModelId: result?.model ?? null,
+      effectiveModelId: result?.model ?? result?.thread?.model ?? null,
       createdAt: this.options.now?.().toISOString() ?? new Date().toISOString(),
     };
     this.threadState(nativeThreadId).bindings.push(binding);
@@ -432,7 +456,7 @@ export class CodexDriver {
       };
     }
 
-    state.pendingTurn = { commandId, receiptId };
+    state.pendingTurn = { commandId, receiptId, nativeTurnId: null };
     const submitAt = this.options.now?.().toISOString() ?? new Date().toISOString();
     this.appendEvent(nativeThreadId, {
       nativeThreadId, nativeTurnId: null, segmentId: binding.segmentId,
@@ -443,9 +467,12 @@ export class CodexDriver {
     try {
       const params: Record<string, unknown> = { threadId: nativeThreadId, input: [{ type: "text", text: prompt }] };
       const result = await this.request("turn/start", params);
-      const nativeTurnId = result?.turnId ?? result?.turn_id ?? null;
+      // Live reply nests the turn: { threadId, turn: { id, ... } }; scripted reply is flat.
+      const nativeTurnId = result?.turnId ?? result?.turn?.id ?? result?.turn_id ?? null;
+      if (nativeTurnId) state.pendingTurn = { commandId, receiptId, nativeTurnId };
       state.settledCommandIds.add(commandId);
       state.pendingTurn = null;
+      this.lastTurnIds.set(nativeThreadId, nativeTurnId);
       return {
         commandId, receiptId, nativeThreadId, nativeTurnId,
         outcome: "applied", deduplicated: false, effectApplied: true,
@@ -509,11 +536,19 @@ export class CodexDriver {
     });
   }
 
-  /** Interrupts the in-flight turn (M4/1 interrupt capability). */
-  async interrupt(nativeThreadId: string): Promise<void> {
-    await this.request("turn/interrupt", { threadId: nativeThreadId });
+  /** Interrupts the in-flight turn (M4/1 interrupt capability). The live
+   * app-server requires the turn id; it is resolved from the driver's own
+   * submit bookkeeping unless passed explicitly. */
+  async interrupt(nativeThreadId: string, nativeTurnId?: string): Promise<void> {
+    const turnId = nativeTurnId ??
+      this.threadState(nativeThreadId).pendingTurn?.nativeTurnId ??
+      this.lastTurnIds.get(nativeThreadId) ?? null;
+    if (!turnId) {
+      throw new Error(`interrupt: no native turn id known for ${nativeThreadId}; pass nativeTurnId explicitly`);
+    }
+    await this.request("turn/interrupt", { threadId: nativeThreadId, turnId });
     this.appendEvent(nativeThreadId, {
-      nativeThreadId, nativeTurnId: null,
+      nativeThreadId, nativeTurnId: turnId,
       segmentId: this.segmentFor(nativeThreadId),
       eventKind: "turn_interrupted",
       summary: "Turn interrupted by user.",
@@ -557,8 +592,15 @@ export class CodexDriver {
 
   /** Wires native notifications onto the M4/1 event stream. Call once after start(). */
   enableEventMapping(): void {
+    // Live notifications nest objects ({ thread: { id }, turn: { id } }); the
+    // scripted stub emits flat ids. These readers accept both shapes.
+    const threadIdOf = (params: any): string =>
+      String(params?.threadId ?? params?.thread?.id ?? "");
+    const turnIdOf = (params: any): string | null =>
+      params?.turnId ?? params?.turn?.id ?? params?.item?.turnId ?? null;
+
     this.onNotification("thread/started", (params) => {
-      const id = String((params as any)?.threadId ?? "");
+      const id = threadIdOf(params);
       if (id) this.appendEvent(id, {
         nativeThreadId: id, nativeTurnId: null,
         segmentId: this.segmentFor(id),
@@ -570,10 +612,10 @@ export class CodexDriver {
     });
 
     this.onNotification("turn/started", (params) => {
-      const id = String((params as any)?.threadId ?? "");
+      const id = threadIdOf(params);
       if (!id) return;
       this.appendEvent(id, {
-        nativeThreadId: id, nativeTurnId: (params as any)?.turnId ?? null,
+        nativeThreadId: id, nativeTurnId: turnIdOf(params),
         segmentId: this.segmentFor(id),
         eventKind: "turn_started",
         summary: "Turn started.",
@@ -583,11 +625,11 @@ export class CodexDriver {
     });
 
     this.onNotification("item/agentMessage/delta", (params) => {
-      const id = String((params as any)?.threadId ?? "");
+      const id = threadIdOf(params);
       if (!id) return;
-      const delta = String((params as any)?.delta ?? "");
+      const delta = String((params as any)?.delta ?? (params as any)?.text ?? "");
       this.appendEvent(id, {
-        nativeThreadId: id, nativeTurnId: (params as any)?.turnId ?? null,
+        nativeThreadId: id, nativeTurnId: turnIdOf(params),
         segmentId: this.segmentFor(id),
         eventKind: "agent_message_delta",
         summary: delta.length > 120 ? delta.slice(0, 120) + "..." : delta,
@@ -597,11 +639,11 @@ export class CodexDriver {
     });
 
     this.onNotification("item/completed", (params) => {
-      const id = String((params as any)?.threadId ?? "");
+      const id = threadIdOf(params);
       if (!id) return;
       const item = (params as any)?.item ?? {};
       this.appendEvent(id, {
-        nativeThreadId: id, nativeTurnId: (params as any)?.turnId ?? null,
+        nativeThreadId: id, nativeTurnId: turnIdOf(params),
         segmentId: this.segmentFor(id),
         eventKind: `item_completed.${item.type ?? "unknown"}`,
         summary: String(item.text ?? item.summary ?? item.type ?? "item"),
@@ -611,9 +653,9 @@ export class CodexDriver {
     });
 
     this.onNotification("turn/completed", (params) => {
-      const id = String((params as any)?.threadId ?? "");
+      const id = threadIdOf(params);
       if (!id) return;
-      const turnId = (params as any)?.turnId ?? null;
+      const turnId = turnIdOf(params);
       const completionId = `comp-${turnId ?? `${id}-unknown`}`;
       this.appendEvent(id, {
         nativeThreadId: id, nativeTurnId: turnId,
