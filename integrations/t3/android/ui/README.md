@@ -76,16 +76,18 @@ invariant, notifications deep links, identifiers display labels).
 
 | Consumer | Point |
 |---|---|
-| **E1 (live bridge)** | Components take plain-data props; replace `contract/fixtures.ts` with the live projection feed (B1/R1 receipts → `reviewProjection` inputs; H1 environment list → `inboxModel` inputs). `PhoneReviewScreenProps` is the seam. |
-| **P1 (notifications)** | `components` receive `questionCard` for decision cards; deep links resolve through `readPosition.deepLinkOpenSequence` (anchor preserved) and the notifications contract `customharness://thread/<envId>/<threadId>`; preference gating stays in P1. |
-| **U1 (helpers, when landed)** | `accessibility/announcements.ts` and `focusReturn.ts` are the typed call sites — swap their internals for U1's `useThreadStatusAnnouncements` / `FocusVisualStyle` keeping the same pure contracts; strings must not change (exact U1 §2 table). |
+| **E1 (live bridge)** | Components take plain-data props; replace `contract/fixtures.ts` with the live projection feed (B1/R1 receipts → `reviewProjection` inputs; H1 environment list → `inboxModel` inputs). `PhoneReviewScreenProps` is the seam (`registryLookup` + `deviceSession` + `onTapIntent` already typed for live P1 routing). |
+| **P1 (notifications)** | ADOPTED: `model/notificationPreferences.ts` wraps P1's `createPreferenceStore` (rendered by `NotificationPreferencesSheet.tsx`, re-register hook per ANDROID-CONFIG §5); `model/notificationTap.ts` maps P1 `resolveTap` to nav intents with the reading anchor preserved. |
+| **U1 (accessibility)** | ADOPTED per integration-patches.md N1.1–N1.4: strings via U1 `core/strings.ts` (`renderAnnouncement`), delivery via U1 `native/announcer.ts` (`createThreadAnnouncer` — dedupe, priority, IME hold + `notifyCompositionEnded`), back/draft guard via U1 `native/back-handler.ts`, reduced motion via U1 `native/reduced-motion.ts`, 48 dp targets via U1 `native/touch-target.ts` at send/Stop/review buttons. `accessibility/focusReturn.ts` remains N1-local pending U1's `focus-return-stack` adoption next attempt. |
 | **B1/R1 (authoritative state)** | `reviewProjection.ts` is UI-local; at integration its inputs come from B1 receipts and its outputs only drive rendering. `matchesExpectations` remains the UI conformance check against K0 fixtures. |
 | **N0 (build)** | App identity/scheme in `APP-IDENTITY.md`; this area supplies the `APP_VARIANT=production` sources; release APK path per `SIGNING.md` §4; cold-launch proof per `COLD-LAUNCH.md`. |
 
 ## Known gaps for later attempts
 
-- AccessibilityInfo wiring (`isReduceMotionEnabled`, announce calls) is written as call
-  sites but needs the device pass (TalkBack, 200% font scale) — M4-18.
+- TalkBack / 200% font-scale device pass (probes per U1 probes.md) — M4-18; the call sites
+  are wired but not yet exercised on hardware.
 - Dark theme uses the token swap only; visual comparison on hardware is V1/M4-05.
 - `demo/FixtureDrivenDemo.tsx` is a composition example; the Metro `require()` wiring for
   JSON fixtures lands with the app shell (Half 2 records the build attempt).
+- U1's `core/focus-return-stack.ts` (LIFO nesting) can replace the local focusReturn
+  reducer for drawer→sheet nesting; local one matches the contract for single overlays.
