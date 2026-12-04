@@ -2,7 +2,16 @@
 
 **M4-plan-r6 · executor handoff updated · 0/20 M4 requirements accepted at publication.** Local `main` is the integration target. Read the [strategy and register](MILESTONE-4.md), [tactical runbook and copyable goal](MILESTONE-4-RUNBOOK.md), [visual brief and design proofs](design/milestone-4/README.md), [parallel work cards](MILESTONE-4-PARALLEL.md), [assignment ledger](checkpoints/M4-ASSIGNMENTS.md), [revision log](BUILD-PLAN-CHANGES.md) and [decisions](BUILD-DECISIONS.md). Resolve the plan commit with `git log -1 --format=%H --grep='^M4-plan-r6$'`. Milestone 3 closed at `62e7c04` (14/14 signed), with its tested Windows package identified below.
 
-Design, aesthetics and ease of use lead the milestone. Follow the [Android source map](MILESTONE-4.md#android-source-reuse-and-everyday-control) and [phone review concept](design/milestone-4/android-review.png) for the signed Android companion and the desktop-to-phone journey across five harnesses. The existing ZCode build has integrated and parked work. On the next user-requested resume, reconcile its claims and checkpoints before taking a card. The [worker settings](MILESTONE-4-PARALLEL.md#worker-settings) start each assigned AI at two executor threads. The user can select a count or request pacing against its weekly allowance. [Next ready card](MILESTONE-4-PARALLEL.md#move-to-the-next-ready-card) · [Worker takeover record](checkpoints/M4-ASSIGNMENTS.md#worker-takeover-record)
+Design, aesthetics and ease of use lead the milestone. Follow the [Android source map](MILESTONE-4.md#android-source-reuse-and-everyday-control) and [phone review concept](design/milestone-4/android-review.png) for the signed Android companion and the desktop-to-phone journey across five harnesses. The existing ZCode build has integrated and parked work. The 4 December resume and reconciled claims are recorded below. The [worker settings](MILESTONE-4-PARALLEL.md#worker-settings) start each assigned AI at two executor threads; weekly-quota pacing remains opt-in. [Next ready card](MILESTONE-4-PARALLEL.md#move-to-the-next-ready-card) · [Worker takeover record](checkpoints/M4-ASSIGNMENTS.md#worker-takeover-record)
+
+## M4 resume checkpoint · 4 December 2026
+
+- **Identity:** local `main`, verification SHA `65bcee51efc7bc128592142e4cfaa38d61a3db87`. The tree was clean before verification.
+- **Build:** `dotnet build Harness.sln -v q -m:1 -p:RestoreLockedMode=true -p:UseSharedCompilation=false` passed with 0 warnings and 0 errors using the SDK under `F:\Tools\dotnet`.
+- **Integrated checks:** `--m4-threads` 51/51, `--m4-reading` 34/34, `--m4-contracts` 502/502, `--m4-environments` 74/74, focused Sessions 16/16, and Android UI 47/47. The focused Sessions manifest is `artifacts/evidence/M0/0d81ecc88ef141caaab2afe9acc47cc8/manifest.json`.
+- **Limits:** ADB server startup failed; device presence is unknown. No Android APK, cold launch, live FCM, or complete desktop-to-phone pilot was established. The M4 acceptance register remains 0/20.
+- **Claims:** reconciled D1, D2 and D5; see the [assignment ledger](checkpoints/M4-ASSIGNMENTS.md#current-resumption--4-december-2026). D3/01 and N1/02 are dispatched in isolated worktrees from this baseline.
+- **Receipt:** [coordinator verification](evidence/milestone-4/COORDINATOR/attempt-1.md).
 
 **Milestone 1 is complete.** The [final evidence and acceptance index](evidence/milestone-1/README.md) record 14/14 original requirements and 2/2 supporting items on edf6341. Earlier entries below record the state at the time of each slice.
 
