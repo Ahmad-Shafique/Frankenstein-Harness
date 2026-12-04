@@ -240,6 +240,30 @@ await check("approvals: server approval requests map to decision events and resp
   });
 });
 
+await check("interrupt: turn/interrupt records an M4 interruption and the thread stays usable", async () => {
+  await withDriver("interrupt", async (driver) => {
+    const binding = await driver.startThread("thread-interrupt");
+    await driver.submitTurn(binding.nativeThreadId, "cmd-interrupt-1", "First turn");
+    const before = driver.streamEvents(binding.nativeThreadId, 0);
+    assert.ok(before.some((e) => e.eventKind === "turn_completed"), "precondition: first turn completed");
+
+    await driver.interrupt(binding.nativeThreadId);
+    const after = driver.streamEvents(binding.nativeThreadId, 0);
+    const interruptions = after.filter((e) => e.eventKind === "turn_interrupted");
+    assert.equal(interruptions.length, 1, "exactly one turn_interrupted event after interrupt()");
+    assert.ok(interruptions[0].sequence > before.at(-1).sequence, "interruption is ordered after prior events");
+
+    // The interrupted thread keeps accepting turns with fresh command ids.
+    const followUp = await driver.submitTurn(binding.nativeThreadId, "cmd-interrupt-2", "After interrupt");
+    assert.equal(followUp.outcome, "applied");
+    const events = driver.streamEvents(binding.nativeThreadId, 0);
+    assert.ok(events.filter((e) => e.eventKind === "turn_completed").length === 2,
+      "both turns completed on the interrupted thread");
+    assert.equal(events.filter((e) => e.eventKind === "turn_interrupted").length, 1,
+      "no duplicate interruption events after follow-up turn");
+  });
+});
+
 console.log("");
 if (failures.length > 0) {
   console.log(`RESULT: ${passed} passed, ${failures.length} failed`);
