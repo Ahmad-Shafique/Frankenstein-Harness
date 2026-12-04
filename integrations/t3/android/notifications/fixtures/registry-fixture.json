@@ -1,0 +1,79 @@
+{
+  "description": "H1 environment-registry-shaped fixture for P1 notification qualification. Mirrors src/Coordinator/M4/Environments projections (M4EnvironmentHostListing, viewer metadata, thread state) as of the integrated H1 semantics: account-scoped discovery, viewer grants with revocation status, offline hosts keeping last-confirmed state.",
+  "hosts": [
+    {
+      "environmentId": "env-studio-7f3a",
+      "ownerAccountId": "acct-owner-001",
+      "friendlyName": "Studio PC",
+      "displayLabel": "Studio PC (7f3a)",
+      "connectionStatus": "online",
+      "lastConfirmedAt": "2026-12-04T14:05:00.000Z",
+      "lastStateConfirmed": true
+    },
+    {
+      "environmentId": "env-studio-b1e4",
+      "ownerAccountId": "acct-owner-001",
+      "friendlyName": "Studio PC",
+      "displayLabel": "Studio PC (b1e4)",
+      "connectionStatus": "offline",
+      "lastConfirmedAt": "2026-12-04T09:40:00.000Z",
+      "lastStateConfirmed": false
+    },
+    {
+      "environmentId": "env-office-99c2",
+      "ownerAccountId": "acct-other-442",
+      "friendlyName": "Office Rig",
+      "displayLabel": "Office Rig",
+      "connectionStatus": "online",
+      "lastConfirmedAt": "2026-12-04T13:00:00.000Z",
+      "lastStateConfirmed": true
+    }
+  ],
+  "viewers": {
+    "vtok-400d": {
+      "accountId": "acct-owner-001",
+      "clientId": "client-phone-companion",
+      "status": "active"
+    },
+    "vtok-999z": {
+      "accountId": "acct-owner-001",
+      "clientId": "client-tablet-companion",
+      "status": "revoked"
+    },
+    "vtok-pending-1": {
+      "accountId": "acct-owner-001",
+      "clientId": "client-new-tablet",
+      "status": "pending_approval"
+    }
+  },
+  "threads": {
+    "env-studio-7f3a/thread-0001": {
+      "group": "needs_attention",
+      "pendingDecisionIds": ["dec-0101"],
+      "latestCompletionId": "comp-0101",
+      "reviewedCompletionId": null,
+      "currentSequence": 31
+    },
+    "env-studio-7f3a/thread-0002": {
+      "group": "settled",
+      "pendingDecisionIds": [],
+      "latestCompletionId": "comp-0200",
+      "reviewedCompletionId": "comp-0200",
+      "currentSequence": 40
+    },
+    "env-studio-7f3a/thread-0009": {
+      "group": "working",
+      "pendingDecisionIds": [],
+      "latestCompletionId": null,
+      "reviewedCompletionId": null,
+      "currentSequence": 55
+    },
+    "env-studio-b1e4/thread-0003": {
+      "group": "working",
+      "pendingDecisionIds": [],
+      "latestCompletionId": null,
+      "reviewedCompletionId": null,
+      "currentSequence": 12
+    }
+  }
+}
