@@ -259,11 +259,12 @@ internal sealed class M4Bridge : IDisposable
         _webview.PostWebMessageAsJson(JsonSerializer.Serialize(body));
     }
 
-    private static DateTimeOffset ReadSentAt(JsonElement payload, DateTimeOffset fallback) =>
+    /// <summary>Echo the page's epoch-milliseconds timestamp back as a number.</summary>
+    private static long ReadSentAt(JsonElement payload, DateTimeOffset fallback) =>
         payload.TryGetProperty("sentAt", out var element)
         && element.TryGetInt64(out var epochMilliseconds)
-            ? DateTimeOffset.FromUnixTimeMilliseconds(epochMilliseconds)
-            : fallback;
+            ? epochMilliseconds
+            : fallback.ToUnixTimeMilliseconds();
 
     private static string? TryGetString(JsonElement payload, string name) =>
         payload.TryGetProperty(name, out var element) && element.ValueKind == JsonValueKind.String
