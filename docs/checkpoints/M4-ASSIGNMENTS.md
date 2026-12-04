@@ -46,6 +46,16 @@ Use [Next review](#next-review) for current priorities and retry conditions. Onl
 
 Append one row per issued attempt. Record dependency readbacks and any shared-file grant when claiming. Use claimed, in progress, parked, ready to integrate, integrated, or retired for assignment state. Product acceptance is recorded separately in the [acceptance register](../MILESTONE-4.md#acceptance-register). Reassignment closes or parks the previous attempt and cites its checkpoint.
 
+## Second resumption · 4 December 2026 (ZCode direct mode)
+
+**Coordinator:** this ZCode thread, direct integration mode on local `main`. The default two-executor-thread target stands, but the user directed this coordinator not to capture other workers' active items (Codex/Luna executor claims) and to execute separate work directly. Accordingly **no executor threads were dispatched**; C1/02 and N1/02 remain with their recorded owners, untouched, and no coordinator lane edits their reserved paths.
+
+**Reconciliation at `16fc29b` (pre-merge) / `766643c` (post-merge):** main was clean. D1/01 held stage 3–4 at `a96eaff` with no receipt; this coordinator verified and extended the offline stage, wrote the attempt receipt, and integrated it (row below). C1/02 holds only an untracked test scaffold (`integrations/t3/desktop-ui/tests/viewport-smoke.test.mjs`) with no UI fix or receipt; N1/02 holds three untracked overlay/signing files with no build or receipt; neither has commits on its branch and neither shows reserved-path drift on main. D2/01 retains its two untracked preserved driver files and its recovery receipt; left with its owner. D5/01 remains parked. Environment improved since the first checkpoint: the ADB server now starts, `emulator -accel-check` reports WHPX installed and usable, and the `ch-api36` AVD exists under `F:\Tools\android-sdk\.android\avd` (tools need `ANDROID_AVD_HOME=F:\Tools\android-sdk\.android\avd`); no cold boot has been run. The Codex CLI/app-server binary is not locatable on `PATH` or standard install locations despite `C:\Users\Daemon\.codex` holding `auth.json` and session state; this blocks D1's live journey and is recorded in the external checks.
+
+| Card / attempt | Actual assignee and host | Base SHA / contract SHA | Branch or bundle / reserved paths and device | State / tested SHA / integrated SHA | Receipt / blocker / next check |
+|---|---|---|---|---|---|
+| D1 / 01 | ZCode coordinator, this host (direct; resumed from `0a75804` claim) | `057a9df` claim base; branch carries `a96eaff` stage 3–4 / M4/1 ab5716fd | `m4/D1-01` / `integrations/t3/drivers/codex/` | integrated / `2e0832b` / `766643c` | Receipt: `docs/evidence/milestone-4/D1/01/attempt-1.md` · Offline K0 vectors **9/9** on source and integrated main (new ninth vector covers `turn/interrupt`; runbook D1 journey now fully covered offline). Wire surface verified against vendor pin `9b669552` (`packages/effect-codex-app-server/src/_generated/meta.gen.ts`). Live start/approve/interrupt/resume blocked: no `codex` executable found on PATH or standard install locations (targeted checks 4 Dec); `C:\Users\Daemon\.codex\auth.json` present but unused. M4-06 stays open. |
+
 ## Next review
 
 The integration owner updates this section when a handback or prerequisite changes. These are the three review outcomes, using the existing claims and default worker settings.
@@ -60,7 +70,7 @@ The integration owner updates this section when a handback or prerequisite chang
 
 | Check | Owner | Retry when |
 |---|---|---|
-| Codex / Claude native decisions and resume | D1 / D2 owners, respectively | Each route has a usable authenticated native session on its assigned host. D1 can verify its offline branch now. D2 can continue from its recovery receipt. |
+| Codex / Claude native decisions and resume | D1 / D2 owners, respectively | D1's offline branch is verified (9/9 integrated at `766643c`); its live journey retries when a usable `codex app-server` binary is installed or located on this host (4 Dec sweep: absent from PATH, Program Files, WindowsApps, `AppData\Local\Programs`, `~/.local/bin`, WinGet links, npm globals, despite `C:\Users\Daemon\.codex\auth.json` being present). D2 can continue from its recovery receipt; D2's live journey retries when a usable authenticated Claude Code session exists on its assigned host. |
 | DeepSeek native initialization and resume | D3 owner | The local DeepSeek Harness runtime and its authenticated ACP profile are available. |
 | Kimi / ZCode desktop task continuity | D4 / D5 owners, respectively | Kimi has a qualifying signed-in and paired account plus a supported control route. ZCode has an authenticated test account, pairing approval and a confirmed programmatic route. Record native task identity for each. |
 | Physical-phone sync and push | Integration owner with H1/P1 and Android owners | Device reachable through ADB for installation, identity and relay deployed for remote sync, and FCM configured for the push check. Recheck each as its own input becomes available. |

@@ -4,6 +4,13 @@
 
 Design, aesthetics and ease of use lead the milestone. Follow the [Android source map](MILESTONE-4.md#android-source-reuse-and-everyday-control) and [phone review concept](design/milestone-4/android-review.png) for the signed Android companion and the desktop-to-phone journey across five harnesses. The existing ZCode build has integrated and parked work. The 4 December resume and reconciled claims are recorded below. The [worker settings](MILESTONE-4-PARALLEL.md#worker-settings) start each assigned AI at two executor threads; weekly-quota pacing remains opt-in. [Next ready card](MILESTONE-4-PARALLEL.md#move-to-the-next-ready-card) · [Worker takeover record](checkpoints/M4-ASSIGNMENTS.md#worker-takeover-record)
 
+## M4 second resumption · 4 December 2026
+
+- **Identity:** local `main`, integrated tip `766643c` (merge of `m4/D1-01`). ZCode direct mode; per user directive this coordinator does not capture other workers' active claims (C1/02, N1/02, D2/01 untouched with their owners) and dispatched no executor threads.
+- **D1/01 integrated:** [attempt receipt](evidence/milestone-4/D1/01/attempt-1.md) — offline K0 vectors **9/9** on integrated main (ninth vector adds the runbook `interrupt` step); wire names verified against vendor pin `9b669552`. M4-06 remains open: no `codex app-server` binary is locatable on this host despite `C:\Users\Daemon\.codex\auth.json`; retry when one is installed under `F:\Tools`.
+- **Environment:** ADB server now starts (`adb devices` lists none attached); WHPX acceleration reports installed and usable; `ch-api36` AVD present under `F:\Tools\android-sdk\.android\avd` — set `ANDROID_AVD_HOME` to that path for emulator tooling. No cold boot yet.
+- **Claims:** C1/02 (narrow composer) and N1/02 (signed APK) remain in progress with their owners; main shows no reserved-path drift under either claim. Next review items unchanged apart from D1 above: [ledger](checkpoints/M4-ASSIGNMENTS.md#next-review).
+
 ## M4 resume checkpoint · 4 December 2026
 
 - **Identity:** local `main`, verification SHA `65bcee51efc7bc128592142e4cfaa38d61a3db87`. The tree was clean before verification.
