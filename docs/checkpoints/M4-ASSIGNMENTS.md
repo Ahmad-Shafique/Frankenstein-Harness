@@ -58,6 +58,21 @@ Append one row per issued attempt. Record dependency readbacks and any shared-fi
 
 | D2 / 01 | ZCode coordinator, this host (direct; resumed from the `65bcee5` claim and the recovery checkpoint) | `65bcee5` claim base; branch carries `3e462a5` takeover + `03d4778` continuation / M4/1 ab5716fd | `m4/D2-01` / `integrations/t3/drivers/claude/` | integrated / `03d4778` / `b574fe8` | Receipt: `docs/evidence/milestone-4/D2/01/attempt-2.md` (successor to the recovery [attempt-1](../evidence/milestone-4/D2/01/attempt-1.md)). Offline driver journey **6/6** on source and integrated main: identifiers/scope keys, no-silent-substitution route selection, cursor replay + retention-gap resync (draft preserved), idempotent permission decisions with stale fences, resume-by-native-session-id (managed vs `attached_desktop`), interrupt envelope + recovery projection. Replay-effect mutant killed. Preserved `driver.ts`/`transport.ts` committed byte-identical. Live journey blocked: CLI 2.1.336 installed under `F:\Tools\node` but `claude auth status` → `loggedIn: false`; needs one-time interactive sign-in. M4-07 stays open. |
 
+## Third resumption · 5 December 2026 (Codex coordinator)
+
+**Coordinator:** this thread on local `main`; baseline `9bedf04abe86951f634c5d63ad384aca5c0cff67`, plan M4-plan-r7, contract M4/1. The user requested default worker settings; no weekly-quota pacing was requested. C1/02 and N1/02 remain the two active executor claims. The earlier 4 December coordinator checkpoint integrated D1/01 and D2/01 offline evidence; their live rows stay open.
+
+**Claim reconciliation and recovery:**
+
+| Claim | Reconciled state | Checkpoint / next action |
+|---|---|---|
+| C1/02 | Active; worker checkout `F:\Harnesses\m4-C1-02`, branch `m4/C1-02`. Recovery commit `376970b5a946683d86f09da7dcba6b313b7912dd` captures the previous working tree. The active owner has later uncommitted layout/test corrections and before/after captures; preserve them. | Receipt: [`C1/02 recovery checkpoint`](../evidence/milestone-4/C1/02/attempt-1.md). Independent restore at `F:\Harnesses\recovery-C1-02` passed `node --check`. Headless Edge on the checkpoint failed the 420×320 and large-text composer-bottom checks; it also exposed a wrong Retry-banner expectation, now corrected in the active checkout. Next: rerun after the latest edits, confirm full composer visibility and the keyboard-height/large-text states, then commit the complete handback. |
+| N1/02 | Active; worker checkout `F:\Harnesses\m4-N1-02`, branch `m4/N1-02`. Recovery commit `d64bbc37a064a3eb0165655c80ec92dc2fba0576` preserves the overlay/signing helpers and receipt. The pinned T3 nested checkout retains the project overlay and installed dependencies. | Receipt: [`N1/02 recovery checkpoint`](../evidence/milestone-4/N1/02/attempt-1.md). Independent restore passed `node --check` and PowerShell parsing; LF-normalized hashes match the checkpoint. No generated Android project, release APK or signature proof was present at checkpoint. Next: production prebuild, signed release build, hash and certificate verification, then install/cold launch on the booted emulator. Physical-device cellular and FCM checks stay separate. |
+
+**Host/device recheck (5 December, outside sandbox):** `emulator.exe -accel-check` exited 0 and reported WHPX 10.0.26300 usable. `adb devices -l` exited 0 and listed `emulator-5554 device product:sdk_gphone64_x86_64`. This confirms the restart and supports the earlier [cold-boot evidence](../evidence/milestone-4/COORDINATOR/attempt-2.md). A sandboxed status command could not access WHPX/ADB; it is excluded from device qualification. The physical phone, provider accounts/pairing, identity/relay deployment and FCM configuration are still unavailable.
+
+**Mainline:** `9bedf04` has no code drift in either active worker's reserved paths. The two recovery commits remain on their claim branches; do not merge product changes until the owners return the requested evidence and handback.
+
 ## Next review
 
 The integration owner updates this section when a handback or prerequisite changes. These are the three review outcomes, using the existing claims and default worker settings.
