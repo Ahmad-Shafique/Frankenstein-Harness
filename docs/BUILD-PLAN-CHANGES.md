@@ -53,3 +53,7 @@ Made design, aesthetics and ease of use the explicit milestone priority. V0 star
 ## M4-plan-r6 · 4 December 2026
 
 The planning editor applied [D11](BUILD-DECISIONS.md) to the strategy, runbook, parallel assignments, ledger instructions and handoff. The user replaced the one-card dispatch rule recorded in `20193d7` with a default of two concurrent executor threads per assigned AI and user-requested fixed or weekly-paced targets. Reconcile existing attempts on the next authorized resume. The 21 card definitions, 20 acceptance rows and issued attempts carry forward from r5 (`6d5e513`) and the subsequent build ledger. Recover this publication with `git log -1 --format=%H --grep='^M4-plan-r6$' -- docs/BUILD-PLAN-CHANGES.md`.
+
+## M4-plan-r7 · 4 December 2026
+
+Applied [D12](BUILD-DECISIONS.md) to the strategy, runbook, work cards and build handoff. The acceptance register now records partial results and missing proof at merge. UI handbacks include inspection of actual captures and early walkthroughs. The ledger owns current review outcomes and retry triggers. A verified recovery bundle covers D2/01. Existing claims, card dependencies, acceptance criteria, cadence and worker settings carry forward. Previous plan `1aef391`, intervening build baseline `c615322`. Resolve this publication with `git log -1 --format=%H --grep='^M4-plan-r7$' -- docs/BUILD-PLAN-CHANGES.md`.

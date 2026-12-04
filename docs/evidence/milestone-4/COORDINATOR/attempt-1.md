@@ -29,4 +29,12 @@
 - Reconciled claims and assignments are recorded in `docs/checkpoints/M4-ASSIGNMENTS.md`. D1/D2 working trees were left intact. N1/02 continues the release APK attempt; C1/02 is assigned to repair the narrow composer issue.
 - Visual review of C1's 420px capture found the recipient label truncated and offline composer status clipped under the send affordance. Retest on the packaged candidate at the specified narrow viewport, with keyboard and large text.
 - The user reports no Android phone/emulator or provider sign-in/pairing available yet. H1/P1 also list deployment-owned identity, relay and FCM prerequisites for live remote/push checks.
-- **Next:** finish N1/02 and D4/01, integrate tested handbacks, then continue independent ready cards. The package and test checks in this receipt are interim candidate evidence, not M4 sign-offs.
+- Current assignments, pending checks and retry conditions are in the [assignment ledger](../../../checkpoints/M4-ASSIGNMENTS.md#next-review).
+
+## Early desktop review
+
+Open the Windows desktop executable with `--m4-desktop-demo` to try the same fixture locally. Start with the review scenario.
+
+The reviewer inspected the C1 fixture captures at revision `ade4f93`. In the [wide desktop view](../C1/01/captures/review-light-1440.png), select **Billing CSV export** under **Needs attention**, inspect the **verified.csv** result, then choose **Request changes** or **Mark reviewed & settle**. The [C1 receipt](../C1/01/attempt-1.md) records the settle/Undo interaction. The graphic shows where to act. The live desktop/phone usability observation remains open.
+
+In the [narrow disconnected view](../C1/01/captures/review-narrow-420.png), the routing line ends at “Cod…” and the offline drafting message is cut off by the composer. For the next comparison, preserve this capture and match the viewport and disconnected state. The ledger identifies the owner and the additional keyboard and large-text checks.
