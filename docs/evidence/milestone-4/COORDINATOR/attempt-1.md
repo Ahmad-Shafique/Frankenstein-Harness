@@ -23,6 +23,7 @@
 ## Limits and next checks
 
 - `adb devices -l` could not start the ADB server (`could not read ok from ADB Server`). This leaves attached-device presence unknown; it is not proof that no device is attached.
+- The emulator package (37.3.10), API 36 Google APIs x86_64 system image (revision 7), and Pixel 7 AVD `ch-api36` are now provisioned under `F:\Tools\android-sdk`. `emulator -list-avds` lists the AVD. `emulator -accel-check` exits 1 and requests Hyper-V/Windows Hypervisor Platform features; no cold boot was attempted. The user will stage those features and restart after worker checkpoints.
 - No APK, cold launch, live FCM, or all-five-harness desktop-to-phone pilot was verified in this checkpoint. The M4 acceptance register remains 0/20.
 - D3/01 was tested at `174d2b2` (8/8 vectors) and merged to main at `5ad5356`. Its receipt records live DeepSeek blockers: the product is not installed and needs its own authenticated ACP profile.
 - D4/01 was tested at `5328be2` (5/5 route vectors), merged at `a3c8495`, and its vectors were rerun on current main `fefe3f0` (5/5). It keeps the Kimi Work desktop Remote Control route distinct from Kimi Code CLI; live same-task behavior is blocked on account, qualifying membership, pairing and transport evidence.
