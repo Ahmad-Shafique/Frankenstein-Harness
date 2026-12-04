@@ -1157,9 +1157,9 @@ public static class M4ContractRules
 
         var nextGroup = cmd.Kind switch
         {
-            M4CommandKind.SubmitTurn or M4CommandKind.RequestChanges => M4ThreadGroup.Working,
+            M4CommandKind.SubmitTurn or M4CommandKind.RequestChanges or M4CommandKind.ApproveDecision => M4ThreadGroup.Working,
             M4CommandKind.MarkReviewedAndSettle => M4ThreadGroup.Settled,
-            M4CommandKind.UndoSettlement => M4ThreadGroup.NeedsAttention,
+            M4CommandKind.DenyDecision or M4CommandKind.UndoSettlement => M4ThreadGroup.NeedsAttention,
             _ => input.CurrentGroup
         };
 
