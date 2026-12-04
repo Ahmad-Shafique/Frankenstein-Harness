@@ -1,0 +1,16 @@
+{
+  "completionNotificationMode": "unfocused",
+  "permissionNotificationEnabled": true,
+  "keepAwakeMode": "allow-display-sleep",
+  "webbridgeAllowAll": false,
+  "selectionToolbarEnabled": false,
+  "launcherEnabled": true,
+  "launcherShortcut": "AltRight",
+  "inAppBrowserAgentControlEnabled": true,
+  "gitBranchInTitleEnabled": false,
+  "inAppBrowserDefaultEnabledMigrated": true,
+  "codeChangeReviewEnabled": false,
+  "expandExecutionProcess": false,
+  "chartColorPalette": "palette-2",
+  "webbridgeExtensionAutoSeed": "done"
+}

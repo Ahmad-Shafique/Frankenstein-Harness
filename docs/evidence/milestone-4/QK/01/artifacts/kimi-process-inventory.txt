@@ -1,0 +1,115 @@
+
+
+ProcessId       : 13724
+ParentProcessId : 9012
+CommandLine     : "C:\Users\Daemon\AppData\Local\Programs\Kimi\Kimi.exe" --user-data-dir=F:\Harnesses\kimi-probe-state-01 --disable-gpu 
+
+ProcessId       : 12400
+ParentProcessId : 13724
+CommandLine     : C:\Users\Daemon\AppData\Local\Programs\Kimi\Kimi.exe --type=crashpad-handler --user-data-dir=F:\Harnesses\kimi-probe-state-01 /prefetch:4 --no-rate-limit --monitor-self-annotation=ptype=crashpad-handler 
+                  --database=F:\Harnesses\kimi-probe-state-01\Crashpad --url=https://f.a.k/e --annotation=_productName=kimi-desktop --annotation=_version=3.2.29 --annotation=plat=Win64 --annotation=prod=Electron --annotation=ver=43.7.7 
+                  --initial-client-data=0x63c,0x624,0x644,0x628,0x630,0x7ff780b78a38,0x7ff780b78a48,0x7ff780b78a58
+
+ProcessId       : 18904
+ParentProcessId : 13724
+CommandLine     : "C:\Users\Daemon\AppData\Local\Programs\Kimi\Kimi.exe" --type=gpu-process --disable_vp_auto_hdr --user-data-dir="F:\Harnesses\kimi-probe-state-01" 
+                  --gpu-preferences=UAAAAAAAAADgAAAEAAAAAAAAAAAAAGAAOAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAABgAAAAAAAAAGAAAAAAAAAAIAAAAAAAAAAgAAAAAAAAACAAAAAAAAAA= --use-gl=angle --use-angle=d3d11-warp-webgl 
+                  --field-trial-handle=1960,i,2428720925817073617,15491155265047432816,262144 --enable-features=DocumentPolicyIncludeJSCallStacksInCrashReports,PdfUseShowSaveFilePicker,WebMCPTesting 
+                  --disable-features=DropInputEventsWhilePaintHolding,LocalNetworkAccessChecks,NetworkServiceSandbox,ScreenAIOCREnabled,SpareRendererForSitePerProcess,TraceSiteInstanceGetProcessCreation --variations-seed-version 
+                  --pseudonymization-salt-handle=1964,i,6670408615500589889,12558248416247730021,4 --trace-process-track-uuid=3190708988185955192 --mojo-platform-channel-handle=1956 /prefetch:2
+
+ProcessId       : 19616
+ParentProcessId : 13724
+CommandLine     : "C:\Users\Daemon\AppData\Local\Programs\Kimi\Kimi.exe" --type=utility --utility-sub-type=network.mojom.NetworkService --lang=en-US --service-sandbox-type=none --user-data-dir="F:\Harnesses\kimi-probe-state-01" 
+                  --standard-schemes=app,kimi-preview,kimi-pdf,kimi-science,kimi-media,kimi-model,kimi-attach,daimon-widget-resource,daimon-resource,kimi-widget 
+                  --secure-schemes=app,kimi-preview,kimi-pdf,kimi-science,kimi-media,kimi-model,kimi-attach,daimon-widget-resource,daimon-resource,kimi-widget,sentry-ipc --bypasscsp-schemes=sentry-ipc 
+                  --cors-schemes=app,kimi-preview,kimi-pdf,kimi-science,kimi-media,kimi-model,daimon-widget-resource,sentry-ipc 
+                  --fetch-schemes=app,kimi-preview,kimi-pdf,kimi-science,kimi-media,kimi-model,kimi-attach,daimon-widget-resource,daimon-resource,sentry-ipc --service-worker-schemes=app 
+                  --streaming-schemes=app,kimi-preview,kimi-pdf,kimi-science,kimi-media,kimi-model,kimi-attach,daimon-widget-resource,daimon-resource,kimi-widget --field-trial-handle=1960,i,2428720925817073617,15491155265047432816,262144 
+                  --enable-features=DocumentPolicyIncludeJSCallStacksInCrashReports,PdfUseShowSaveFilePicker,WebMCPTesting 
+                  --disable-features=DropInputEventsWhilePaintHolding,LocalNetworkAccessChecks,NetworkServiceSandbox,ScreenAIOCREnabled,SpareRendererForSitePerProcess,TraceSiteInstanceGetProcessCreation --variations-seed-version 
+                  --pseudonymization-salt-handle=1964,i,6670408615500589889,12558248416247730021,4 --trace-process-track-uuid=3190708989122997041 --mojo-platform-channel-handle=2236 /prefetch:11
+
+ProcessId       : 10320
+ParentProcessId : 13724
+CommandLine     : "C:\Users\Daemon\AppData\Local\Programs\Kimi\Kimi.exe" --type=renderer --user-data-dir="F:\Harnesses\kimi-probe-state-01" 
+                  --standard-schemes=app,kimi-preview,kimi-pdf,kimi-science,kimi-media,kimi-model,kimi-attach,daimon-widget-resource,daimon-resource,kimi-widget 
+                  --secure-schemes=app,kimi-preview,kimi-pdf,kimi-science,kimi-media,kimi-model,kimi-attach,daimon-widget-resource,daimon-resource,kimi-widget,sentry-ipc --bypasscsp-schemes=sentry-ipc 
+                  --cors-schemes=app,kimi-preview,kimi-pdf,kimi-science,kimi-media,kimi-model,daimon-widget-resource,sentry-ipc 
+                  --fetch-schemes=app,kimi-preview,kimi-pdf,kimi-science,kimi-media,kimi-model,kimi-attach,daimon-widget-resource,daimon-resource,sentry-ipc --service-worker-schemes=app 
+                  --streaming-schemes=app,kimi-preview,kimi-pdf,kimi-science,kimi-media,kimi-model,kimi-attach,daimon-widget-resource,daimon-resource,kimi-widget --app-user-model-id=com.moonshot.kimichat 
+                  --app-path="C:\Users\Daemon\AppData\Local\Programs\Kimi\resources\app.asar" --no-sandbox --no-zygote --disable-gpu-compositing --video-capture-use-gpu-memory-buffer --lang=en-US --device-scale-factor=1.25 --num-raster-threads=4 
+                  --enable-main-frame-before-activation --renderer-client-id=4 --time-ticks-at-unix-epoch=-1796282361292380 --launch-time-ticks=72774425376 --field-trial-handle=1960,i,2428720925817073617,15491155265047432816,262144 
+                  --enable-features=DocumentPolicyIncludeJSCallStacksInCrashReports,PdfUseShowSaveFilePicker,WebMCPTesting 
+                  --disable-features=DropInputEventsWhilePaintHolding,LocalNetworkAccessChecks,NetworkServiceSandbox,ScreenAIOCREnabled,SpareRendererForSitePerProcess,TraceSiteInstanceGetProcessCreation --variations-seed-version 
+                  --pseudonymization-salt-handle=1964,i,6670408615500589889,12558248416247730021,4 --trace-process-track-uuid=3190708990060038890 --mojo-platform-channel-handle=2668 /prefetch:1
+
+ProcessId       : 10980
+ParentProcessId : 13724
+CommandLine     : "C:\Users\Daemon\AppData\Local\Programs\Kimi\Kimi.exe" --type=renderer --user-data-dir="F:\Harnesses\kimi-probe-state-01" 
+                  --standard-schemes=app,kimi-preview,kimi-pdf,kimi-science,kimi-media,kimi-model,kimi-attach,daimon-widget-resource,daimon-resource,kimi-widget 
+                  --secure-schemes=app,kimi-preview,kimi-pdf,kimi-science,kimi-media,kimi-model,kimi-attach,daimon-widget-resource,daimon-resource,kimi-widget,sentry-ipc --bypasscsp-schemes=sentry-ipc 
+                  --cors-schemes=app,kimi-preview,kimi-pdf,kimi-science,kimi-media,kimi-model,daimon-widget-resource,sentry-ipc 
+                  --fetch-schemes=app,kimi-preview,kimi-pdf,kimi-science,kimi-media,kimi-model,kimi-attach,daimon-widget-resource,daimon-resource,sentry-ipc --service-worker-schemes=app 
+                  --streaming-schemes=app,kimi-preview,kimi-pdf,kimi-science,kimi-media,kimi-model,kimi-attach,daimon-widget-resource,daimon-resource,kimi-widget --app-user-model-id=com.moonshot.kimichat 
+                  --app-path="C:\Users\Daemon\AppData\Local\Programs\Kimi\resources\app.asar" --no-sandbox --no-zygote --disable-gpu-compositing --video-capture-use-gpu-memory-buffer --lang=en-US --device-scale-factor=1.25 --num-raster-threads=4 
+                  --enable-main-frame-before-activation --renderer-client-id=5 --time-ticks-at-unix-epoch=-1796282361292380 --launch-time-ticks=72774663232 --field-trial-handle=1960,i,2428720925817073617,15491155265047432816,262144 
+                  --enable-features=DocumentPolicyIncludeJSCallStacksInCrashReports,PdfUseShowSaveFilePicker,WebMCPTesting 
+                  --disable-features=DropInputEventsWhilePaintHolding,LocalNetworkAccessChecks,NetworkServiceSandbox,ScreenAIOCREnabled,SpareRendererForSitePerProcess,TraceSiteInstanceGetProcessCreation --variations-seed-version 
+                  --pseudonymization-salt-handle=1964,i,6670408615500589889,12558248416247730021,4 --trace-process-track-uuid=3190708990997080739 --mojo-platform-channel-handle=3596 /prefetch:1
+
+ProcessId       : 18800
+ParentProcessId : 13724
+CommandLine     : "C:\Users\Daemon\AppData\Local\Programs\Kimi\Kimi.exe" --type=renderer --user-data-dir="F:\Harnesses\kimi-probe-state-01" 
+                  --standard-schemes=app,kimi-preview,kimi-pdf,kimi-science,kimi-media,kimi-model,kimi-attach,daimon-widget-resource,daimon-resource,kimi-widget 
+                  --secure-schemes=app,kimi-preview,kimi-pdf,kimi-science,kimi-media,kimi-model,kimi-attach,daimon-widget-resource,daimon-resource,kimi-widget,sentry-ipc --bypasscsp-schemes=sentry-ipc 
+                  --cors-schemes=app,kimi-preview,kimi-pdf,kimi-science,kimi-media,kimi-model,daimon-widget-resource,sentry-ipc 
+                  --fetch-schemes=app,kimi-preview,kimi-pdf,kimi-science,kimi-media,kimi-model,kimi-attach,daimon-widget-resource,daimon-resource,sentry-ipc --service-worker-schemes=app 
+                  --streaming-schemes=app,kimi-preview,kimi-pdf,kimi-science,kimi-media,kimi-model,kimi-attach,daimon-widget-resource,daimon-resource,kimi-widget --app-user-model-id=com.moonshot.kimichat 
+                  --app-path="C:\Users\Daemon\AppData\Local\Programs\Kimi\resources\app.asar" --no-sandbox --no-zygote --disable-gpu-compositing --video-capture-use-gpu-memory-buffer --lang=en-US --device-scale-factor=1.25 --num-raster-threads=4 
+                  --enable-main-frame-before-activation --renderer-client-id=6 --time-ticks-at-unix-epoch=-1796282361292380 --launch-time-ticks=72774681010 --field-trial-handle=1960,i,2428720925817073617,15491155265047432816,262144 
+                  --enable-features=DocumentPolicyIncludeJSCallStacksInCrashReports,PdfUseShowSaveFilePicker,WebMCPTesting 
+                  --disable-features=DropInputEventsWhilePaintHolding,LocalNetworkAccessChecks,NetworkServiceSandbox,ScreenAIOCREnabled,SpareRendererForSitePerProcess,TraceSiteInstanceGetProcessCreation --variations-seed-version 
+                  --pseudonymization-salt-handle=1964,i,6670408615500589889,12558248416247730021,4 --trace-process-track-uuid=3190708991934122588 --mojo-platform-channel-handle=3704 /prefetch:1
+
+ProcessId       : 19248
+ParentProcessId : 13724
+CommandLine     : "C:\Users\Daemon\AppData\Local\Programs\Kimi\Kimi.exe" --type=renderer --user-data-dir="F:\Harnesses\kimi-probe-state-01" 
+                  --standard-schemes=app,kimi-preview,kimi-pdf,kimi-science,kimi-media,kimi-model,kimi-attach,daimon-widget-resource,daimon-resource,kimi-widget 
+                  --secure-schemes=app,kimi-preview,kimi-pdf,kimi-science,kimi-media,kimi-model,kimi-attach,daimon-widget-resource,daimon-resource,kimi-widget,sentry-ipc --bypasscsp-schemes=sentry-ipc 
+                  --cors-schemes=app,kimi-preview,kimi-pdf,kimi-science,kimi-media,kimi-model,daimon-widget-resource,sentry-ipc 
+                  --fetch-schemes=app,kimi-preview,kimi-pdf,kimi-science,kimi-media,kimi-model,kimi-attach,daimon-widget-resource,daimon-resource,sentry-ipc --service-worker-schemes=app 
+                  --streaming-schemes=app,kimi-preview,kimi-pdf,kimi-science,kimi-media,kimi-model,kimi-attach,daimon-widget-resource,daimon-resource,kimi-widget --app-user-model-id=com.moonshot.kimichat 
+                  --app-path="C:\Users\Daemon\AppData\Local\Programs\Kimi\resources\app.asar" --no-sandbox --no-zygote --disable-gpu-compositing --video-capture-use-gpu-memory-buffer --lang=en-US --device-scale-factor=1.25 --num-raster-threads=4 
+                  --enable-main-frame-before-activation --renderer-client-id=7 --time-ticks-at-unix-epoch=-1796282361292380 --launch-time-ticks=72774709681 --field-trial-handle=1960,i,2428720925817073617,15491155265047432816,262144 
+                  --enable-features=DocumentPolicyIncludeJSCallStacksInCrashReports,PdfUseShowSaveFilePicker,WebMCPTesting 
+                  --disable-features=DropInputEventsWhilePaintHolding,LocalNetworkAccessChecks,NetworkServiceSandbox,ScreenAIOCREnabled,SpareRendererForSitePerProcess,TraceSiteInstanceGetProcessCreation --variations-seed-version 
+                  --pseudonymization-salt-handle=1964,i,6670408615500589889,12558248416247730021,4 --trace-process-track-uuid=3190708992871164437 --mojo-platform-channel-handle=3708 /prefetch:1
+
+ProcessId       : 11584
+ParentProcessId : 13724
+CommandLine     : "C:\Users\Daemon\AppData\Local\Programs\Kimi\Kimi.exe" --type=utility --utility-sub-type=video_capture.mojom.VideoCaptureService --lang=en-US --service-sandbox-type=none --user-data-dir="F:\Harnesses\kimi-probe-state-01" 
+                  --standard-schemes=app,kimi-preview,kimi-pdf,kimi-science,kimi-media,kimi-model,kimi-attach,daimon-widget-resource,daimon-resource,kimi-widget 
+                  --secure-schemes=app,kimi-preview,kimi-pdf,kimi-science,kimi-media,kimi-model,kimi-attach,daimon-widget-resource,daimon-resource,kimi-widget,sentry-ipc --bypasscsp-schemes=sentry-ipc 
+                  --cors-schemes=app,kimi-preview,kimi-pdf,kimi-science,kimi-media,kimi-model,daimon-widget-resource,sentry-ipc 
+                  --fetch-schemes=app,kimi-preview,kimi-pdf,kimi-science,kimi-media,kimi-model,kimi-attach,daimon-widget-resource,daimon-resource,sentry-ipc --service-worker-schemes=app 
+                  --streaming-schemes=app,kimi-preview,kimi-pdf,kimi-science,kimi-media,kimi-model,kimi-attach,daimon-widget-resource,daimon-resource,kimi-widget --field-trial-handle=1960,i,2428720925817073617,15491155265047432816,262144 
+                  --enable-features=DocumentPolicyIncludeJSCallStacksInCrashReports,PdfUseShowSaveFilePicker,WebMCPTesting 
+                  --disable-features=DropInputEventsWhilePaintHolding,LocalNetworkAccessChecks,NetworkServiceSandbox,ScreenAIOCREnabled,SpareRendererForSitePerProcess,TraceSiteInstanceGetProcessCreation --variations-seed-version 
+                  --pseudonymization-salt-handle=1964,i,6670408615500589889,12558248416247730021,4 --trace-process-track-uuid=3190708995682289984 --mojo-platform-channel-handle=5032 /prefetch:14
+
+ProcessId       : 9696
+ParentProcessId : 13724
+CommandLine     : "C:\Users\Daemon\AppData\Local\Programs\Kimi\Kimi.exe" --type=utility --utility-sub-type=audio.mojom.AudioService --lang=en-US --service-sandbox-type=audio --user-data-dir="F:\Harnesses\kimi-probe-state-01" 
+                  --standard-schemes=app,kimi-preview,kimi-pdf,kimi-science,kimi-media,kimi-model,kimi-attach,daimon-widget-resource,daimon-resource,kimi-widget 
+                  --secure-schemes=app,kimi-preview,kimi-pdf,kimi-science,kimi-media,kimi-model,kimi-attach,daimon-widget-resource,daimon-resource,kimi-widget,sentry-ipc --bypasscsp-schemes=sentry-ipc 
+                  --cors-schemes=app,kimi-preview,kimi-pdf,kimi-science,kimi-media,kimi-model,daimon-widget-resource,sentry-ipc 
+                  --fetch-schemes=app,kimi-preview,kimi-pdf,kimi-science,kimi-media,kimi-model,kimi-attach,daimon-widget-resource,daimon-resource,sentry-ipc --service-worker-schemes=app 
+                  --streaming-schemes=app,kimi-preview,kimi-pdf,kimi-science,kimi-media,kimi-model,kimi-attach,daimon-widget-resource,daimon-resource,kimi-widget --field-trial-handle=1960,i,2428720925817073617,15491155265047432816,262144 
+                  --enable-features=DocumentPolicyIncludeJSCallStacksInCrashReports,PdfUseShowSaveFilePicker,WebMCPTesting 
+                  --disable-features=DropInputEventsWhilePaintHolding,LocalNetworkAccessChecks,NetworkServiceSandbox,ScreenAIOCREnabled,SpareRendererForSitePerProcess,TraceSiteInstanceGetProcessCreation --variations-seed-version 
+                  --pseudonymization-salt-handle=1964,i,6670408615500589889,12558248416247730021,4 --trace-process-track-uuid=3190708994745248135 --mojo-platform-channel-handle=5048 /prefetch:12
+
+
+
+

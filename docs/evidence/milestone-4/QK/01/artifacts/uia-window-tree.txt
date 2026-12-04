@@ -1,0 +1,16 @@
+Top-level windows for PID 13724: 1
+WINDOW name=[Kimi] class=Chrome_WidgetWin_1 id=
+Total elements: 13
+type=ControlType.Window name=[Kimi] class=Chrome_WidgetWin_1 id=[]
+type=ControlType.Pane name=[Kimi] class=RootView id=[]
+type=ControlType.Pane name=[] class=NonClientView id=[]
+type=ControlType.Pane name=[] class=WinFrameView id=[]
+type=ControlType.Pane name=[] class=WinCaptionButtonContainer id=[]
+type=ControlType.Button name=[Minimize] class=WinCaptionButton id=[]
+type=ControlType.Button name=[Maximize] class=WinCaptionButton id=[]
+type=ControlType.Button name=[Close] class=WinCaptionButton id=[]
+type=ControlType.Pane name=[] class=ClientView id=[]
+type=ControlType.Pane name=[] class=View id=[]
+type=ControlType.Pane name=[] class=View id=[]
+type=ControlType.Pane name=[] class=View id=[]
+type=ControlType.Pane name=[] class=View id=[]
