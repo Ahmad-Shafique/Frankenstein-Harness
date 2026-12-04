@@ -1,6 +1,6 @@
 # Milestone 4 assignment ledger
 
-**M4-plan-r3 · planning only.** Zero active claims. On an authorized build, one integration owner issues assignments against the [parallel work cards](../MILESTONE-4-PARALLEL.md). Record the owner and authoritative checkout or exchange location here when dispatch starts. Workers write their own attempt receipts and return them to that owner.
+**M4-plan-r4 · planning only.** Zero active claims. On an authorized build, one integration owner issues assignments against the [parallel work cards](../MILESTONE-4-PARALLEL.md). Record the owner and authoritative checkout or exchange location here when dispatch starts. Workers write their own attempt receipts and return them to that owner.
 
 | Card / attempt | Actual assignee and host | Base SHA / contract SHA | Branch or bundle / reserved paths and device | State / tested SHA / integrated SHA | Receipt / blocker / next check |
 |---|---|---|---|---|---|

@@ -1,6 +1,6 @@
 # Milestone 4 parallel assignments
 
-**M4-plan-r3 · 4 December 2026 · planning only.** Use this dispatch sheet when the user asks to build. A card can go to Luna, GLM, Claude, DeepSeek, Codex or another assistant. The model doing the engineering is independent of the five harnesses the product must connect. One integration owner coordinates branches, shared files and acceptance. The [runbook](MILESTONE-4-RUNBOOK.md) defines the full demonstrations and the [register](MILESTONE-4.md#acceptance-register) owns release sign-off.
+**M4-plan-r4 · 4 December 2026 · planning only.** Use this dispatch sheet when the user asks to build. A card can go to Luna, GLM, Claude, DeepSeek, Codex or another assistant. The model doing the engineering is independent of the five harnesses the product must connect. One integration owner coordinates branches, shared files and acceptance. The [runbook](MILESTONE-4-RUNBOOK.md) defines the full demonstrations and the [register](MILESTONE-4.md#acceptance-register) owns release sign-off.
 
 ## First assignments
 
@@ -57,7 +57,7 @@ After K0 merges, **B1, H1, D1, D2 and D3** can start independently. **D4/D5** ad
 
 ## Prompt for any worker
 
-> Implement **<card>**, attempt **<attempt>**, at **<integration SHA>** under M4-plan-r3. Read AGENTS.md, your row in docs/MILESTONE-4-PARALLEL.md, its runbook slice and the linked acceptance rows. Use your assigned checkout and write areas. Reuse pinned T3 source. Run the smallest check that demonstrates the card through its normal entry point, capture actual commands, results, tested SHA, shared-file requests and the next check under docs/evidence/milestone-4/<card>/<attempt>/. Return the branch or bundle to the integration owner. If one live check is blocked, record its missing prerequisite and finish the independent proof.
+> Implement **<card>**, attempt **<attempt>**, at **<integration SHA>** under M4-plan-r4. Read AGENTS.md, your row in docs/MILESTONE-4-PARALLEL.md, its runbook slice and the linked acceptance rows. Use your assigned checkout and write areas. Reuse pinned T3 source. Run the smallest check that demonstrates the card through its normal entry point, capture actual commands, results, tested SHA, shared-file requests and the next check under docs/evidence/milestone-4/<card>/<attempt>/. Return the branch or bundle to the integration owner. If one live check is blocked, record its missing prerequisite and finish the independent proof.
 
 On a future authorized build, the integration owner can provision a local worktree with the following PowerShell example. Use the same naming pattern for any card. The base must be the exact commit recorded in its issued claim.
 
