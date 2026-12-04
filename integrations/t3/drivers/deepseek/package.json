@@ -1,0 +1,9 @@
+{
+  "name": "@custom-harness/m4-deepseek-driver",
+  "private": true,
+  "type": "module",
+  "description": "M4 D3 binding to T3's pinned ACP Registry driver and local dsh ACP profile.",
+  "scripts": {
+    "test": "node run-vector-tests.mjs"
+  }
+}
