@@ -6,10 +6,11 @@ Design, aesthetics and ease of use lead the milestone. Follow the [Android sourc
 
 ## M4 second resumption · 4 December 2026
 
-- **Identity:** local `main`, integrated tip `766643c` (merge of `m4/D1-01`). ZCode direct mode; per user directive this coordinator does not capture other workers' active claims (C1/02, N1/02, D2/01 untouched with their owners) and dispatched no executor threads.
+- **Identity:** local `main`, integrated tip `b574fe8` (merges of `m4/D1-01` at `766643c` and `m4/D2-01` at `b574fe8`). ZCode direct mode; per user directive this coordinator does not capture other workers' active claims (C1/02, N1/02 untouched with their owners) and dispatched no executor threads. D2/01 is a ZCode-side claim resumed by this coordinator from its recovery checkpoint.
 - **D1/01 integrated:** [attempt receipt](evidence/milestone-4/D1/01/attempt-1.md) — offline K0 vectors **9/9** on integrated main (ninth vector adds the runbook `interrupt` step); wire names verified against vendor pin `9b669552`. M4-06 remains open: no `codex app-server` binary is locatable on this host despite `C:\Users\Daemon\.codex\auth.json`; retry when one is installed under `F:\Tools`.
+- **D2/01 integrated:** [attempt-2 receipt](evidence/milestone-4/D2/01/attempt-2.md) — offline driver journey vectors **6/6** on integrated main (identifiers, routing, cursor replay/gap resync, idempotent permission decisions, resume-by-native-session-id, interrupt); replay-effect mutant killed; preserved `driver.ts`/`transport.ts` committed. M4-07 remains open: Claude Code CLI 2.1.336 is installed under `F:\Tools\node` but signed out (`claude auth status` → `loggedIn: false`); one-time interactive sign-in unblocks the live journey.
 - **Environment:** ADB server now starts (`adb devices` lists none attached); WHPX acceleration reports installed and usable; `ch-api36` AVD present under `F:\Tools\android-sdk\.android\avd` — set `ANDROID_AVD_HOME` to that path for emulator tooling. No cold boot yet.
-- **Claims:** C1/02 (narrow composer) and N1/02 (signed APK) remain in progress with their owners; main shows no reserved-path drift under either claim. Next review items unchanged apart from D1 above: [ledger](checkpoints/M4-ASSIGNMENTS.md#next-review).
+- **Claims:** C1/02 (narrow composer) and N1/02 (signed APK) remain in progress with their owners; main shows no reserved-path drift under either claim. Next review items unchanged apart from D1/D2 above: [ledger](checkpoints/M4-ASSIGNMENTS.md#next-review).
 
 ## M4 resume checkpoint · 4 December 2026
 
