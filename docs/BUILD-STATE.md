@@ -12,7 +12,8 @@ Design, aesthetics and ease of use lead the milestone. Follow the [Android sourc
 - **Integrated checks:** `--m4-threads` 51/51, `--m4-reading` 34/34, `--m4-contracts` 502/502, `--m4-environments` 74/74, focused Sessions 16/16, and Android UI 47/47. The focused Sessions manifest is `artifacts/evidence/M0/0d81ecc88ef141caaab2afe9acc47cc8/manifest.json`.
 - **Worktree isolation:** focused GitChanges 14/14 PASS on the current main tree. Manifest: `artifacts/evidence/M0/611ebd5532d84f5d80fa39ec721f52e2/manifest.json`.
 - **Limits:** ADB server startup failed; device presence is unknown. No Android APK, cold launch, live FCM, or complete desktop-to-phone pilot was established. The M4 acceptance register remains 0/20.
-- **Claims:** reconciled D1, D2 and D5; see the [assignment ledger](checkpoints/M4-ASSIGNMENTS.md#current-resumption--4-december-2026). D3/01 and N1/02 are dispatched in isolated worktrees from this baseline.
+- **Claims:** reconciled D1, D2 and D5; see the [assignment ledger](checkpoints/M4-ASSIGNMENTS.md#current-resumption--4-december-2026). D3/01 returned 8/8 offline vectors and is integrated at `5ad5356`; live DeepSeek evidence remains open. N1/02 is continuing the Android release build; D4/01 is active from its isolated `5ad5356` worktree. D1/D2 worktrees remain untouched.
+- **Visual retest:** C1's narrow capture [`review-narrow-420.png`](evidence/milestone-4/C1/01/captures/review-narrow-420.png) shows the composer recipient truncated and offline status clipped beneath the send affordance. M4-05 remains open; retest wrapping, scrolling, keyboard and large-text states on the packaged candidate.
 - **Receipt:** [coordinator verification](evidence/milestone-4/COORDINATOR/attempt-1.md).
 
 **Milestone 1 is complete.** The [final evidence and acceptance index](evidence/milestone-1/README.md) record 14/14 original requirements and 2/2 supporting items on edf6341. Earlier entries below record the state at the time of each slice.
