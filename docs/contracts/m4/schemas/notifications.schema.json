@@ -1,0 +1,343 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://custom-harness.local/contracts/m4/v1/notifications.schema.json",
+  "title": "M4/1 Area 6: Notification Preferences, Lock-Screen Privacy, Deep Links, and Suppression",
+  "description": "Three independent alert preferences (questions, approvals, completed work), generic lock-screen preview hiding project details, authorized deep-link resolution, and duplicate/stale/revoked suppression.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contractVersion",
+    "area",
+    "caseClass",
+    "fixtureId",
+    "description",
+    "input",
+    "expectation"
+  ],
+  "properties": {
+    "contractVersion": {
+      "$ref": "common.schema.json#/$defs/ContractVersion"
+    },
+    "area": {
+      "type": "string",
+      "const": "notifications"
+    },
+    "caseClass": {
+      "$ref": "common.schema.json#/$defs/CaseClass"
+    },
+    "fixtureId": {
+      "type": "string",
+      "minLength": 3
+    },
+    "description": {
+      "type": "string",
+      "minLength": 10
+    },
+    "input": {
+      "$ref": "#/$defs/NotificationsScenarioInput"
+    },
+    "expectation": {
+      "$ref": "#/$defs/NotificationsExpectation"
+    }
+  },
+  "$defs": {
+    "NotificationPreferences": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "questionsEnabled",
+        "approvalsEnabled",
+        "completedWorkEnabled",
+        "genericLockScreenPreview"
+      ],
+      "properties": {
+        "questionsEnabled": {
+          "type": "boolean"
+        },
+        "approvalsEnabled": {
+          "type": "boolean"
+        },
+        "completedWorkEnabled": {
+          "type": "boolean"
+        },
+        "genericLockScreenPreview": {
+          "type": "boolean"
+        }
+      }
+    },
+    "NotificationPayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "notificationId",
+        "dedupeKey",
+        "category",
+        "threadKey",
+        "accountId",
+        "eventSequence",
+        "lockScreenTitle",
+        "lockScreenBody",
+        "unlockedTitle",
+        "unlockedBody",
+        "containsProjectDetailsInLockScreen",
+        "deepLinkUri",
+        "issuedAt"
+      ],
+      "properties": {
+        "notificationId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "dedupeKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "category": {
+          "$ref": "common.schema.json#/$defs/NotificationCategory"
+        },
+        "threadKey": {
+          "$ref": "common.schema.json#/$defs/ThreadKey"
+        },
+        "accountId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "eventSequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "lockScreenTitle": {
+          "type": "string",
+          "minLength": 1
+        },
+        "lockScreenBody": {
+          "type": "string",
+          "minLength": 1
+        },
+        "unlockedTitle": {
+          "type": "string",
+          "minLength": 1
+        },
+        "unlockedBody": {
+          "type": "string",
+          "minLength": 1
+        },
+        "containsProjectDetailsInLockScreen": {
+          "type": "boolean"
+        },
+        "deepLinkUri": {
+          "type": "string",
+          "pattern": "^customharness://thread/[^/]+/[^/?#]+(\\?.*)?$"
+        },
+        "issuedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "targetCompletionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "targetDecisionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "NotificationDispatchContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "hostOwnerAccountId",
+        "recipientActor",
+        "preferences",
+        "deliveredDedupeKeys",
+        "currentThreadGroup",
+        "currentPendingDecisionIds",
+        "currentThreadSequence"
+      ],
+      "properties": {
+        "hostOwnerAccountId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "recipientActor": {
+          "$ref": "common.schema.json#/$defs/ActorContext"
+        },
+        "preferences": {
+          "$ref": "#/$defs/NotificationPreferences"
+        },
+        "deliveredDedupeKeys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "currentThreadGroup": {
+          "$ref": "common.schema.json#/$defs/ThreadGroup"
+        },
+        "currentPendingDecisionIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "currentThreadSequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "currentLatestCompletionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "currentReviewedCompletionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "isTapResolution": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "NotificationResolution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "lockScreenPrivacyPreserved",
+        "preservesUnreadAnchor",
+        "createsDuplicateAction",
+        "requiresAuthCheck"
+      ],
+      "properties": {
+        "action": {
+          "$ref": "common.schema.json#/$defs/NotificationAction"
+        },
+        "resolvedThreadKey": {
+          "oneOf": [
+            {
+              "$ref": "common.schema.json#/$defs/ThreadKey"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "resolvedGroup": {
+          "oneOf": [
+            {
+              "$ref": "common.schema.json#/$defs/ThreadGroup"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "resolvedSequence": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "lockScreenPrivacyPreserved": {
+          "type": "boolean"
+        },
+        "preservesUnreadAnchor": {
+          "type": "boolean"
+        },
+        "createsDuplicateAction": {
+          "type": "boolean",
+          "const": false
+        },
+        "requiresAuthCheck": {
+          "type": "boolean"
+        },
+        "suppressReason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "NotificationCase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "caseId",
+        "context",
+        "payload"
+      ],
+      "properties": {
+        "caseId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "context": {
+          "$ref": "#/$defs/NotificationDispatchContext"
+        },
+        "payload": {
+          "$ref": "#/$defs/NotificationPayload"
+        }
+      }
+    },
+    "NotificationCaseExpectation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "caseId",
+        "resolution"
+      ],
+      "properties": {
+        "caseId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "resolution": {
+          "$ref": "#/$defs/NotificationResolution"
+        }
+      }
+    },
+    "NotificationsScenarioInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cases"
+      ],
+      "properties": {
+        "cases": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/NotificationCase"
+          }
+        }
+      }
+    },
+    "NotificationsExpectation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "caseExpectations"
+      ],
+      "properties": {
+        "caseExpectations": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/NotificationCaseExpectation"
+          }
+        }
+      }
+    }
+  }
+}

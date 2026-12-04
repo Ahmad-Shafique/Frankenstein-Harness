@@ -1,0 +1,268 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://custom-harness.local/contracts/m4/v1/common.schema.json",
+  "title": "M4/1 Common Contract Primitives",
+  "description": "Shared identifiers, actors, enums, and value objects for Milestone 4 contracts v1 (M4/1).",
+  "$defs": {
+    "ContractVersion": {
+      "type": "string",
+      "const": "M4/1"
+    },
+    "ContractArea": {
+      "type": "string",
+      "enum": [
+        "identifiers",
+        "capabilities",
+        "cursor",
+        "idempotency",
+        "review",
+        "notifications"
+      ]
+    },
+    "CaseClass": {
+      "type": "string",
+      "enum": [
+        "active",
+        "completion",
+        "stale",
+        "duplicate",
+        "denied"
+      ]
+    },
+    "HarnessKind": {
+      "type": "string",
+      "enum": [
+        "codex",
+        "claude_code",
+        "deepseek_harness",
+        "kimi_desktop",
+        "zcode"
+      ]
+    },
+    "SessionOwnership": {
+      "type": "string",
+      "enum": [
+        "managed",
+        "attached_desktop"
+      ]
+    },
+    "HostConnectionStatus": {
+      "type": "string",
+      "enum": [
+        "online",
+        "offline",
+        "reconnecting",
+        "unauthorized"
+      ]
+    },
+    "CapabilityStatus": {
+      "type": "string",
+      "enum": [
+        "available",
+        "unavailable"
+      ]
+    },
+    "HarnessCapability": {
+      "type": "string",
+      "enum": [
+        "start_session",
+        "attach_desktop_session",
+        "submit_turn",
+        "stream_events",
+        "approval_decision",
+        "interrupt",
+        "resume_session",
+        "model_switch_next_turn",
+        "cross_harness_handoff"
+      ]
+    },
+    "BridgeStatus": {
+      "type": "string",
+      "enum": [
+        "ready",
+        "starting",
+        "stopped",
+        "degraded"
+      ]
+    },
+    "ThreadGroup": {
+      "type": "string",
+      "enum": [
+        "needs_attention",
+        "working",
+        "settled"
+      ]
+    },
+    "AttentionReason": {
+      "type": "string",
+      "enum": [
+        "approval_needed",
+        "question",
+        "recovery_decision",
+        "ready_for_review"
+      ]
+    },
+    "TerminalStatus": {
+      "type": "string",
+      "enum": [
+        "completed",
+        "stopped",
+        "denied",
+        "failed"
+      ]
+    },
+    "ReplayStatus": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "up_to_date",
+        "gap_detected",
+        "resync_required",
+        "denied"
+      ]
+    },
+    "ReconcileStatus": {
+      "type": "string",
+      "enum": [
+        "none",
+        "reconciliation_required",
+        "resync_required",
+        "reconciled"
+      ]
+    },
+    "CommandKind": {
+      "type": "string",
+      "enum": [
+        "submit_turn",
+        "approve_decision",
+        "deny_decision",
+        "interrupt",
+        "switch_model",
+        "mark_reviewed_and_settle",
+        "request_changes",
+        "undo_settlement",
+        "update_read_position",
+        "resync_thread"
+      ]
+    },
+    "CommandOutcome": {
+      "type": "string",
+      "enum": [
+        "applied",
+        "replayed",
+        "rejected_stale",
+        "rejected_denied",
+        "rejected_unavailable",
+        "reconciliation_pending"
+      ]
+    },
+    "NotificationCategory": {
+      "type": "string",
+      "enum": [
+        "question",
+        "approval",
+        "completed_work"
+      ]
+    },
+    "NotificationAction": {
+      "type": "string",
+      "enum": [
+        "deliver",
+        "suppress_disabled",
+        "suppress_duplicate",
+        "suppress_stale",
+        "suppress_revoked",
+        "open_thread_current_state",
+        "require_reauth",
+        "refuse_denied"
+      ]
+    },
+    "ThreadKey": {
+      "type": "object",
+      "description": "Composite thread key = (environmentId, localThreadId). Neither field may be omitted.",
+      "additionalProperties": false,
+      "required": [
+        "environmentId",
+        "localThreadId"
+      ],
+      "properties": {
+        "environmentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "localThreadId": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "ActorContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "accountId",
+        "clientId",
+        "deviceLabel"
+      ],
+      "properties": {
+        "accountId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "clientId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "deviceLabel": {
+          "type": "string",
+          "minLength": 1
+        },
+        "viewerTokenId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "viewerRevoked": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "ReadPosition": {
+      "type": "object",
+      "description": "Account-scoped last visibly read sequence per (accountId, environmentId, localThreadId); independent of transport cursor and review acknowledgement.",
+      "additionalProperties": false,
+      "required": [
+        "accountId",
+        "threadKey",
+        "lastReadEventSequence",
+        "updatedAt"
+      ],
+      "properties": {
+        "accountId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "threadKey": {
+          "$ref": "#/$defs/ThreadKey"
+        },
+        "lastReadEventSequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unseenAnchorSequence": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    }
+  }
+}

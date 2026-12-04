@@ -1,0 +1,267 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://custom-harness.local/contracts/m4/v1/idempotency.schema.json",
+  "title": "M4/1 Area 4: Command Idempotency and Settled Receipt Replay",
+  "description": "Command envelope keyed by commandId, settled receipt deduplication on retry with zero second effect, concurrency fence enforcement, and viewer revocation refusal.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contractVersion",
+    "area",
+    "caseClass",
+    "fixtureId",
+    "description",
+    "input",
+    "expectation"
+  ],
+  "properties": {
+    "contractVersion": {
+      "$ref": "common.schema.json#/$defs/ContractVersion"
+    },
+    "area": {
+      "type": "string",
+      "const": "idempotency"
+    },
+    "caseClass": {
+      "$ref": "common.schema.json#/$defs/CaseClass"
+    },
+    "fixtureId": {
+      "type": "string",
+      "minLength": 3
+    },
+    "description": {
+      "type": "string",
+      "minLength": 10
+    },
+    "input": {
+      "$ref": "#/$defs/IdempotencyScenarioInput"
+    },
+    "expectation": {
+      "$ref": "#/$defs/IdempotencyExpectation"
+    }
+  },
+  "$defs": {
+    "CommandEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "commandId",
+        "threadKey",
+        "actor",
+        "kind",
+        "issuedAt"
+      ],
+      "properties": {
+        "contractVersion": {
+          "$ref": "common.schema.json#/$defs/ContractVersion"
+        },
+        "commandId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "threadKey": {
+          "$ref": "common.schema.json#/$defs/ThreadKey"
+        },
+        "actor": {
+          "$ref": "common.schema.json#/$defs/ActorContext"
+        },
+        "kind": {
+          "$ref": "common.schema.json#/$defs/CommandKind"
+        },
+        "issuedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expectedCompletionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "expectedDecisionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "expectedSequence": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "payload": {
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      }
+    },
+    "CommandReceipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "commandId",
+        "receiptId",
+        "threadKey",
+        "outcome",
+        "deduplicated",
+        "effectApplied",
+        "originalCommandId",
+        "appliedAt"
+      ],
+      "properties": {
+        "commandId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "receiptId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "threadKey": {
+          "$ref": "common.schema.json#/$defs/ThreadKey"
+        },
+        "outcome": {
+          "$ref": "common.schema.json#/$defs/CommandOutcome"
+        },
+        "deduplicated": {
+          "type": "boolean"
+        },
+        "effectApplied": {
+          "type": "boolean"
+        },
+        "originalCommandId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "appliedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "resultingGroup": {
+          "oneOf": [
+            {
+              "$ref": "common.schema.json#/$defs/ThreadGroup"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "resultingCursor": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "reasonCode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reasonDetail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "IdempotencyScenarioInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "hostOwnerAccountId",
+        "currentGroup",
+        "currentCursor",
+        "settledReceipts",
+        "incomingCommand",
+        "nextGeneratedReceiptId"
+      ],
+      "properties": {
+        "hostOwnerAccountId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "currentGroup": {
+          "$ref": "common.schema.json#/$defs/ThreadGroup"
+        },
+        "currentCursor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "settledReceipts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CommandReceipt"
+          }
+        },
+        "incomingCommand": {
+          "$ref": "#/$defs/CommandEnvelope"
+        },
+        "nextGeneratedReceiptId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "currentPendingDecisionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "currentLatestCompletionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "IdempotencyExpectation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "outcome",
+        "expectedReceiptId",
+        "deduplicated",
+        "effectApplied",
+        "resultingGroup",
+        "resultingCursor"
+      ],
+      "properties": {
+        "outcome": {
+          "$ref": "common.schema.json#/$defs/CommandOutcome"
+        },
+        "expectedReceiptId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "deduplicated": {
+          "type": "boolean"
+        },
+        "effectApplied": {
+          "type": "boolean"
+        },
+        "resultingGroup": {
+          "$ref": "common.schema.json#/$defs/ThreadGroup"
+        },
+        "resultingCursor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reasonCode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    }
+  }
+}

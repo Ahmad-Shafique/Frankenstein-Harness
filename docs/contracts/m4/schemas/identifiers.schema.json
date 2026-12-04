@@ -1,0 +1,331 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://custom-harness.local/contracts/m4/v1/identifiers.schema.json",
+  "title": "M4/1 Area 1: Thread, Host, and Native Identifiers",
+  "description": "Durable host/thread keys, native session/turn bindings, rename stability, duplicate-host disambiguation, and legacy read-only archive preservation.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contractVersion",
+    "area",
+    "caseClass",
+    "fixtureId",
+    "description",
+    "input",
+    "expectation"
+  ],
+  "properties": {
+    "contractVersion": {
+      "$ref": "common.schema.json#/$defs/ContractVersion"
+    },
+    "area": {
+      "type": "string",
+      "const": "identifiers"
+    },
+    "caseClass": {
+      "$ref": "common.schema.json#/$defs/CaseClass"
+    },
+    "fixtureId": {
+      "type": "string",
+      "minLength": 3
+    },
+    "description": {
+      "type": "string",
+      "minLength": 10
+    },
+    "input": {
+      "$ref": "#/$defs/IdentifiersScenarioInput"
+    },
+    "expectation": {
+      "$ref": "#/$defs/IdentifiersExpectation"
+    }
+  },
+  "$defs": {
+    "HostDescriptor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "environmentId",
+        "friendlyName",
+        "displayLabel",
+        "isCurrentDevice",
+        "ownerAccountId",
+        "connectionStatus"
+      ],
+      "properties": {
+        "environmentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "friendlyName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "disambiguator": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "displayLabel": {
+          "type": "string",
+          "minLength": 1
+        },
+        "isCurrentDevice": {
+          "type": "boolean"
+        },
+        "ownerAccountId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "connectionStatus": {
+          "$ref": "common.schema.json#/$defs/HostConnectionStatus"
+        },
+        "lastSeenAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        }
+      }
+    },
+    "ExecutionSegmentBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "segmentId",
+        "harnessInstanceId",
+        "harnessKind",
+        "accountRef",
+        "sessionOwnership",
+        "nativeSessionId",
+        "segmentStartSequence",
+        "segmentCursor"
+      ],
+      "properties": {
+        "segmentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "harnessInstanceId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "harnessKind": {
+          "$ref": "common.schema.json#/$defs/HarnessKind"
+        },
+        "accountRef": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sessionOwnership": {
+          "$ref": "common.schema.json#/$defs/SessionOwnership"
+        },
+        "nativeSessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "nativeTurnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "effectiveModelId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "segmentStartSequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "segmentCursor": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "ThreadIdentityRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "threadKey",
+        "workspacePath",
+        "title",
+        "ownerAccountId",
+        "activeSegment"
+      ],
+      "properties": {
+        "threadKey": {
+          "$ref": "common.schema.json#/$defs/ThreadKey"
+        },
+        "workspacePath": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ownerAccountId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "activeSegment": {
+          "$ref": "#/$defs/ExecutionSegmentBinding"
+        },
+        "priorSegments": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/ExecutionSegmentBinding"
+          }
+        },
+        "legacyReadOnly": {
+          "type": "boolean",
+          "default": false
+        },
+        "legacyRunId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "HostRenameEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "environmentId",
+        "previousFriendlyName",
+        "newFriendlyName",
+        "renamedAt"
+      ],
+      "properties": {
+        "environmentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "previousFriendlyName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "newFriendlyName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "renamedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "IdentifiersScenarioInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "hosts",
+        "threads",
+        "requestingActor",
+        "targetThreadKey"
+      ],
+      "properties": {
+        "hosts": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/HostDescriptor"
+          }
+        },
+        "threads": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/ThreadIdentityRecord"
+          }
+        },
+        "requestingActor": {
+          "$ref": "common.schema.json#/$defs/ActorContext"
+        },
+        "targetThreadKey": {
+          "$ref": "common.schema.json#/$defs/ThreadKey"
+        },
+        "renameEvent": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/HostRenameEvent"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "IdentifiersExpectation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "accessAllowed",
+        "expectedDisplayLabels",
+        "threadKeysDistinct",
+        "renamePreservesIds",
+        "legacyArchiveIsReadOnly"
+      ],
+      "properties": {
+        "accessAllowed": {
+          "type": "boolean"
+        },
+        "denialReasonCode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "expectedDisplayLabels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "threadKeysDistinct": {
+          "type": "boolean"
+        },
+        "renamePreservesIds": {
+          "type": "boolean"
+        },
+        "legacyArchiveIsReadOnly": {
+          "type": "boolean"
+        },
+        "resolvedThreadKey": {
+          "oneOf": [
+            {
+              "$ref": "common.schema.json#/$defs/ThreadKey"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "resolvedNativeSessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resolvedNativeTurnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    }
+  }
+}
