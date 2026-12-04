@@ -1,0 +1,145 @@
+{
+  "contractVersion": "M4/1",
+  "area": "notifications",
+  "caseClass": "active",
+  "fixtureId": "notifications.active.deliver-enabled-questions-and-approvals",
+  "description": "With questions and approvals enabled and completed-work disabled, a new approval question is delivered with a generic lock-screen preview and resolvable deep link; a completed-work alert on the same thread is withheld independently.",
+  "input": {
+    "cases": [
+      {
+        "caseId": "deliver-approval-question",
+        "context": {
+          "hostOwnerAccountId": "acct-owner-001",
+          "recipientActor": {
+            "accountId": "acct-owner-001",
+            "clientId": "client-phone-companion",
+            "deviceLabel": "Pixel 9",
+            "viewerTokenId": "vtok-400d",
+            "viewerRevoked": false
+          },
+          "preferences": {
+            "questionsEnabled": true,
+            "approvalsEnabled": true,
+            "completedWorkEnabled": false,
+            "genericLockScreenPreview": true
+          },
+          "deliveredDedupeKeys": [],
+          "currentThreadGroup": "needs_attention",
+          "currentPendingDecisionIds": [
+            "dec-0101"
+          ],
+          "currentThreadSequence": 30,
+          "currentLatestCompletionId": null,
+          "currentReviewedCompletionId": null,
+          "isTapResolution": false
+        },
+        "payload": {
+          "notificationId": "notif-0101",
+          "dedupeKey": "env-studio-7f3a/thread-0001/dec-0101",
+          "category": "approval",
+          "threadKey": {
+            "environmentId": "env-studio-7f3a",
+            "localThreadId": "thread-0001"
+          },
+          "accountId": "acct-owner-001",
+          "eventSequence": 30,
+          "lockScreenTitle": "Custom Harness",
+          "lockScreenBody": "A thread needs your approval.",
+          "unlockedTitle": "Approval needed on Billing CSV export",
+          "unlockedBody": "Approve writing invoices-2026-11.csv in billing-service?",
+          "containsProjectDetailsInLockScreen": false,
+          "deepLinkUri": "customharness://thread/env-studio-7f3a/thread-0001?decision=dec-0101",
+          "issuedAt": "2026-12-04T14:00:00.000Z",
+          "targetCompletionId": null,
+          "targetDecisionId": "dec-0101"
+        }
+      },
+      {
+        "caseId": "withhold-completed-work-when-disabled",
+        "context": {
+          "hostOwnerAccountId": "acct-owner-001",
+          "recipientActor": {
+            "accountId": "acct-owner-001",
+            "clientId": "client-phone-companion",
+            "deviceLabel": "Pixel 9",
+            "viewerTokenId": "vtok-400d",
+            "viewerRevoked": false
+          },
+          "preferences": {
+            "questionsEnabled": true,
+            "approvalsEnabled": true,
+            "completedWorkEnabled": false,
+            "genericLockScreenPreview": true
+          },
+          "deliveredDedupeKeys": [],
+          "currentThreadGroup": "needs_attention",
+          "currentPendingDecisionIds": [
+            "dec-0101"
+          ],
+          "currentThreadSequence": 31,
+          "currentLatestCompletionId": "comp-0101",
+          "currentReviewedCompletionId": null,
+          "isTapResolution": false
+        },
+        "payload": {
+          "notificationId": "notif-0102",
+          "dedupeKey": "env-studio-7f3a/thread-0001/comp-0101",
+          "category": "completed_work",
+          "threadKey": {
+            "environmentId": "env-studio-7f3a",
+            "localThreadId": "thread-0001"
+          },
+          "accountId": "acct-owner-001",
+          "eventSequence": 31,
+          "lockScreenTitle": "Custom Harness",
+          "lockScreenBody": "A thread finished its work.",
+          "unlockedTitle": "Ready for review on Billing CSV export",
+          "unlockedBody": "The regional billing export finished and is ready for review.",
+          "containsProjectDetailsInLockScreen": false,
+          "deepLinkUri": "customharness://thread/env-studio-7f3a/thread-0001?completion=comp-0101",
+          "issuedAt": "2026-12-04T14:01:00.000Z",
+          "targetCompletionId": "comp-0101",
+          "targetDecisionId": null
+        }
+      }
+    ]
+  },
+  "expectation": {
+    "caseExpectations": [
+      {
+        "caseId": "deliver-approval-question",
+        "resolution": {
+          "action": "deliver",
+          "resolvedThreadKey": {
+            "environmentId": "env-studio-7f3a",
+            "localThreadId": "thread-0001"
+          },
+          "resolvedGroup": "needs_attention",
+          "resolvedSequence": 30,
+          "lockScreenPrivacyPreserved": true,
+          "preservesUnreadAnchor": true,
+          "createsDuplicateAction": false,
+          "requiresAuthCheck": true,
+          "suppressReason": null
+        }
+      },
+      {
+        "caseId": "withhold-completed-work-when-disabled",
+        "resolution": {
+          "action": "suppress_disabled",
+          "resolvedThreadKey": {
+            "environmentId": "env-studio-7f3a",
+            "localThreadId": "thread-0001"
+          },
+          "resolvedGroup": "needs_attention",
+          "resolvedSequence": 31,
+          "lockScreenPrivacyPreserved": true,
+          "preservesUnreadAnchor": true,
+          "createsDuplicateAction": false,
+          "requiresAuthCheck": false,
+          "suppressReason": "preference_disabled"
+        }
+      }
+    ]
+  }
+}

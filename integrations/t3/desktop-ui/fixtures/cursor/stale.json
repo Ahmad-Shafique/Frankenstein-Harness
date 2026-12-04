@@ -1,0 +1,80 @@
+{
+  "contractVersion": "M4/1",
+  "area": "cursor",
+  "caseClass": "stale",
+  "fixtureId": "cursor.stale.gap-detected-triggers-resync-request",
+  "description": "A phone offline for hours replays from sequence 40 against a compacted stream whose earliest retained event is 101; the host reports gap_detected and returns a resync request from 101 while the client keeps its unsent draft and read position.",
+  "input": {
+    "hostOwnerAccountId": "acct-owner-001",
+    "earliestAvailableSequence": 101,
+    "latestSequence": 130,
+    "hostEvents": [
+      {
+        "threadKey": {
+          "environmentId": "env-studio-7f3a",
+          "localThreadId": "thread-0001"
+        },
+        "sequence": 101,
+        "segmentId": "seg-0009",
+        "eventKind": "resync_snapshot_begin",
+        "summary": "Compacted snapshot boundary after retention window.",
+        "recordedAt": "2026-12-04T12:00:00.000Z",
+        "nativeTurnId": null,
+        "completionId": null,
+        "decisionId": null
+      },
+      {
+        "threadKey": {
+          "environmentId": "env-studio-7f3a",
+          "localThreadId": "thread-0001"
+        },
+        "sequence": 102,
+        "segmentId": "seg-0009",
+        "eventKind": "turn_completed",
+        "summary": "Overnight refactor finished.",
+        "recordedAt": "2026-12-04T12:01:00.000Z",
+        "nativeTurnId": "native-codex-t-77de",
+        "completionId": "comp-0030",
+        "decisionId": null
+      }
+    ],
+    "request": {
+      "threadKey": {
+        "environmentId": "env-studio-7f3a",
+        "localThreadId": "thread-0001"
+      },
+      "actor": {
+        "accountId": "acct-owner-001",
+        "clientId": "client-phone-companion",
+        "deviceLabel": "Pixel 9",
+        "viewerTokenId": "vtok-400d",
+        "viewerRevoked": false
+      },
+      "clientLastSequence": 40,
+      "clientAppliedSequences": null,
+      "maxEvents": 100,
+      "hasUnsentLocalDraft": true
+    },
+    "readPosition": {
+      "accountId": "acct-owner-001",
+      "threadKey": {
+        "environmentId": "env-studio-7f3a",
+        "localThreadId": "thread-0001"
+      },
+      "lastReadEventSequence": 40,
+      "unseenAnchorSequence": 41,
+      "updatedAt": "2026-12-04T07:00:00.000Z"
+    }
+  },
+  "expectation": {
+    "status": "gap_detected",
+    "gapDetected": true,
+    "resyncRequested": true,
+    "preserveLocalDraft": true,
+    "freshEventsAppliedCount": 0,
+    "expectedFreshSequences": [],
+    "expectedNextCursor": 40,
+    "expectedUnchangedReadPosition": 40,
+    "denialReasonCode": null
+  }
+}

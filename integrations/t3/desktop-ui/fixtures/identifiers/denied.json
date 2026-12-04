@@ -1,0 +1,72 @@
+{
+  "contractVersion": "M4/1",
+  "area": "identifiers",
+  "caseClass": "denied",
+  "fixtureId": "identifiers.denied.legacy-archive-read-only-and-revoked-viewer",
+  "description": "A legacy M3 archived thread is opened read-only with its legacyRunId preserved, and a revoked viewer token is refused any thread resolution even for durable keys it previously could read.",
+  "input": {
+    "hosts": [
+      {
+        "environmentId": "env-studio-7f3a",
+        "friendlyName": "Studio PC",
+        "disambiguator": null,
+        "displayLabel": "Studio PC",
+        "isCurrentDevice": true,
+        "ownerAccountId": "acct-owner-001",
+        "connectionStatus": "online",
+        "lastSeenAt": "2026-12-04T10:05:00.000Z"
+      }
+    ],
+    "threads": [
+      {
+        "threadKey": {
+          "environmentId": "env-studio-7f3a",
+          "localThreadId": "archive-3f1c"
+        },
+        "workspacePath": "C:/work/billing-service",
+        "title": "Billing CSV export (M3 archive)",
+        "ownerAccountId": "acct-owner-001",
+        "activeSegment": {
+          "segmentId": "seg-legacy-0001",
+          "harnessInstanceId": "legacy-journal",
+          "harnessKind": "codex",
+          "accountRef": "acct-provider-codex",
+          "sessionOwnership": "managed",
+          "nativeSessionId": "legacy-run-8b21c",
+          "nativeTurnId": null,
+          "effectiveModelId": null,
+          "segmentStartSequence": 1,
+          "segmentCursor": 88
+        },
+        "priorSegments": null,
+        "legacyReadOnly": true,
+        "legacyRunId": "legacy-run-8b21c"
+      }
+    ],
+    "requestingActor": {
+      "accountId": "acct-owner-001",
+      "clientId": "client-tablet-companion",
+      "deviceLabel": "Old iPad",
+      "viewerTokenId": "vtok-999z",
+      "viewerRevoked": true
+    },
+    "targetThreadKey": {
+      "environmentId": "env-studio-7f3a",
+      "localThreadId": "archive-3f1c"
+    },
+    "renameEvent": null
+  },
+  "expectation": {
+    "accessAllowed": false,
+    "denialReasonCode": "viewer_revoked",
+    "expectedDisplayLabels": [
+      "Studio PC"
+    ],
+    "threadKeysDistinct": true,
+    "renamePreservesIds": true,
+    "legacyArchiveIsReadOnly": true,
+    "resolvedThreadKey": null,
+    "resolvedNativeSessionId": null,
+    "resolvedNativeTurnId": null
+  }
+}

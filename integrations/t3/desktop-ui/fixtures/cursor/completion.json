@@ -1,0 +1,98 @@
+{
+  "contractVersion": "M4/1",
+  "area": "cursor",
+  "caseClass": "completion",
+  "fixtureId": "cursor.completion.completion-event-carries-completion-id",
+  "description": "Replay after a completion delivers the turn_completed event carrying its completionId and nativeTurnId so every viewer can correlate the review item with the same root completion.",
+  "input": {
+    "hostOwnerAccountId": "acct-owner-001",
+    "earliestAvailableSequence": 1,
+    "latestSequence": 14,
+    "hostEvents": [
+      {
+        "threadKey": {
+          "environmentId": "env-studio-7f3a",
+          "localThreadId": "thread-0007"
+        },
+        "sequence": 12,
+        "segmentId": "seg-0002",
+        "eventKind": "turn_submitted",
+        "summary": "Follow-up: split export per region.",
+        "recordedAt": "2026-12-04T09:00:00.000Z",
+        "nativeTurnId": "native-codex-t-11c7",
+        "completionId": null,
+        "decisionId": null
+      },
+      {
+        "threadKey": {
+          "environmentId": "env-studio-7f3a",
+          "localThreadId": "thread-0007"
+        },
+        "sequence": 13,
+        "segmentId": "seg-0002",
+        "eventKind": "progress",
+        "summary": "Grouping invoices by region.",
+        "recordedAt": "2026-12-04T09:00:20.000Z",
+        "nativeTurnId": "native-codex-t-11c7",
+        "completionId": null,
+        "decisionId": null
+      },
+      {
+        "threadKey": {
+          "environmentId": "env-studio-7f3a",
+          "localThreadId": "thread-0007"
+        },
+        "sequence": 14,
+        "segmentId": "seg-0002",
+        "eventKind": "turn_completed",
+        "summary": "Regional exports ready for review.",
+        "recordedAt": "2026-12-04T09:00:40.000Z",
+        "nativeTurnId": "native-codex-t-11c7",
+        "completionId": "comp-0007",
+        "decisionId": null
+      }
+    ],
+    "request": {
+      "threadKey": {
+        "environmentId": "env-studio-7f3a",
+        "localThreadId": "thread-0007"
+      },
+      "actor": {
+        "accountId": "acct-owner-001",
+        "clientId": "client-desktop-shell",
+        "deviceLabel": "Studio PC",
+        "viewerTokenId": "vtok-200b",
+        "viewerRevoked": false
+      },
+      "clientLastSequence": 11,
+      "clientAppliedSequences": null,
+      "maxEvents": 100,
+      "hasUnsentLocalDraft": false
+    },
+    "readPosition": {
+      "accountId": "acct-owner-001",
+      "threadKey": {
+        "environmentId": "env-studio-7f3a",
+        "localThreadId": "thread-0007"
+      },
+      "lastReadEventSequence": 11,
+      "unseenAnchorSequence": 12,
+      "updatedAt": "2026-12-04T08:55:00.000Z"
+    }
+  },
+  "expectation": {
+    "status": "ok",
+    "gapDetected": false,
+    "resyncRequested": false,
+    "preserveLocalDraft": true,
+    "freshEventsAppliedCount": 3,
+    "expectedFreshSequences": [
+      12,
+      13,
+      14
+    ],
+    "expectedNextCursor": 14,
+    "expectedUnchangedReadPosition": 11,
+    "denialReasonCode": null
+  }
+}

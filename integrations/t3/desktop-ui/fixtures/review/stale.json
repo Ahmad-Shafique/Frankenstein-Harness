@@ -1,0 +1,200 @@
+{
+  "contractVersion": "M4/1",
+  "area": "review",
+  "caseClass": "stale",
+  "fixtureId": "review.stale.older-review-and-stale-undo-cannot-clear-newer-completion",
+  "description": "A delayed settle referencing an older completionId is rejected as stale without clearing the newer root completion; after settling and receiving a still newer completion, an undo targeting the old settlement is also rejected.",
+  "input": {
+    "initialState": {
+      "threadKey": {
+        "environmentId": "env-studio-7f3a",
+        "localThreadId": "thread-0102"
+      },
+      "hostOwnerAccountId": "acct-owner-001",
+      "activeWorkRunning": false,
+      "pendingApprovalIds": [],
+      "pendingQuestionIds": [],
+      "pendingRecoveryDecisionIds": [],
+      "recordedCompletions": [
+        {
+          "completionId": "comp-root-101",
+          "threadKey": {
+            "environmentId": "env-studio-7f3a",
+            "localThreadId": "thread-0102"
+          },
+          "segmentId": "seg-0102",
+          "nativeTurnId": "native-codex-t-101",
+          "isRootCompletion": true,
+          "terminalStatus": "completed",
+          "completedAt": "2026-12-04T13:15:00.000Z",
+          "summary": "First draft export.",
+          "changedFilesCount": 1,
+          "artifactsCount": 1,
+          "eventSequence": 40
+        },
+        {
+          "completionId": "comp-root-202",
+          "threadKey": {
+            "environmentId": "env-studio-7f3a",
+            "localThreadId": "thread-0102"
+          },
+          "segmentId": "seg-0102",
+          "nativeTurnId": "native-codex-t-202",
+          "isRootCompletion": true,
+          "terminalStatus": "completed",
+          "completedAt": "2026-12-04T13:18:00.000Z",
+          "summary": "Revised export with currency column.",
+          "changedFilesCount": 2,
+          "artifactsCount": 1,
+          "eventSequence": 48
+        }
+      ],
+      "currentCursor": 48,
+      "settledReceipts": [],
+      "latestRootCompletionId": "comp-root-202",
+      "reviewedCompletionId": null,
+      "activeSettlement": null,
+      "readPosition": null
+    },
+    "steps": [
+      {
+        "stepId": "step-1-stale-settle-older",
+        "actionType": "mark_reviewed_and_settle",
+        "actor": {
+          "accountId": "acct-owner-001",
+          "clientId": "client-phone-companion",
+          "deviceLabel": "Pixel 9",
+          "viewerTokenId": "vtok-400d",
+          "viewerRevoked": false
+        },
+        "commandId": "cmd-stale-1",
+        "timestamp": "2026-12-04T13:19:00.000Z",
+        "targetCompletionId": "comp-root-101",
+        "generatedReceiptId": "rcpt-stale-1",
+        "generatedSettlementId": "stl-unused"
+      },
+      {
+        "stepId": "step-2-valid-settle-202",
+        "actionType": "mark_reviewed_and_settle",
+        "actor": {
+          "accountId": "acct-owner-001",
+          "clientId": "client-desktop-shell",
+          "deviceLabel": "Studio PC",
+          "viewerTokenId": "vtok-200b",
+          "viewerRevoked": false
+        },
+        "commandId": "cmd-stale-2",
+        "timestamp": "2026-12-04T13:20:00.000Z",
+        "targetCompletionId": "comp-root-202",
+        "generatedReceiptId": "rcpt-stale-2",
+        "generatedSettlementId": "stl-0202"
+      },
+      {
+        "stepId": "step-3-newer-completion-303",
+        "actionType": "record_completion",
+        "actor": {
+          "accountId": "acct-owner-001",
+          "clientId": "host-coordinator",
+          "deviceLabel": "Studio PC",
+          "viewerTokenId": null,
+          "viewerRevoked": false
+        },
+        "commandId": "cmd-stale-3",
+        "timestamp": "2026-12-04T13:21:00.000Z",
+        "completion": {
+          "completionId": "comp-root-303",
+          "threadKey": {
+            "environmentId": "env-studio-7f3a",
+            "localThreadId": "thread-0102"
+          },
+          "segmentId": "seg-0102",
+          "nativeTurnId": "native-codex-t-303",
+          "isRootCompletion": true,
+          "terminalStatus": "completed",
+          "completedAt": "2026-12-04T13:21:00.000Z",
+          "summary": "Added tax summary footer.",
+          "changedFilesCount": 1,
+          "artifactsCount": 1,
+          "eventSequence": 55
+        },
+        "generatedReceiptId": "rcpt-stale-3"
+      },
+      {
+        "stepId": "step-4-stale-undo-0202",
+        "actionType": "undo_settlement",
+        "actor": {
+          "accountId": "acct-owner-001",
+          "clientId": "client-desktop-shell",
+          "deviceLabel": "Studio PC",
+          "viewerTokenId": "vtok-200b",
+          "viewerRevoked": false
+        },
+        "commandId": "cmd-stale-4",
+        "timestamp": "2026-12-04T13:21:05.000Z",
+        "targetCompletionId": "comp-root-202",
+        "targetSettlementId": "stl-0202",
+        "generatedReceiptId": "rcpt-stale-4"
+      }
+    ]
+  },
+  "expectation": {
+    "stepExpectations": [
+      {
+        "stepId": "step-1-stale-settle-older",
+        "outcome": "rejected_stale",
+        "deduplicated": false,
+        "effectApplied": false,
+        "resultingGroup": "needs_attention",
+        "resultingAttentionReason": "ready_for_review",
+        "resultingPendingReview": true,
+        "resultingPendingReviewCount": 1,
+        "resultingReviewedCompletionId": null,
+        "restartsNativeWork": false,
+        "expectedReceiptId": "rcpt-stale-1",
+        "reasonCode": "stale_completion_id"
+      },
+      {
+        "stepId": "step-2-valid-settle-202",
+        "outcome": "applied",
+        "deduplicated": false,
+        "effectApplied": true,
+        "resultingGroup": "settled",
+        "resultingAttentionReason": null,
+        "resultingPendingReview": false,
+        "resultingPendingReviewCount": 0,
+        "resultingReviewedCompletionId": "comp-root-202",
+        "restartsNativeWork": false,
+        "expectedReceiptId": "rcpt-stale-2",
+        "reasonCode": null
+      },
+      {
+        "stepId": "step-3-newer-completion-303",
+        "outcome": "applied",
+        "deduplicated": false,
+        "effectApplied": true,
+        "resultingGroup": "needs_attention",
+        "resultingAttentionReason": "ready_for_review",
+        "resultingPendingReview": true,
+        "resultingPendingReviewCount": 1,
+        "resultingReviewedCompletionId": "comp-root-202",
+        "restartsNativeWork": false,
+        "expectedReceiptId": "rcpt-stale-3",
+        "reasonCode": null
+      },
+      {
+        "stepId": "step-4-stale-undo-0202",
+        "outcome": "rejected_stale",
+        "deduplicated": false,
+        "effectApplied": false,
+        "resultingGroup": "needs_attention",
+        "resultingAttentionReason": "ready_for_review",
+        "resultingPendingReview": true,
+        "resultingPendingReviewCount": 1,
+        "resultingReviewedCompletionId": "comp-root-202",
+        "restartsNativeWork": false,
+        "expectedReceiptId": "rcpt-stale-4",
+        "reasonCode": "stale_settlement_id"
+      }
+    ]
+  }
+}

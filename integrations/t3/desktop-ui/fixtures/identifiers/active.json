@@ -1,0 +1,110 @@
+{
+  "contractVersion": "M4/1",
+  "area": "identifiers",
+  "caseClass": "active",
+  "fixtureId": "identifiers.active.stable-thread-key-resolution",
+  "description": "Active two-host signed-in viewer resolves a remote thread by durable (environmentId, localThreadId) key; distinct keys never collide and native IDs resolve from the active segment.",
+  "input": {
+    "hosts": [
+      {
+        "environmentId": "env-studio-7f3a",
+        "friendlyName": "Studio PC",
+        "disambiguator": null,
+        "displayLabel": "Studio PC",
+        "isCurrentDevice": false,
+        "ownerAccountId": "acct-owner-001",
+        "connectionStatus": "online",
+        "lastSeenAt": "2026-12-04T08:45:00.000Z"
+      },
+      {
+        "environmentId": "env-laptop-2c9d",
+        "friendlyName": "Balcony Laptop",
+        "disambiguator": null,
+        "displayLabel": "Balcony Laptop",
+        "isCurrentDevice": true,
+        "ownerAccountId": "acct-owner-001",
+        "connectionStatus": "online",
+        "lastSeenAt": "2026-12-04T09:02:00.000Z"
+      }
+    ],
+    "threads": [
+      {
+        "threadKey": {
+          "environmentId": "env-studio-7f3a",
+          "localThreadId": "thread-0001"
+        },
+        "workspacePath": "C:/work/billing-service",
+        "title": "Billing CSV export",
+        "ownerAccountId": "acct-owner-001",
+        "activeSegment": {
+          "segmentId": "seg-0001",
+          "harnessInstanceId": "inst-codex-studio",
+          "harnessKind": "codex",
+          "accountRef": "acct-provider-codex",
+          "sessionOwnership": "managed",
+          "nativeSessionId": "native-codex-s-91f2",
+          "nativeTurnId": "native-codex-t-04aa",
+          "effectiveModelId": "codex-standard",
+          "segmentStartSequence": 1,
+          "segmentCursor": 42
+        },
+        "priorSegments": null,
+        "legacyReadOnly": false,
+        "legacyRunId": null
+      },
+      {
+        "threadKey": {
+          "environmentId": "env-laptop-2c9d",
+          "localThreadId": "thread-0001"
+        },
+        "workspacePath": "D:/repos/docs-site",
+        "title": "Docs refresh",
+        "ownerAccountId": "acct-owner-001",
+        "activeSegment": {
+          "segmentId": "seg-0002",
+          "harnessInstanceId": "inst-claude-laptop",
+          "harnessKind": "claude_code",
+          "accountRef": "acct-provider-claude",
+          "sessionOwnership": "attached_desktop",
+          "nativeSessionId": "native-claude-s-55be",
+          "nativeTurnId": null,
+          "effectiveModelId": "claude-sonnet",
+          "segmentStartSequence": 1,
+          "segmentCursor": 7
+        },
+        "priorSegments": null,
+        "legacyReadOnly": false,
+        "legacyRunId": null
+      }
+    ],
+    "requestingActor": {
+      "accountId": "acct-owner-001",
+      "clientId": "client-laptop-companion",
+      "deviceLabel": "Balcony Laptop",
+      "viewerTokenId": "vtok-100a",
+      "viewerRevoked": false
+    },
+    "targetThreadKey": {
+      "environmentId": "env-studio-7f3a",
+      "localThreadId": "thread-0001"
+    },
+    "renameEvent": null
+  },
+  "expectation": {
+    "accessAllowed": true,
+    "denialReasonCode": null,
+    "expectedDisplayLabels": [
+      "Studio PC",
+      "Balcony Laptop"
+    ],
+    "threadKeysDistinct": true,
+    "renamePreservesIds": true,
+    "legacyArchiveIsReadOnly": false,
+    "resolvedThreadKey": {
+      "environmentId": "env-studio-7f3a",
+      "localThreadId": "thread-0001"
+    },
+    "resolvedNativeSessionId": "native-codex-s-91f2",
+    "resolvedNativeTurnId": "native-codex-t-04aa"
+  }
+}

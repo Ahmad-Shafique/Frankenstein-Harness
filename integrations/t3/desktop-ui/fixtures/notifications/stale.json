@@ -1,0 +1,143 @@
+{
+  "contractVersion": "M4/1",
+  "area": "notifications",
+  "caseClass": "stale",
+  "fixtureId": "notifications.stale.result-settled-on-desktop-and-answered-decision",
+  "description": "A delayed completed-work push whose result was already reviewed on desktop is stale and suppressed; a late approval push for an already-answered decision is also stale and suppressed.",
+  "input": {
+    "cases": [
+      {
+        "caseId": "completed-work-already-settled-on-desktop",
+        "context": {
+          "hostOwnerAccountId": "acct-owner-001",
+          "recipientActor": {
+            "accountId": "acct-owner-001",
+            "clientId": "client-phone-companion",
+            "deviceLabel": "Pixel 9",
+            "viewerTokenId": "vtok-400d",
+            "viewerRevoked": false
+          },
+          "preferences": {
+            "questionsEnabled": true,
+            "approvalsEnabled": true,
+            "completedWorkEnabled": true,
+            "genericLockScreenPreview": true
+          },
+          "deliveredDedupeKeys": [],
+          "currentThreadGroup": "settled",
+          "currentPendingDecisionIds": [],
+          "currentThreadSequence": 60,
+          "currentLatestCompletionId": "comp-0300",
+          "currentReviewedCompletionId": "comp-0300",
+          "isTapResolution": false
+        },
+        "payload": {
+          "notificationId": "notif-0300",
+          "dedupeKey": "env-studio-7f3a/thread-0001/comp-0300",
+          "category": "completed_work",
+          "threadKey": {
+            "environmentId": "env-studio-7f3a",
+            "localThreadId": "thread-0001"
+          },
+          "accountId": "acct-owner-001",
+          "eventSequence": 58,
+          "lockScreenTitle": "Custom Harness",
+          "lockScreenBody": "A thread finished its work.",
+          "unlockedTitle": "Ready for review on Billing CSV export",
+          "unlockedBody": "The billing export finished and is ready for review.",
+          "containsProjectDetailsInLockScreen": false,
+          "deepLinkUri": "customharness://thread/env-studio-7f3a/thread-0001?completion=comp-0300",
+          "issuedAt": "2026-12-04T14:10:00.000Z",
+          "targetCompletionId": "comp-0300",
+          "targetDecisionId": null
+        }
+      },
+      {
+        "caseId": "approval-for-already-answered-decision",
+        "context": {
+          "hostOwnerAccountId": "acct-owner-001",
+          "recipientActor": {
+            "accountId": "acct-owner-001",
+            "clientId": "client-phone-companion",
+            "deviceLabel": "Pixel 9",
+            "viewerTokenId": "vtok-400d",
+            "viewerRevoked": false
+          },
+          "preferences": {
+            "questionsEnabled": true,
+            "approvalsEnabled": true,
+            "completedWorkEnabled": true,
+            "genericLockScreenPreview": true
+          },
+          "deliveredDedupeKeys": [],
+          "currentThreadGroup": "working",
+          "currentPendingDecisionIds": [
+            "dec-0302"
+          ],
+          "currentThreadSequence": 61,
+          "currentLatestCompletionId": null,
+          "currentReviewedCompletionId": null,
+          "isTapResolution": false
+        },
+        "payload": {
+          "notificationId": "notif-0301",
+          "dedupeKey": "env-studio-7f3a/thread-0001/dec-0301",
+          "category": "approval",
+          "threadKey": {
+            "environmentId": "env-studio-7f3a",
+            "localThreadId": "thread-0001"
+          },
+          "accountId": "acct-owner-001",
+          "eventSequence": 59,
+          "lockScreenTitle": "Custom Harness",
+          "lockScreenBody": "A thread needs your approval.",
+          "unlockedTitle": "Approval needed on Billing CSV export",
+          "unlockedBody": "Approve replacing the config file?",
+          "containsProjectDetailsInLockScreen": false,
+          "deepLinkUri": "customharness://thread/env-studio-7f3a/thread-0001?decision=dec-0301",
+          "issuedAt": "2026-12-04T14:11:00.000Z",
+          "targetCompletionId": null,
+          "targetDecisionId": "dec-0301"
+        }
+      }
+    ]
+  },
+  "expectation": {
+    "caseExpectations": [
+      {
+        "caseId": "completed-work-already-settled-on-desktop",
+        "resolution": {
+          "action": "suppress_stale",
+          "resolvedThreadKey": {
+            "environmentId": "env-studio-7f3a",
+            "localThreadId": "thread-0001"
+          },
+          "resolvedGroup": "settled",
+          "resolvedSequence": 60,
+          "lockScreenPrivacyPreserved": true,
+          "preservesUnreadAnchor": true,
+          "createsDuplicateAction": false,
+          "requiresAuthCheck": false,
+          "suppressReason": "target_already_settled"
+        }
+      },
+      {
+        "caseId": "approval-for-already-answered-decision",
+        "resolution": {
+          "action": "suppress_stale",
+          "resolvedThreadKey": {
+            "environmentId": "env-studio-7f3a",
+            "localThreadId": "thread-0001"
+          },
+          "resolvedGroup": "working",
+          "resolvedSequence": 61,
+          "lockScreenPrivacyPreserved": true,
+          "preservesUnreadAnchor": true,
+          "createsDuplicateAction": false,
+          "requiresAuthCheck": false,
+          "suppressReason": "target_already_settled"
+        }
+      }
+    ]
+  }
+}
