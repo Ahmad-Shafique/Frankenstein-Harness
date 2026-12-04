@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Custom Harness · M4 host spike</title>
+  <link rel="stylesheet" href="spike.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- ============ Sidebar rail (adapted from upstream SidebarThreadRow markup) ============ -->
+    <aside class="rail" aria-label="Threads">
+      <div class="rail-head">
+        <div class="brand">Custom Harness</div>
+        <button id="host-chip" class="host-chip" type="button" aria-label="Execution host: Studio PC, this device">
+          <span class="host-dot" aria-hidden="true"></span>Studio PC
+        </button>
+      </div>
+
+      <div class="rail-tools">
+        <button id="new-thread" class="icon-btn" type="button" aria-label="New thread" title="New thread">
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>
+        </button>
+        <input id="thread-search" class="search" type="search" placeholder="Search threads" aria-label="Search threads" />
+      </div>
+
+      <!-- Bridge status: host-side session identity and round-trip facts -->
+      <div id="bridge-status" class="bridge-status" role="status" aria-live="polite">
+        <span class="bridge-line">bridge <span id="bridge-session">connecting…</span></span>
+        <span class="bridge-line">echo via <span id="bridge-echo">—</span></span>
+        <span class="bridge-line">round trips <span id="bridge-count">0</span><span id="bridge-latency" class="bridge-lat"></span></span>
+      </div>
+
+      <nav class="sections" aria-label="Thread sections">
+        <!-- Needs attention: takes the available height -->
+        <section class="section" id="sec-attention">
+          <h2 class="section-head">
+            <span>Needs attention</span><span class="count" data-count-for="list-attention">0</span>
+          </h2>
+          <ul id="list-attention" class="rows" role="list"></ul>
+        </section>
+
+        <!-- Working: anchored immediately above Settled; collapsed with a count -->
+        <section class="section" id="sec-working">
+          <button class="section-head btn-head" type="button" aria-expanded="false" aria-controls="list-working" data-toggle="list-working">
+            <span class="chev" aria-hidden="true"><svg viewBox="0 0 16 16" width="12" height="12"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg></span>
+            <span>Working</span><span class="count" data-count-for="list-working">0</span>
+          </button>
+          <ul id="list-working" class="rows collapsed" role="list"></ul>
+        </section>
+
+        <!-- Settled: anchored at the bottom; collapsed with a count -->
+        <section class="section" id="sec-settled">
+          <button class="section-head btn-head" type="button" aria-expanded="false" aria-controls="list-settled" data-toggle="list-settled">
+            <span class="chev" aria-hidden="true"><svg viewBox="0 0 16 16" width="12" height="12"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg></span>
+            <span>Settled</span><span class="count" data-count-for="list-settled">0</span>
+          </button>
+          <ul id="list-settled" class="rows collapsed" role="list"></ul>
+        </section>
+      </nav>
+    </aside>
+
+    <!-- ============ Conversation workspace ============ -->
+    <main class="workspace">
+      <header class="thread-head">
+        <h1 id="thread-title" class="thread-title">Export Q4 ledger to CSV</h1>
+        <div class="thread-tools">
+          <button id="model-picker" class="picker" type="button" aria-haspopup="listbox" aria-label="Model: Claude · Opus 4.6, change model">
+            <span class="picker-dot" aria-hidden="true"></span>
+            <span id="model-label">Claude · Opus 4.6</span>
+            <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>
+          </button>
+          <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle light or dark appearance" title="Appearance">
+            <svg class="icon-sun" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="3" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.4 1.4M11.6 11.6L13 13M13 3l-1.4 1.4M4.4 11.6L3 13" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+            <svg class="icon-moon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M13.5 9.5A6 6 0 116.5 2.5a5 5 0 007 7z" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <div class="transcript" id="transcript" role="log" aria-label="Conversation" tabindex="0">
+        <div class="msg user">
+          <div class="bubble">Export the ledger sheet to CSV. Keep the column order and quote every text field.</div>
+        </div>
+        <div class="msg assistant">
+          <p>Working on it — I read <code>ledger-2026-11.xlsx</code>, matched 4 columns to the requested order and wrote the export.</p>
+        </div>
+        <div class="completion" id="completion-card" data-completion-id="comp-0413" aria-label="Completed result">
+          <div class="artifact">
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M4 1.5h5.5L13 5v9.5H4z" stroke="currentColor" stroke-width="1.3" fill="none" stroke-linejoin="round"/><path d="M9.5 1.5V5H13" stroke="currentColor" stroke-width="1.3" fill="none" stroke-linejoin="round"/></svg>
+            <span class="artifact-name">ledger-2026-11.csv</span>
+            <span class="artifact-meta">12.4 KB · 342 rows</span>
+          </div>
+          <div class="review-actions">
+            <button id="settle-btn" class="primary" type="button">Mark reviewed &amp; settle</button>
+            <button id="request-changes-btn" class="outline" type="button">Request changes</button>
+            <button class="ghost" type="button" aria-label="Copy download link" title="Copy link">
+              <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" stroke="currentColor" stroke-width="1.3" fill="none"/><path d="M10.5 5.5V3.5a1.5 1.5 0 00-1.5-1.5H4A1.5 1.5 0 002.5 3.5v5A1.5 1.5 0 004 10h1.5" stroke="currentColor" stroke-width="1.3" fill="none"/></svg>
+            </button>
+          </div>
+        </div>
+        <div id="transcript-tail"></div>
+      </div>
+
+      <!-- ============ Composer (adapted from upstream ChatComposer markup) ============ -->
+      <form id="composer" class="composer" aria-label="Composer">
+        <div class="composer-row composer-context">
+          <button type="button" class="chip" aria-label="Recipient: planner">
+            <span aria-hidden="true">@</span>planner
+          </button>
+          <span class="composer-hint" id="composer-hint">Reply continues this thread on Studio PC</span>
+        </div>
+        <div class="composer-row composer-input-row">
+          <textarea id="composer-input" rows="2" placeholder="Reply, or type / for commands" aria-label="Message"></textarea>
+          <div class="composer-actions">
+            <button id="send-btn" class="send" type="submit" aria-label="Send message">
+              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <button id="stop-btn" class="send stop hidden" type="button" aria-label="Stop the current run">
+              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor"/></svg>
+            </button>
+          </div>
+        </div>
+      </form>
+    </main>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <script src="spike.js"></script>
+</body>
+</html>

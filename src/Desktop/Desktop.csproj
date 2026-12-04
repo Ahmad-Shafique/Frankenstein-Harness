@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Infrastructure\Infrastructure.csproj" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
     <Resource Include="Assets\planner-portrait.png;Assets\worker-robot.png" />
   </ItemGroup>
 </Project>
