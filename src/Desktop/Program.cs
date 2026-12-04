@@ -53,6 +53,18 @@ internal static class Program
         }
 
         var pipe = args.Length >= 1 ? args[0] : FixtureProtocol.PipeName;
+
+        // A0 spike entry: launch the T3 host bridge window directly, e.g.
+        //   CustomHarness --m4-host
+        //   CustomHarness --m4-host <pipeName>
+        if (args.Length >= 1 && args[0] == "--m4-host")
+        {
+            var spikePipe = args.Length >= 2 ? args[1] : FixtureProtocol.PipeName;
+            var spikeApp = new Application { ShutdownMode = ShutdownMode.OnLastWindowClose };
+            spikeApp.Run(new M4HostWindow(spikePipe));
+            return;
+        }
+
         var palette = new ThemePalette();
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         var window = new Window
@@ -185,11 +197,13 @@ internal static class Program
         var projectModels = new Button { Content = "Project models", Margin = new Thickness(0, 0, 4, 4), Padding = new Thickness(7, 3, 7, 3) };
         var applicationModels = new Button { Content = "App models", Margin = new Thickness(0, 0, 4, 4), Padding = new Thickness(7, 3, 7, 3) };
         var assistance = new Button { Content = "Assistance", Margin = new Thickness(0, 0, 4, 4), Padding = new Thickness(7, 3, 7, 3) };
+        var t3Host = new Button { Content = "T3 host", Margin = new Thickness(0, 0, 4, 4), Padding = new Thickness(7, 3, 7, 3) };
         AutomationProperties.SetName(planning, "Open planning controls");
         AutomationProperties.SetName(usageDetails, "Open usage details");
         AutomationProperties.SetName(projectModels, "Open project model settings");
         AutomationProperties.SetName(applicationModels, "Open application model settings");
         AutomationProperties.SetName(assistance, "Open browser and desktop assistance");
+        AutomationProperties.SetName(t3Host, "Open T3 host spike window");
 
         var toolNav = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
         toolNav.Children.Add(planning);
@@ -197,6 +211,7 @@ internal static class Program
         toolNav.Children.Add(projectModels);
         toolNav.Children.Add(applicationModels);
         toolNav.Children.Add(assistance);
+        toolNav.Children.Add(t3Host);
 
         var navTop = new StackPanel();
         var workspaceHeading = new TextBlock { Text = "Workspace & Sessions", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4) };
@@ -956,6 +971,7 @@ internal static class Program
         usageDetails.Click += (_, _) => new UsageWindow(window, pipe).ShowDialog();
         planning.Click += (_, _) => new PlanningWindow(window, pipe).ShowDialog();
         assistance.Click += (_, _) => new AssistanceWindow(window, pipe, () => selectedRunId ?? activeCoordinatorRunId).Show();
+        t3Host.Click += (_, _) => new M4HostWindow(pipe).Show();
         automaticWorkers.Click += async (_, _) => await ExchangeAsync(new Command(Guid.NewGuid(), "/workers auto"), true);
         applyWorkers.Click += async (_, _) =>
         {
