@@ -137,6 +137,18 @@ try
         return;
     }
 
+    if (args is ["--m4-reading"])
+    {
+        M4ReadingContracts.Run(null, null, Check);
+        return;
+    }
+
+    if (args is ["--m4-reading", var m4ReadingDirectory])
+    {
+        M4ReadingContracts.Run(m4ReadingDirectory, null, Check);
+        return;
+    }
+
     if (args is ["--m4-environments"])
     {
         M4EnvironmentRegistryCheck.Run(null, Check);

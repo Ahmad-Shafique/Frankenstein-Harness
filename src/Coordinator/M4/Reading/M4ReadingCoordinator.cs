@@ -94,7 +94,7 @@ public sealed class M4ReadingCoordinator
     /// freezes the Since-you-last-looked divider (lazily created per account on first open),
     /// and applies U1's reconnect-quiet window to jump offers.
     /// </summary>
-    public M4ReadingView OpenReadingView(M4ActorContext actor, M4ThreadKey threadKey)
+    public M4ReadingView OpenReadingView(M4ThreadKey threadKey, M4ActorContext actor)
     {
         var now = clock();
         var thread = threads.GetThread(threadKey, actor);
@@ -108,50 +108,80 @@ public sealed class M4ReadingCoordinator
             string.Equals(p.AccountId, actor.AccountId, StringComparison.Ordinal));
         var durableRead = position?.LastReadEventSequence ?? 0L;
 
-        // Lazy per-account divider: created on first open from this account; frozen on reconnect
-        // (existing anchor is never moved by new events, only deactivated by reading past it).
-        var unseen = store.Update(doc =>
+        // Since-you-last-looked divider semantics (mirrors U1 jump-anchoring reconnect rules):
+        // - an ACTIVE divider means reconnect: freeze it (never moved by new events), apply quiet;
+        // - no divider + unseen content: create one (quiet applies only when a prior session exists);
+        // - reader at the tail: no active divider, jump offers governed by "no_unseen".
+        var priorAnchor = store.FindUnseenAnchor(actor.AccountId, threadKey);
+        var priorActive = priorAnchor is { Active: true };
+        var isReconnect = priorAnchor != null;
+        long anchorSequence;
+        var unseenEvents = Array.Empty<M4ThreadEvent>();
+        var frozenFromReconnect = isReconnect;
+        var unseenActive = false;
+
+        if (priorActive)
         {
-            var existing = doc.UnseenAnchors.FirstOrDefault(a => a.Active &&
-                string.Equals(a.AccountId, actor.AccountId, StringComparison.Ordinal) &&
-                string.Equals(a.EnvironmentId, threadKey.EnvironmentId, StringComparison.Ordinal) &&
-                string.Equals(a.LocalThreadId, threadKey.LocalThreadId, StringComparison.Ordinal));
-            if (existing != null)
+            anchorSequence = priorAnchor!.AnchorSequence;
+            unseenEvents = EventsBetween(thread, anchorSequence, thread.CurrentCursor);
+            frozenFromReconnect = true;
+            unseenActive = true;
+            store.Update(doc =>
             {
-                // Reconnect: keep the frozen anchor, just record the reconnect instant.
-                var updated = existing with { CapturedAt = now };
-                var rest = doc.UnseenAnchors.Where(a => a != existing).ToArray();
-                return (doc with { UnseenAnchors = [.. rest, updated] },
-                    new M4SinceYouLastLooked(updated.AnchorSequence,
-                        EventsBetween(thread, updated.AnchorSequence, thread.CurrentCursor), now, true));
-            }
+                var updated = priorAnchor with { CapturedAt = now };
+                var rest = doc.UnseenAnchors.Where(a => a != priorAnchor).ToArray();
+                return (doc with { UnseenAnchors = [.. rest, updated] }, 0);
+            });
+        }
+        else if (durableRead < thread.CurrentCursor)
+        {
+            anchorSequence = durableRead + 1;
+            unseenEvents = EventsBetween(thread, anchorSequence, thread.CurrentCursor);
+            unseenActive = true;
+            store.Update(doc =>
+            {
+                var rest = doc.UnseenAnchors.Where(a => a != priorAnchor).ToArray();
+                var created = new M4UnseenAnchor(actor.AccountId, threadKey.EnvironmentId,
+                    threadKey.LocalThreadId, anchorSequence, now, true);
+                return (doc with { UnseenAnchors = [.. rest, created] }, 0);
+            });
+        }
+        else
+        {
+            anchorSequence = thread.CurrentCursor + 1;
+            store.Update(doc =>
+            {
+                var rest = doc.UnseenAnchors.Where(a => a != priorAnchor).ToArray();
+                var marker = new M4UnseenAnchor(actor.AccountId, threadKey.EnvironmentId,
+                    threadKey.LocalThreadId, anchorSequence, now, false);
+                return (doc with { UnseenAnchors = [.. rest, marker] }, 0);
+            });
+        }
 
-            var anchorSequence = Math.Min(durableRead + 1, Math.Max(thread.CurrentCursor, durableRead + 1));
-            var created = new M4UnseenAnchor(actor.AccountId, threadKey.EnvironmentId, threadKey.LocalThreadId,
-                anchorSequence, now, true);
-            return (doc with { UnseenAnchors = [.. doc.UnseenAnchors, created] },
-                new M4SinceYouLastLooked(anchorSequence,
-                    EventsBetween(thread, anchorSequence, thread.CurrentCursor), now, false));
-        });
+        var reconnectQuietUntil = isReconnect ? now.AddMilliseconds(ReconnectQuietMs) : now;
+        string? jumpSuppressed;
+        if (!unseenActive || durableRead >= thread.CurrentCursor)
+        {
+            jumpSuppressed = unseenActive ? null : "no_unseen";
+        }
+        else
+        {
+            jumpSuppressed = now < reconnectQuietUntil ? "reconnect_quiet" : null;
+        }
 
-        var anchor = store.FindActiveEntryAnchor(actor.AccountId, threadKey);
-        var deepLink = anchor == null ? null : new M4DeepLinkSessionView(
-            anchor.AnchorToken, anchor.PreEntryLastReadSequence, anchor.TargetSequence,
-            anchor.ProvisionalReadSequence, anchor.Active);
-
+        var sinceYouLastLooked = new M4SinceYouLastLooked(anchorSequence, unseenEvents, now, frozenFromReconnect);
+        var entryAnchor = store.FindActiveEntryAnchor(actor.AccountId, threadKey);
+        var deepLink = entryAnchor == null ? null : new M4DeepLinkSessionView(
+            entryAnchor.AnchorToken, entryAnchor.PreEntryLastReadSequence, entryAnchor.TargetSequence,
+            entryAnchor.ProvisionalReadSequence, entryAnchor.Active);
         var reopened = store.FindActiveReopenedReview(actor.AccountId, threadKey) != null;
-        var reconnectQuietUntil = unseen.CapturedAt.AddMilliseconds(ReconnectQuietMs);
-        var unseenExists = store.FindActiveUnseenAnchor(actor.AccountId, threadKey) != null;
-        var jumpSuppressed = now < reconnectQuietUntil && unseenExists ? "reconnect_quiet"
-            : !unseenExists || durableRead >= thread.CurrentCursor ? "no_unseen"
-            : null;
 
         return new M4ReadingView(
             AccessAllowed: true,
             DenialReasonCode: null,
             Projection: M4ReviewProjectorHelpers.Project(threads, threadKey, actor),
             DurableReadPosition: durableRead,
-            SinceYouLastLooked: unseen,
+            SinceYouLastLooked: sinceYouLastLooked,
             ActiveDeepLink: deepLink,
             ReviewReopened: reopened,
             ReconnectQuietUntil: reconnectQuietUntil,
@@ -279,18 +309,19 @@ public sealed class M4ReadingCoordinator
     {
         var now = timestamp ?? clock();
         var receiptId = "rbck-" + idGenerator();
+        var receiptKey = $"restore:{anchorToken}";
 
-        var replay = ReplayStoredReceipt(anchorToken, "deep_link_restore", threadKey, now);
+        var replay = ReplayStoredReceipt(receiptKey, "deep_link_restore", threadKey, now);
         if (replay != null) return replay;
 
-        var gate = Gate(threadKey, actor, anchorToken, receiptId, now, "deep_link_restore");
+        var gate = Gate(threadKey, actor, receiptKey, receiptId, now, "deep_link_restore");
         if (gate != null) return gate;
 
         var anchor = store.FindActiveEntryAnchor(actor.AccountId, threadKey);
         if (anchor == null || !string.Equals(anchor.AnchorToken, anchorToken, StringComparison.Ordinal))
         {
-            return Persist(Reject(threadKey, commandId: anchorToken, receiptId, now,
-                M4CommandOutcome.RejectedUnavailable, "anchor_not_found"), anchorToken, "deep_link_restore", threadKey, now);
+            return Persist(Reject(threadKey, receiptKey, receiptId, now,
+                M4CommandOutcome.RejectedUnavailable, "anchor_not_found"), receiptKey, "deep_link_restore", threadKey, now);
         }
 
         store.Update(doc =>
@@ -312,7 +343,7 @@ public sealed class M4ReadingCoordinator
                 ResultingCursor: restored),
             Projection: M4ReviewProjectorHelpers.Project(threads, threadKey, actor),
             EffectiveReadPosition: restored),
-            anchorToken, "deep_link_restore", threadKey, now);
+            receiptKey, "deep_link_restore", threadKey, now);
     }
 
     /// <summary>
@@ -413,14 +444,18 @@ public sealed class M4ReadingCoordinator
         M4ActorContext actor,
         string commandId,
         string expectedCompletionId,
+        string? settlementIdOverride = null,
         DateTimeOffset? timestamp = null)
     {
         var now = timestamp ?? clock();
         var receiptId = "rstl-" + idGenerator();
-        var settlementId = "stl-" + idGenerator();
+        var settlementId = settlementIdOverride ?? ("stl-" + idGenerator());
 
         var replay = ReplayStoredReceipt(commandId, "settle_review", threadKey, now);
-        if (replay != null) return replay;
+        if (replay != null)
+        {
+            return replay with { SettlementId = replay.Projection?.ActiveSettlement?.SettlementId ?? settlementId };
+        }
 
         var settled = threads.MarkReviewedAndSettle(threadKey, actor, commandId, expectedCompletionId,
             receiptIdOverride: receiptId, settlementIdOverride: settlementId, timestamp: now);
@@ -496,7 +531,8 @@ public sealed class M4ReadingCoordinator
         if (alreadyUndone)
         {
             return Persist(Reject(threadKey, commandId, receiptId, now,
-                M4CommandOutcome.RejectedStale, "already_undone"), commandId, "undo_settlement", threadKey, now);
+                M4CommandOutcome.RejectedStale, "already_undone",
+                M4ReviewProjectorHelpers.Project(threads, threadKey, actor)), commandId, "undo_settlement", threadKey, now);
         }
 
         // Permanent bars, checked BEFORE expiry: completion beats undo; decisions beat undo.
@@ -507,18 +543,21 @@ public sealed class M4ReadingCoordinator
                 string.Equals(c.CompletionId, thread.LatestRootCompletionId, StringComparison.Ordinal)))
         {
             return Persist(Reject(threadKey, commandId, receiptId, now,
-                M4CommandOutcome.RejectedStale, "newer_completion_present"), commandId, "undo_settlement", threadKey, now);
+                M4CommandOutcome.RejectedStale, "newer_completion_present",
+                M4ReviewProjectorHelpers.Project(threads, threadKey, actor)), commandId, "undo_settlement", threadKey, now);
         }
         if (thread.PendingApprovalIds.Length > 0 || thread.PendingQuestionIds.Length > 0 ||
             thread.PendingRecoveryDecisionIds.Length > 0)
         {
             return Persist(Reject(threadKey, commandId, receiptId, now,
-                M4CommandOutcome.RejectedStale, "newer_decision_present"), commandId, "undo_settlement", threadKey, now);
+                M4CommandOutcome.RejectedStale, "newer_decision_present",
+                M4ReviewProjectorHelpers.Project(threads, threadKey, actor)), commandId, "undo_settlement", threadKey, now);
         }
         if (thread.ActiveWorkRunning)
         {
             return Persist(Reject(threadKey, commandId, receiptId, now,
-                M4CommandOutcome.RejectedStale, "newer_work_running"), commandId, "undo_settlement", threadKey, now);
+                M4CommandOutcome.RejectedStale, "newer_work_running",
+                M4ReviewProjectorHelpers.Project(threads, threadKey, actor)), commandId, "undo_settlement", threadKey, now);
         }
 
         // HARD expiry boundary (B1 question answered): a late client cannot undo after the window.
@@ -529,7 +568,8 @@ public sealed class M4ReadingCoordinator
         if (expiresAt == null || now > expiresAt)
         {
             return Persist(Reject(threadKey, commandId, receiptId, now,
-                M4CommandOutcome.RejectedStale, "undo_expired"), commandId, "undo_settlement", threadKey, now);
+                M4CommandOutcome.RejectedStale, "undo_expired",
+                M4ReviewProjectorHelpers.Project(threads, threadKey, actor)), commandId, "undo_settlement", threadKey, now);
         }
 
         var undone = threads.UndoSettlement(threadKey, actor, commandId, settlementId,
@@ -668,8 +708,7 @@ public sealed class M4ReadingCoordinator
         return new M4ReadingCommandResult(
             Receipt: new M4CommandReceipt(
                 CommandId: stored.CommandId, ReceiptId: stored.ReceiptId, ThreadKey: threadKey,
-                Outcome: Enum.TryParse<M4CommandOutcome>(stored.Outcome, out var parsedOutcome) ? parsedOutcome : M4CommandOutcome.Replayed,
-                Deduplicated: true, EffectApplied: false,
+                Outcome: M4CommandOutcome.Replayed, Deduplicated: true, EffectApplied: false,
                 OriginalCommandId: stored.CommandId, AppliedAt: stored.AdjudicatedAt,
                 ResultingGroup: projection?.Group, ResultingCursor: thread?.CurrentCursor,
                 ReasonCode: stored.ReasonCode),
@@ -700,13 +739,14 @@ public sealed class M4ReadingCoordinator
     }
 
     private M4ReadingCommandResult Reject(M4ThreadKey threadKey, string commandId, string receiptId,
-        DateTimeOffset now, M4CommandOutcome outcome, string reasonCode) =>
+        DateTimeOffset now, M4CommandOutcome outcome, string reasonCode,
+        M4ThreadReviewProjection? projection = null) =>
         new(new M4CommandReceipt(
             CommandId: commandId, ReceiptId: receiptId, ThreadKey: threadKey,
             Outcome: outcome, Deduplicated: false, EffectApplied: false,
             OriginalCommandId: commandId, AppliedAt: now,
-            ResultingGroup: null, ResultingCursor: null, ReasonCode: reasonCode),
-            Projection: null, EffectiveReadPosition: null);
+            ResultingGroup: projection?.Group, ResultingCursor: null, ReasonCode: reasonCode),
+            Projection: projection, EffectiveReadPosition: null);
 
     private M4ReadingCommandResult Persist(M4ReadingCommandResult result, string commandId, string kind,
         M4ThreadKey threadKey, DateTimeOffset now)

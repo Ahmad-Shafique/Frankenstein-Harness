@@ -104,6 +104,18 @@ public sealed class M4ReadingStore
         }
     }
 
+    /// <summary>Finds the account's divider record regardless of active state (to detect prior sessions).</summary>
+    public M4UnseenAnchor? FindUnseenAnchor(string accountId, M4ThreadKey threadKey)
+    {
+        lock (gate)
+        {
+            return document.UnseenAnchors.FirstOrDefault(a =>
+                string.Equals(a.AccountId, accountId, StringComparison.Ordinal) &&
+                string.Equals(a.EnvironmentId, threadKey.EnvironmentId, StringComparison.Ordinal) &&
+                string.Equals(a.LocalThreadId, threadKey.LocalThreadId, StringComparison.Ordinal));
+        }
+    }
+
     public M4ReopenedReview? FindActiveReopenedReview(string accountId, M4ThreadKey threadKey)
     {
         lock (gate)
