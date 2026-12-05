@@ -23,6 +23,18 @@ The candidate's `src/Desktop`, `integrations/t3/desktop-ui` and `eng` sources ar
 
 The machine reported .NET and Windows Desktop runtimes `9.0.23` under `F:\dotnet`, `DOTNET_ROOT=F:\dotnet`, and Microsoft Edge WebView2 Runtime `158.0.4370.61`. These dependencies are present, but they do not explain why the legacy packaged window process exits. Reading the Application event log and `Win32_Process` command lines was denied (`Get-WinEvent` / `Get-CimInstance`: unauthorized operation), so an exact process exception could not be captured.
 
+## Changed-condition launch diagnosis · 5 December 2026
+
+The package source diagnosis above identified a supported M4 launch switch and the `M4_DESKTOP_UI_PATH` override, so I made one changed-condition attempt rather than repeating the legacy launch:
+
+| Check | Command/action | Result |
+|---|---|---|
+| M4 mode through packaged apphost | Set `M4_DESKTOP_UI_PATH=F:\Harnesses\candidate-m4\integrations\t3\desktop-ui`; launch the candidate's unpacked `Desktop.exe --m4-desktop-demo` visibly | Computer Use window inventory had no `Desktop.exe`, `Custom Harness` or modal. The process was no longer present at the follow-up check. No stdout/stderr was emitted. This uses UI assets from the candidate source checkout because the ZIP does not contain them; it is not evidence that the ZIP packages the UI. |
+| Managed-host diagnostic | Run unpacked `Desktop.dll --m4-desktop-demo` through `F:\dotnet\dotnet.exe`, with the same UI path, and redirect stdout/stderr | Process was alive after 3 seconds but no targetable window appeared; it had exited by the follow-up process check. Both redirected logs were empty. |
+| .NET host trace | Repeat the apphost M4 launch with `COREHOST_TRACE=1` and `COREHOST_TRACEFILE=corehost.trace.log`; observe with Computer Use after 12 seconds | The process was still alive at 12 seconds but no window appeared in `cua.listWindows()`; it was gone at the follow-up process check. Trace shows .NET 9.0.23 resolved from `F:\dotnet`, CoreCLR loaded, and `Desktop.dll` launched with `--m4-desktop-demo`. It does not contain a managed exception. Raw trace SHA-256: `236670CCE8C4D14F2D1C97C1963A64AAC99BF381E17D9DB3ECEDC341BC833F9B`; exact 507,177-byte trace is preserved in [corehost.trace.zip](corehost.trace.zip), archive SHA-256 `BCC210BAC0CDA6B99574CBD15D24236B9E0B991023257ACAA0378304A20B6DCF`. stdout/stderr were empty. |
+
+These checks narrow the failure: the supported M4 switch and asset override do not yield a targetable window, while runtime resolution and CoreCLR loading succeed. The app-level reason remains unknown because no managed exception or targetable error dialog was exposed. I stopped further launch attempts. A new candidate must bundle the UI assets and route its launcher to the supported M4 mode; then retry against that actual packaged candidate. The exact host trace is preserved in the linked ZIP; the temporary empty stdout/stderr files are omitted.
+
 ## Package/host findings for the integration owner
 
 The existing package smoke does not exercise the C1 window. `eng/test-package.ps1` starts `Desktop.exe --smoke <pipe> <runId>` hidden and checks the named-pipe reply. The package manifest itself labels the result “automated evidence only.”
