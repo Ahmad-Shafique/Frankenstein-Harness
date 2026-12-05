@@ -1,0 +1,60 @@
+[spawn] C:\Users\Daemon\AppData\Local\Programs\DeepSeek Harness\DeepSeek Harness.exe --expose-internals C:\Users\Daemon\AppData\Local\Programs\DeepSeek Harness\resources\app.asar\dsh\node_modules\@deepseek-ai\dsh-desktop-host\lib\cli.js --profile acp
+
+== initialize
+{
+ "negotiatedProtocolVersion": 1,
+ "agentInfo": {
+  "name": "deepseek-harness-acp",
+  "version": "0.0.1"
+ },
+ "sessionCapabilities": {
+  "close": {},
+  "list": {},
+  "resume": {}
+ }
+}
+
+== session_new
+{
+ "nativeSessionId": "6f347eec-2e7a-431e-a680-551fb321469e",
+ "modelCatalog": {
+  "current": "[\"deepseek-official\",\"deepseek-v4-flash\"]",
+  "groups": [
+   "deepseek-official"
+  ]
+ }
+}
+
+== busy_raw_error
+{
+ "code": -32602,
+ "message": "Invalid params: a prompt is already in flight for this session"
+}
+
+== busy_mapped_receipt
+{
+ "contractVersion": "M4/1",
+ "commandId": "cmd-live-d3-2",
+ "receiptId": "rcpt-live-d3-2",
+ "nativeThreadId": "6f347eec-2e7a-431e-a680-551fb321469e",
+ "nativeTurnId": null,
+ "outcome": "rejected_unavailable",
+ "deduplicated": false,
+ "effectApplied": false,
+ "reasonCode": "acp_session_prompt_in_flight",
+ "reasonDetail": "The native session already has a prompt in flight. Retry after that native turn settles.",
+ "retryCondition": "native_session_idle",
+ "automaticRetry": false
+}
+
+== prompt_A_completed
+{
+ "stopReason": "end_turn",
+ "error": null
+}
+
+== first_agent_shutdown
+{
+ "exitCode": 0,
+ "graceful": true
+}
