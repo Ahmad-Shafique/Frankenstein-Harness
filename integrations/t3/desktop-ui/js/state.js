@@ -195,7 +195,7 @@ export function createWorld() {
 export function transitionSendTurn(store, threadKey, text) {
   const thread = store.threadsById.get(threadKey);
   if (!thread) return { accepted: false, reason: "unknown_thread" };
-  if (thread.connection === "offline") {
+  if (thread.connection === "offline" || thread.connection === "reconnecting") {
     // T7: commands that require a live host are disabled; draft is kept.
     return { accepted: false, reason: "host_offline", draftPreserved: true };
   }
