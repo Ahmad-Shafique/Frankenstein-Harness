@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import {
   createDeepSeekAcpAdapter,
+  DEEPSEEK_ACP_BUSY_ERROR_MESSAGE,
   DEEPSEEK_ACP_PROFILE_ARGS,
   DEEPSEEK_PROVIDER_DRIVER_KIND,
+  isDeepSeekAcpPromptInFlightFailure,
+  mapDeepSeekAcpPromptFailure,
   makeDeepSeekAcpDriverBinding,
   makeDeepSeekAcpSettings,
 } from "./deepseek-acp-driver.ts";
@@ -103,6 +106,98 @@ await check("refuses to route DeepSeek through a non-ACP provider driver", () =>
       ),
     /requires acpRegistry/,
   );
+});
+
+await check("maps only the observed ACP session/prompt busy error to M4/1 unavailable", () => {
+  const error = {
+    _tag: "AcpRequestError",
+    code: -32602,
+    method: "session/prompt",
+    errorMessage: DEEPSEEK_ACP_BUSY_ERROR_MESSAGE,
+  };
+  const mapping = mapDeepSeekAcpPromptFailure(
+    { commandId: "cmd-busy", receiptId: "receipt-busy", nativeThreadId: "session-native" },
+    error,
+  );
+
+  assert.deepEqual(mapping, {
+    contractVersion: "M4/1",
+    commandId: "cmd-busy",
+    receiptId: "receipt-busy",
+    nativeThreadId: "session-native",
+    nativeTurnId: null,
+    outcome: "rejected_unavailable",
+    deduplicated: false,
+    effectApplied: false,
+    reasonCode: "acp_session_prompt_in_flight",
+    reasonDetail:
+      "The native session already has a prompt in flight. Retry after that native turn settles.",
+    retryCondition: "native_session_idle",
+    automaticRetry: false,
+  });
+});
+
+await check("recognizes T3's normalized provider failure and nested ACP cause", () => {
+  const providerFailure = {
+    class: "provider_error",
+    code: "-32602",
+    message: DEEPSEEK_ACP_BUSY_ERROR_MESSAGE,
+    retryable: null,
+  };
+  const acpFailure = {
+    _tag: "AcpRequestError",
+    code: -32602,
+    method: "session/prompt",
+    errorMessage: DEEPSEEK_ACP_BUSY_ERROR_MESSAGE,
+  };
+
+  assert.equal(isDeepSeekAcpPromptInFlightFailure(providerFailure), true);
+  assert.equal(isDeepSeekAcpPromptInFlightFailure({ cause: { cause: acpFailure } }), true);
+});
+
+await check("does not map other invalid-params errors or nearby text", () => {
+  assert.equal(
+    isDeepSeekAcpPromptInFlightFailure({
+      _tag: "AcpRequestError",
+      code: -32602,
+      method: "session/new",
+      errorMessage: DEEPSEEK_ACP_BUSY_ERROR_MESSAGE,
+    }),
+    false,
+  );
+  assert.equal(
+    isDeepSeekAcpPromptInFlightFailure({
+      class: "provider_error",
+      code: "-32602",
+      message: "Invalid params: model is unavailable",
+    }),
+    false,
+  );
+  assert.equal(
+    mapDeepSeekAcpPromptFailure(
+      { commandId: "cmd-other", receiptId: "receipt-other", nativeThreadId: "session-native" },
+      { code: -32602, message: DEEPSEEK_ACP_BUSY_ERROR_MESSAGE },
+    ),
+    null,
+  );
+});
+
+await check("busy mapping keeps raw provider text out and never requests an automatic resend", () => {
+  const mapping = mapDeepSeekAcpPromptFailure(
+    { commandId: "cmd-safe", receiptId: "receipt-safe", nativeThreadId: "session-safe" },
+    {
+      _tag: "AcpRequestError",
+      code: -32602,
+      method: "session/prompt",
+      errorMessage: DEEPSEEK_ACP_BUSY_ERROR_MESSAGE,
+      cause: new Error("credential-like provider detail"),
+    },
+  );
+  assert.ok(mapping);
+  assert.equal(mapping.automaticRetry, false);
+  assert.equal(mapping.retryCondition, "native_session_idle");
+  assert.equal(mapping.effectApplied, false);
+  assert.equal(JSON.stringify(mapping).includes("credential-like"), false);
 });
 
 assert.deepEqual(DEEPSEEK_ACP_PROFILE_ARGS, ["--profile", "acp"]);
