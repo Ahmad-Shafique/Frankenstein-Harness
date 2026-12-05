@@ -43,6 +43,7 @@ Use [Next review](#next-review) for current priorities and retry conditions. Onl
 | N1 / 02 | Codex executor 2, this host | 65bcee5 / M4/1 ab5716fd | `m4/N1-02` / `integrations/t3/android/build/` and attempt receipt | in progress | Receipt pending at `docs/evidence/milestone-4/N1/02/attempt-1.md` · Build and verify signed APK, recording artifact hash and any device/FCM blocker; signing instructions specify a local key generated at first release build |
 | D4 / 01 | Codex executor 1, this host | 5ad5356 / M4/1 ab5716fd | `m4/D4-01` / `integrations/t3/drivers/kimi-desktop/` | integrated / tested `5328be2` / `a3c8495` | Receipt: `docs/evidence/milestone-4/D4/01/attempt-1.md` · Offline route readiness 5/5; distinguishes Kimi Work desktop Remote Control from Kimi Code CLI. Live task round-trip parked on sign-in, qualifying membership, pairing and unknown control frames/task-ID mapping |
 | C1 / 02 | Codex executor 1, this host | a3c8495 / M4/1 ab5716fd | `m4/C1-02` / `integrations/t3/desktop-ui/` and `docs/evidence/milestone-4/C1/02/` | integrated / source+tests `bb5a72f` / merge `00f3d2b` | [Receipt](../evidence/milestone-4/C1/02/attempt-1.md), receipt commit `85711a0` · Integrated viewport smoke passed 420×320, 420×200 focused-input visibility, and 420×640 larger-text layout; M4-05 still needs packaged appearance/accessibility and device checks |
+| C1 / 03 | Codex executor 1, this host | `b8172d4` / M4/1 `ab5716fd` | `m4/C1-03` on reused clean checkout `F:\Harnesses\m4-C1-02`; reserve `integrations/t3/desktop-ui/` and `docs/evidence/milestone-4/C1/03/` | claimed | Receipt pending · diagnose why the verified `d308465` package exits through `Start-Harness.ps1 -PassThru` but exposes no targetable window, including the direct `Desktop.exe` launch error and empty matching-window scan. Avoid repeating failed UI launch attempts; if the window becomes targetable, continue paired-theme, keyboard, scaling and high-contrast checks. Phone picker remains blocked by device availability. |
 
 Append one row per issued attempt. Record dependency readbacks and any shared-file grant when claiming. Use claimed, in progress, parked, ready to integrate, integrated, or retired for assignment state. Product acceptance is recorded separately in the [acceptance register](../MILESTONE-4.md#acceptance-register). Reassignment closes or parks the previous attempt and cites its checkpoint.
 
@@ -97,13 +98,14 @@ N1/02 remains active in its reserved checkout. The short-CMake-path init script'
 
 ## Next review
 
-The integration owner updates this section when a handback or prerequisite changes. These are the three review outcomes, using the existing claims and default worker settings.
+The integration owner updates this section when a handback or prerequisite changes. These are the current review outcomes, using the existing claims and default worker settings.
 
 | Outcome | Owner | Evidence to bring back or event that unblocks it |
 |---|---|---|
 | Signed Android package | N1/02 owner | Return the APK hash, source SHA and signing verification, or the exact failing build step, error and next command. A physical device is needed for the install and cellular journey. APK production can proceed independently. |
 | D3 ACP driver binding | Integration owner after D3/02 handback | With an authorized local DSH credential/profile and executable available in the process, verify the integrated `AcpRegistryAdapterV2Driver` returns model options, streams a turn, resumes by native ID and maps the observed `-32602` without resend. Preserve redacted transcripts; this unblocks E1's two-driver concurrency/recovery proof with D1/Codex. |
 | Narrow desktop composer | Integration owner | C1/02 integrated browser proof passed at 420×320, 420×200 focused input and 420×640 large text. M4-05 still needs packaged theme comparison, actual keyboard, high contrast and phone checks. |
+| Packaged desktop UI access | C1/03 owner | The `d308465` Windows ZIP (SHA-256 `8BC96C69F6D1B8EDDDE37351270549ADD519233E86F79BB00B62FEC5D5A9528B`) passed automated package checks, but `Start-Harness.ps1 -PassThru` and a direct `Desktop.exe` launch produced no targetable app window; `sky.list_windows()` found no matching window. Diagnose from package logs/startup sources without repeating failed UI launch loops. If a supported launch becomes targetable, capture paired theme, keyboard, scaling and high-contrast checks; phone picker remains separately blocked on device availability. |
 
 **External checks.** The integration owner maintains these retry conditions. A change in a prerequisite prompts a targeted check. Independent build, offline and design work can continue.
 
