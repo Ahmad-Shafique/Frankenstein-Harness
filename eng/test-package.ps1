@@ -12,6 +12,17 @@ $coordinator = Join-Path $unpacked 'coordinator/Coordinator.exe'
 $desktop = Join-Path $unpacked 'desktop/Desktop.exe'
 $state = Join-Path $Evidence 'portable state'
 $launcher = Join-Path $unpacked 'Start-Harness.ps1'
+$uiRoot = Join-Path $unpacked 'desktop/integrations/t3/desktop-ui'
+foreach ($runtimePath in @('index.html', 'styles/tokens.css', 'styles/app.css', 'js/main.js', 'js/state.js', 'js/fixtures.js', 'fixtures/review/active.json')) {
+    if (!(Test-Path -LiteralPath (Join-Path $uiRoot $runtimePath) -PathType Leaf)) {
+        throw "Packaged M4 desktop UI file is missing: $runtimePath"
+    }
+}
+ $launcherText = Get-Content -LiteralPath $launcher -Raw
+ $launchPattern = 'Start-Process\s+-FilePath\s+"\$PSScriptRoot/desktop/Desktop\.exe"\s+-ArgumentList\s+@\(''--m4-desktop'',\s*\$pipe\)'
+if ($launcherText -notmatch $launchPattern) {
+    throw 'The portable launcher does not select the M4 desktop view.'
+}
 $startup = (New-Item -ItemType Directory (Join-Path $Evidence 'isolated Startup')).FullName
 $config = @{ StateDirectory = $state; StartupDirectory = $startup }
 if ((& $launcher @config -SignIn Status).Enabled) { throw 'Sign-in startup was enabled by default.' }

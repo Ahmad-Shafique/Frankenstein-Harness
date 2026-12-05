@@ -15,6 +15,12 @@ try {
         if ($LASTEXITCODE) { throw "Publish failed for $($component.Name)." }
         if (!(Test-Path -LiteralPath "$output/$($component.Name).exe")) { throw 'Windows executable missing.' }
     }
+    $uiSource = Join-Path $root 'integrations/t3/desktop-ui'
+    $uiOutput = Join-Path $stage 'desktop/integrations/t3/desktop-ui'
+    New-Item -ItemType Directory -Force -Path $uiOutput | Out-Null
+    foreach ($runtimePath in @('index.html', 'styles', 'js', 'fixtures')) {
+        Copy-Item -LiteralPath (Join-Path $uiSource $runtimePath) -Destination $uiOutput -Recurse -Force
+    }
     Copy-Item eng/start-package.ps1 (Join-Path $stage 'Start-Harness.ps1')
     Copy-Item docs/PORTABLE.md (Join-Path $stage 'README.md')
     $files = @(Get-ChildItem -LiteralPath $stage -File -Recurse | Sort-Object FullName | ForEach-Object {

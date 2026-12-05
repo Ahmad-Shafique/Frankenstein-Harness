@@ -52,6 +52,6 @@ if (!$running) {
     ) -WindowStyle Hidden
 }
 if (!$CoordinatorOnly) {
-    Start-Process -FilePath "$PSScriptRoot/desktop/Desktop.exe" -ArgumentList $pipe
+    Start-Process -FilePath "$PSScriptRoot/desktop/Desktop.exe" -ArgumentList @('--m4-desktop', $pipe)
 }
 if ($PassThru) { [pscustomobject]@{ Pipe = $pipe; Coordinator = $server } }
