@@ -42,8 +42,12 @@ button:disabled { cursor: default; }
 button:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
+select:focus-visible,
+a[href]:focus-visible,
 [tabindex]:focus-visible,
-[role="tab"]:focus-visible {
+[role="tab"]:focus-visible,
+[role="button"]:focus-visible,
+[role="menuitem"]:focus-visible {
   outline: var(--ch-focus-width) solid var(--ch-focus);
   outline-offset: var(--ch-focus-offset);
   border-radius: var(--ch-radius-row);
@@ -725,9 +729,7 @@ code, .mono {
   max-height: 140px;
   min-height: 24px;
 }
-.composer textarea:focus { outline: none; }
 .composer:focus-within { border-color: var(--ch-hairline-strong); }
-.composer textarea:focus-visible { outline: none; }
 .composer-row textarea::placeholder { color: var(--ch-text-muted); }
 
 .send {
@@ -1114,4 +1116,59 @@ code, .mono {
 
 @media (max-width: 480px) and (max-height: 400px) {
   .composer-zone { padding-bottom: 0; }
+}
+
+/* Preserve recognizable focus and control boundaries in Windows high contrast. */
+@media (forced-colors: active) {
+  button,
+  [role="button"],
+  [role="tab"],
+  [role="menuitem"] {
+    color: ButtonText !important;
+    background-color: ButtonFace !important;
+    border: 1px solid ButtonText !important;
+    box-shadow: none !important;
+  }
+
+  button:disabled,
+  [role="button"][aria-disabled="true"],
+  [role="tab"][aria-disabled="true"],
+  [role="menuitem"][aria-disabled="true"] {
+    color: GrayText !important;
+    border-color: GrayText !important;
+  }
+
+  input,
+  textarea,
+  select {
+    color: FieldText !important;
+    background-color: Field !important;
+    border-color: FieldText !important;
+  }
+
+  a[href] { color: LinkText !important; }
+
+  button:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible,
+  a[href]:focus-visible,
+  [tabindex]:focus-visible,
+  [role="tab"]:focus-visible,
+  [role="button"]:focus-visible,
+  [role="menuitem"]:focus-visible {
+    outline: 2px solid Highlight !important;
+    outline-offset: 2px;
+  }
+
+  .composer {
+    color: FieldText;
+    background-color: Field;
+    border-color: ButtonText;
+  }
+
+  .composer-row textarea::placeholder {
+    color: GrayText;
+    opacity: 1;
+  }
 }
