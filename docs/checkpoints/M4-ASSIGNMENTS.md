@@ -85,6 +85,12 @@ Append one row per issued attempt. Record dependency readbacks and any shared-fi
 | N1/02 | Existing claim resumed in `F:\Harnesses\m4-N1-02`, branch `m4/N1-02`; source recovery at `d64bbc3`, base `65bcee5`. One plugin-resolution fix is uncommitted. | Preserve the helper edit and prior recovery receipt. Diagnose/retry the pinned production release build, verify signed APK hash/certificate, then install and cold-launch on the API 36 emulator. Physical phone, relay and FCM remain separate prerequisites. |
 | D3/02 | New claim issued from integrated D3/01 at base `e1c20e6`; default executor slot 1. Reserved paths: `integrations/t3/drivers/deepseek/` and `docs/evidence/milestone-4/D3/02/`. | Bind the live ACP negotiation/turn/resume to T3's `AcpRegistryAdapterV2Driver`; verify model catalog/config options, streamed events and native ID continuity. Map the observed `-32602` busy response to the M4/1 busy/in-flight result without unsafe retry; add offline coverage and a receipt. Use credentials only from the local environment and never write or print them. |
 
+**Issued attempt:**
+
+| Card / attempt | Assignee | Claim base / contract | Branch / worktree and reserved paths | State / tested SHA / integrated SHA | Receipt / next check |
+|---|---|---|---|---|---|
+| D3 / 02 | Codex executor 1, this host | `e1c20e6` / M4/1 `ab5716fd` | `m4/D3-02` at `F:\Harnesses\m4-D3-02`, worktree starts at claim commit `6bfa40c`; `integrations/t3/drivers/deepseek/`, `docs/evidence/milestone-4/D3/02/` | claimed | Receipt pending · live ACP driver binding, model catalog/config options, streamed events and resume, plus tested mapping of busy `-32602` to the M4/1 in-flight result; include offline checks and credential-safe evidence. |
+
 ## Next review
 
 The integration owner updates this section when a handback or prerequisite changes. These are the three review outcomes, using the existing claims and default worker settings.
