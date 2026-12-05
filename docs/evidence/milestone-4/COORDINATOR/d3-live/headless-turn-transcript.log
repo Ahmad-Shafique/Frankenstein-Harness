@@ -1,0 +1,5 @@
+exited: True
+=== stdout ===
+D3 route ready.
+=== stderr ===
+[llm-deepseek-api-key] model listing from https://api.deepseek.com/models loaded 2 model(s), skipped 0 row(s)

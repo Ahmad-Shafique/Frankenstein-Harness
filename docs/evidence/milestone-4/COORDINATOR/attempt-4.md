@@ -18,13 +18,26 @@ Runtime installed per-user (recorded in [attempt 2](attempt-2.md)) and now exerc
 
 Identified surface: the `acp` profile is shipped (`@deepseek-ai/dsh-acp-app`, plugin `@deepseek-ai/dsh-acp`, `provider: deepseek-official`, `model: deepseek-v4-flash`) and matches D3's binding; the headless profile exposes `--json` run events, `--session-id` native resume, `--permission-mode` presets (`read-only` / `workspace-write` / `danger-full-access`) and `--approval-policy ask|never` — approval routing exists as configured presets. **Remainder for M4-08:** ACP wire negotiation (`dsh --profile acp` JSON-RPC handshake — coordinator probes via the shim stayed silent; the owner should drive it with the shapes its driver expects) and a hard busy-collision case. Secret handling: the API key was passed as a process environment variable only and appears nowhere in this repository.
 
-## D2 · Claude route (M4-07, pending sign-in completion)
+## D3 · ACP wire negotiation and busy behavior (completes the live surface)
 
-- The provisioned SDK exists at `F:\Tools\t3-claude-sdk` (`@anthropic-ai/claude-agent-sdk@0.3.321` + `claude-agent-sdk-win32-x64`) — the live transport can be wired without a new install.
-- Empirical probe (`F:\Tools\t3-claude-sdk\route-probe.cjs`, one tiny `query()` turn) → `PROBE_ERR: Claude Code returned an error result: Not logged in · Please run /login` — reproduces the recorded blocker at SDK level.
-- `claude auth login` was started and opened the host browser; the CLI waits for the account owner to complete OAuth. First check once `claude auth status` flips: rerun the probe, then wire and run the D2 live journey.
+A hand-driven ACP client (probe kept at `F:\Tools\dsh-acp-probe.mjs`, outside the repository) spawned `dsh --profile acp` exactly as the product's own shim does (`DeepSeek Harness.exe --expose-internals <app.asar>\dsh\node_modules\@deepseek-ai\dsh-desktop-host\lib\cli.js --profile acp`, `ELECTRON_RUN_AS_NODE=1`) and drove the wire. Request shapes follow T3's pinned `packages/effect-acp` v2 client (`initialize` with `protocolVersion: 2, info, capabilities`; `session/new` with `cwd, mcpServers`; `session/prompt` with `sessionId, prompt: [{type:"text",…}]`). Full transcripts: [d3-live/acp-negotiation-transcript.log](d3-live/acp-negotiation-transcript.log), [d3-live/acp-busy-transcript.log](d3-live/acp-busy-transcript.log), [d3-live/headless-turn-transcript.log](d3-live/headless-turn-transcript.log).
+
+| Wire stage | Observed |
+|---|---|
+| `initialize` | server negotiated **down to protocolVersion 1** (compat layer), `agentInfo {"name":"deepseek-harness-acp","version":"0.0.1"}`, `agentCapabilities` (mcp http, prompt caps, **sessionCapabilities: close/list/resume**), `authMethods: []` |
+| `session/new` | `sessionId 6ac0ab13-da2f-4127-9f75-d2a94040c3c7`; **model catalog delivered as `configOptions`** — a `model` select, current `["deepseek-official","deepseek-v4-flash"]`, grouped provider options |
+| `session/prompt` | streamed `session/update` notifications (`agent_thought_chunk`, `agent_message_chunk` **"D3 ACP route ready."**, `usage_update` 6625/1,000,000 tokens) → `{stopReason:"end_turn"}` |
+| **Busy session** | second `session/prompt` fired on the same session while the first streamed → rejected immediately with **`{"code":-32602,"message":"Invalid params: a prompt is already in flight for this session"}`**; the in-flight prompt completed normally (`stopReason: end_turn`) — explicit in-flight rejection, no queueing, no corruption |
+
+M4-08's four agreed checks — real DeepSeek Harness, ACP/SDK profile, runtime ownership, busy-session behavior — now have direct live evidence, plus native resume with continuity by content (headless `--session-id`, above). **M4-08 → Accepted** with this receipt as the portable record. Wire-shape notes for the D3 owner's live binding: the server speaks v1-wire compat, `session/new` carries the model selector, and the busy rejection is `-32602` with that exact message (map it to the M4/1 retry condition).
+
+## D2 · Claude route (M4-07, blocked by plan tier — precise)
+
+- The provisioned SDK exists at `F:\Tools\t3-claude-sdk` (`@anthropic-ai/claude-agent-sdk@0.3.321` + `claude-agent-sdk-win32-x64`) — no install needed for the live wiring.
+- Empirical probe (`F:\Tools\t3-claude-sdk\route-probe.cjs`, one tiny `query()` turn) → `PROBE_ERR: Claude Code returned an error result: Not logged in · Please run /login`.
+- `claude auth login` was staged twice (browser OAuth opened; the user reports their claude.ai account is a **free plan without Claude Code access**, so the authorize cannot complete). Unblock options, in preference order: (a) a paid claude.ai plan (Pro/Max) completing the same OAuth, or (b) an Anthropic Console **API key** used via `ANTHROPIC_API_KEY` (the SDK/CLI runtime is identical; billing differs). Until one lands, M4-07 stays **Open** and E1's second live route falls to **D3/DeepSeek**, which the E1 card explicitly permits by substituting two live integrated drivers (D1/Codex + D3/DeepSeek) with their card IDs recorded.
 
 ## Register/ledger state
 
-- M4-08 → **Partial** (live turn, model list, native session identity, native resume with continuity by content, serialization behavior; remainder: ACP wire handshake, hard busy-collision).
-- M4-06 stays **Partial** (Codex live pass integrated at `5b68cc0`; UI display remainder). M4-07 stays **Open** pending OAuth completion. E1 still needs a second live route; the D3 route above is a second-route candidate once its acceptance journey runs through the D3 driver binding.
+- **M4-08 → Accepted** (this receipt; wire negotiation, model catalog, native session + resume with continuity, busy rejection all live-qualified on the installed `0.2.2-rc.5` runtime).
+- M4-06 stays **Partial** (Codex live pass integrated at `5b68cc0`; UI display remainder). M4-07 stays **Open** (plan-tier blocker above). E1 has **two live routes to work with** (Codex + DeepSeek) once its claim conditions are met; the phone leg of its pilot remains externally blocked.

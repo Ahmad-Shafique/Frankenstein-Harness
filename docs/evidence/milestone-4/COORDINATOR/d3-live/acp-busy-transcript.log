@@ -1,0 +1,5 @@
+[busy] firing prompt B on the same session while A is streaming…
+[chunk] One. We begin at the very beginning, with the smallest whole
+[result A(long)] {"stopReason":"end_turn"}
+[result B(short)] {"code":-32602,"message":"Invalid params: a prompt is already in flight for this session"}
+PROBE_OK
