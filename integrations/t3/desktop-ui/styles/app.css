@@ -52,6 +52,7 @@ textarea:focus-visible,
 .app {
   display: grid;
   grid-template-columns: var(--ch-rail-width) 1fr;
+  grid-template-rows: minmax(0, 1fr);
   height: 100vh;
   position: relative;
 }
@@ -325,7 +326,8 @@ textarea:focus-visible,
 
 .pane {
   display: grid;
-  grid-template-rows: auto auto 1fr;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
   position: relative;
@@ -621,6 +623,7 @@ code, .mono {
 .composer-zone {
   padding: 0 var(--ch-space-5) var(--ch-space-4);
   position: relative;
+  min-width: 0;
 }
 
 .progress-line {
@@ -691,7 +694,7 @@ code, .mono {
 
 .recipient-hint {
   color: var(--ch-text-secondary);
-  font-size: var(--ch-text-caption);
+  font: var(--ch-text-caption) var(--ch-font-sans);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -702,7 +705,7 @@ code, .mono {
   margin: 0;
   padding: 0 var(--ch-space-3) var(--ch-space-2);
   color: var(--ch-text-secondary);
-  font-size: var(--ch-text-caption);
+  font: var(--ch-text-caption) var(--ch-font-sans);
   overflow-wrap: anywhere;
 }
 
@@ -710,12 +713,13 @@ code, .mono {
 
 .composer textarea {
   flex: 1;
+  min-width: 0;
   border: none;
   background: transparent;
   color: var(--ch-text);
   font: inherit;
   font-size: var(--ch-text-body);
-  line-height: 24px;
+  line-height: 1.5;
   padding: var(--ch-space-2) var(--ch-space-1);
   resize: none;
   max-height: 140px;
@@ -1041,7 +1045,8 @@ code, .mono {
 /* ============ Narrow mode (references-c1 §1: below 960px) ============ */
 
 @media (max-width: 960px) {
-  .app { grid-template-columns: 1fr; }
+  .app { grid-template-columns: minmax(0, 1fr); }
+  .transcript { min-width: 0; }
 
   .rail {
     position: fixed;
@@ -1085,7 +1090,19 @@ code, .mono {
   .header-chips .icon-btn { display: inline-flex; }
   .transcript { padding: var(--ch-space-3); }
   .composer-zone { padding: 0 var(--ch-space-3) var(--ch-space-3); }
-  .recipient-line { align-items: flex-start; flex-wrap: wrap; gap: var(--ch-space-2) var(--ch-space-3); }
+  .banner { flex-wrap: nowrap; gap: var(--ch-space-2); padding: var(--ch-space-1) var(--ch-space-3); }
+  #banner-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .banner-meta { display: none; }
+  .banner .btn { flex: none; margin-left: 0; }
+  .composer { padding-top: var(--ch-space-1); padding-bottom: 0; }
+  .recipient-line {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: var(--ch-space-2) var(--ch-space-3);
+    padding-bottom: var(--ch-space-1);
+  }
+  .composer-status { padding-bottom: var(--ch-space-1); }
+  .composer textarea { max-height: 200px; }
   .recipient-hint {
     flex: 1 1 100%;
     overflow: visible;
@@ -1093,4 +1110,8 @@ code, .mono {
     text-overflow: clip;
     white-space: normal;
   }
+}
+
+@media (max-width: 480px) and (max-height: 400px) {
+  .composer-zone { padding-bottom: 0; }
 }

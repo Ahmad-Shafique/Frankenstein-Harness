@@ -594,7 +594,7 @@ function renderEmptyState() {
 }
 
 function renderProgressLine(thread) {
-  const running = thread?.lifecycle === "working" && thread.connection !== "offline";
+  const running = thread?.lifecycle === "working" && thread.connection !== "offline" && thread.connection !== "reconnecting";
   els.progressLine.hidden = !running;
   if (running) {
     els.progressText.textContent = thread.streamProgress ?? thread.reason ?? "Working…";
@@ -631,7 +631,9 @@ function updateRecipientLine(thread) {
     routeTail = `${harnessName(thread.harnessKind)} · ${modelDisplay} · ${thread.hostLabel}`;
   }
   els.recipientTarget.textContent = target;
-  els.recipientRoute.textContent = `Sending to: ${target} · ${routeTail}${offlineSuffix(thread)}`;
+  // The adjacent @ chip names the recipient; keep the route details concise
+  // enough to wrap cleanly at phone width.
+  els.recipientRoute.textContent = `${routeTail}${offlineSuffix(thread)}`;
 }
 
 function offlineSuffix(thread) {
@@ -727,7 +729,8 @@ function resolveDecision(thread, approve) {
 function autoresize() {
   const input = els.composerInput;
   input.style.height = "auto";
-  input.style.height = `${Math.min(140, input.scrollHeight)}px`;
+  const maxHeight = Number.parseFloat(getComputedStyle(input).maxHeight) || 140;
+  input.style.height = `${Math.min(maxHeight, input.scrollHeight)}px`;
 }
 
 els.composerInput.addEventListener("input", () => {
