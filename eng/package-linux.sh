@@ -36,11 +36,17 @@ rm -rf "$STAGE"
 mkdir -p "$STAGE"
 
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
-# RestoreLockedMode keeps the resolved graph exactly as committed; without
-# RestorePackagesWithLockFile=false the RID-specific restore would rewrite the
-# tracked lock files as a side effect of packaging.
+# A RID-specific restore legitimately adds win-x64 entries to the tracked packages
+# lock files. Packaging must leave the committed dependency graph untouched, so any
+# lock file this run modifies is restored on exit — and only lock files.
+restore_locks() {
+    local changed
+    changed=$(git diff --name-only | grep 'packages\.lock\.json$' || true)
+    if [ -n "$changed" ]; then git checkout -- $changed 2>/dev/null || true; fi
+}
+trap restore_locks EXIT
 PUBLISH_ARGS=(-c Release -r win-x64 --self-contained false -m:1 -p:UseSharedCompilation=false
-              -p:EnableWindowsTargeting=true -p:RestorePackagesWithLockFile=false)
+              -p:EnableWindowsTargeting=true)
 
 for component in Coordinator:coordinator Desktop:desktop; do
     name=${component%%:*}
