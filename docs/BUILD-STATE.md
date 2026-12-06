@@ -7,11 +7,16 @@ project's checks and adds proof where the register had none. Read this first, th
 - **Host capability:** `.NET SDK 9.0.300` installed at `~/.dotnet` (the repo pins it with
   `rollForward: disable`). Build with `Eng` cross-compiles: `dotnet build Harness.sln -p:EnableWindowsTargeting=true`
   gives 0 warnings/errors; the Desktop project (WPF, `net9.0-windows`) compiles but cannot *run* here.
-- **One gate for every candidate:** `eng/verify-linux.sh` — build 0/0 plus m4-contracts 502/502,
-  m4-threads 51/51, m4-reading 34/34, m4-environments 74/74 (`f65bfbb`).
+- **One gate for every candidate:** `eng/verify-linux.sh` — build 0/0, the default contract suite
+  207/207, plus m4-contracts 502/502, m4-threads 51/51, m4-reading 34/34, m4-environments 74/74,
+  and both static package guards (868 assertions total, ~15 s).
 - **Package asset guard:** `eng/audit-desktop-package.sh` (`7cec5a1`) fails when the four asset groups
   `eng/package.ps1` ships are missing, with missing-directory, missing-file and empty-directory
   negative controls. Addresses the C1/03 finding directly.
+- **Package drift guard:** `eng/audit-package-drift.sh` ([attempt-5](evidence/milestone-4/COORDINATOR/attempt-5.md))
+  reads the lists out of `package.ps1`, `test-package.ps1` and `start-package.ps1`, follows the
+  `index.html` + ES-import closure, and fails on drift. It found `js/announce.js` shipping without
+  any package-test check — now required by `test-package.ps1`.
 - **Route matrix:** [route-capability.json](contracts/m4/route-capability.json) + `eng/route-matrix-check.sh`
   (`2db4f18`) — machine-readable proven/partial/blocked status for all five routes.
 - **Desktop UI now testable off-Windows:** `C1_BROWSER_PATH` and `C1_BROWSER_NO_SANDBOX` (`9236cd3`).
