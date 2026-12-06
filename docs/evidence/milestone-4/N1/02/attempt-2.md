@@ -1,0 +1,10 @@
+# N1/02 physical Android package check · 6 December 2026
+
+- The integration checkout was clean at `dbb8e5a6f799711f0629e56b2f199cfdb8138781`. The tested APK uses the [N1/02 build](attempt-1.md) from source handback `1e7774e9e476dc24335c6c026e2dfb46d7854d21` and pinned T3 source `9b6695525cfd2e4a44b29ac9d91ebf2dc7e9d0cb`.
+- A Samsung Galaxy A53 5G (`SM-A536E`) running Android 16 (API 36) connected over USB ADB. Windows bound Samsung's Android ADB interface after USB debugging was toggled back on.
+- The package was absent before installation. ADB installed `com.customharness.mobile` version `0.1.0` (code 1) with primary ABI `arm64-v8a`. APK Signature Scheme v2 verified on the host. The host file and installed `base.apk` both had SHA-256 `1467E2F00BDD4F73DA69EFEA57A840B87B974173567D06F161EFD36919F51019`.
+- Two launches after `am force-stop` returned `Status: ok` and `LaunchState: COLD`. `MainActivity` was top-resumed with distinct live PIDs. The reported `TotalTime` values were 2,358 ms and 1,825 ms. The app hierarchy showed “No environments connected” and “Add environment”.
+- With Android Home top-resumed, `am kill com.customharness.mobile` removed background PID `2757`. The original app task returned to the foreground with a cold start in 1,741 ms and top-resumed `MainActivity` under new PID `3808`. The targeted app log scan found zero startup or crash markers across the three verified launches.
+- Android selected the ARM64 build. The APK includes the React Native/Hermes, Expo SQLite, Reanimated, terminal and syntax-highlighting libraries. The standalone launch exercises app initialization. Feature-specific native behavior still requires the live journey.
+
+M4-15 remains **Partial**. The packaged Expo configuration has no usable relay URL or Clerk publishable key and JWT template. Provision the [project identity and relay](../../../../../integrations/t3/connect/README.md#2-deployment-owner-decision), rebuild with that configuration, and enroll the desktop host. Repeat the desktop-to-Android-to-desktop workflow over cellular with the desktop in the tray and capture all five harness-route receipts.
