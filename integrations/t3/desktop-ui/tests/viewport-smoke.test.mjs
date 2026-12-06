@@ -312,6 +312,44 @@ test("C1 narrow composer preserves recipient, offline status, draft, retry, and 
     if (largeText.input.scrollHeight > largeText.input.clientHeight) failures.push("large-text composer draft is vertically clipped");
     if (largeText.composer.bottom > largeText.viewport.height) failures.push("large-text composer extends below its viewport");
 
+    const restartKey = "env-studio-7f3a/thread-0101";
+    const restartDraft = "Keep this unsent note with the selected review.";
+    await setViewport(cdp, 420, 320, 1, true);
+    await evaluate(cdp, `(() => {
+      for (const token of ["caption", "secondary-size", "body", "row-title", "title", "display"]) {
+        document.documentElement.style.removeProperty("--ch-text-" + token);
+      }
+    })()`);
+    const beforeReload = await evaluate(cdp, `(() => {
+      window.__ch.selectThread(${JSON.stringify(restartKey)});
+      const input = document.querySelector("#composer-input");
+      input.value = ${JSON.stringify(restartDraft)};
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      const transcript = document.querySelector("#transcript");
+      const targetScrollTop = Math.max(0, transcript.scrollHeight - transcript.clientHeight - 24);
+      transcript.scrollTop = targetScrollTop;
+      transcript.dispatchEvent(new Event("scroll"));
+      return {
+        selected: window.__ch.info().selected,
+        draft: input.value,
+        scrollTop: transcript.scrollTop,
+      };
+    })()`);
+    await cdp.send("Page.reload", { ignoreCache: true });
+    const afterReload = await waitFor(async () => evaluate(cdp, `(() => {
+      if (!window.__ch) return null;
+      return {
+        selected: window.__ch.info().selected,
+        title: document.querySelector("#thread-title").textContent,
+        draft: document.querySelector("#composer-input").value,
+        scrollTop: document.querySelector("#transcript").scrollTop,
+      };
+    })()`), "selected review and draft after bridge reload");
+    if (beforeReload.scrollTop <= 0) failures.push("reload check did not begin from a scrolled transcript position");
+    if (afterReload.selected !== restartKey || afterReload.title !== "Region totals" || afterReload.draft !== restartDraft || Math.abs(afterReload.scrollTop - beforeReload.scrollTop) > 1) {
+      failures.push("bridge reload did not restore the selected review, unsent draft, and reading position");
+    }
+
     console.log(JSON.stringify({
       narrow: { viewport: initial.viewport, route: initial.route, status: initial.offlineStatus, composer: initial.composer, send: initial.send },
       offlineSubmitDraft: afterOfflineSubmit.draft,
@@ -319,6 +357,8 @@ test("C1 narrow composer preserves recipient, offline status, draft, retry, and 
       onlineSend: { draft: afterOnlineSend.draft, lifecycle: afterOnlineSend.lifecycle },
       keyboard: { input: keyboardFocus.input.rect, send: keyboardFocus.send.rect, viewport: keyboardFocus.viewport },
       largeText: { viewport: largeText.viewport, input: largeText.input, composer: largeText.composer },
+      bridgeReloadBefore: beforeReload,
+      bridgeReload: afterReload,
       failures,
       captures: captureDir,
     }, null, 2));

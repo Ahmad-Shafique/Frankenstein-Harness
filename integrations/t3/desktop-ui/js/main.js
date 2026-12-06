@@ -26,6 +26,9 @@ import {
 // The world exists only after fixtures load inside boot(); keep this a
 // module-level binding so event closures read the current value.
 let store = null;
+const threadScroll = new Map();
+let renderedThreadKey = null;
+let workspaceStateSaveTimer = null;
 const $ = (id) => document.getElementById(id);
 
 const els = {
@@ -65,8 +68,63 @@ const els = {
 /* ============================ theme ============================ */
 
 const THEME_KEY = "ch.theme";
+const WORKSPACE_STATE_KEY = "ch.workspace-state.v1";
 const THEME_CYCLE = { system: "light", light: "dark", dark: "system" };
 const THEME_LABEL = { system: "system", light: "light", dark: "dark" };
+
+function readWorkspaceState() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(WORKSPACE_STATE_KEY) ?? "{}");
+    return saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
+  } catch { /* private mode or invalid saved state */ }
+  return {};
+}
+
+function saveWorkspaceState() {
+  if (!store) return;
+  const drafts = Object.fromEntries(
+    [...store.threadsById.values()]
+      .filter((thread) => typeof thread.draft === "string" && thread.draft.length > 0)
+      .map((thread) => [thread.key, thread.draft]),
+  );
+  try {
+    localStorage.setItem(WORKSPACE_STATE_KEY, JSON.stringify({
+      selectedKey: store.selectedKey,
+      drafts,
+      scrollTops: Object.fromEntries(threadScroll),
+    }));
+  } catch { /* private mode or full storage: keep the in-memory state */ }
+}
+
+function scheduleWorkspaceStateSave() {
+  clearTimeout(workspaceStateSaveTimer);
+  workspaceStateSaveTimer = setTimeout(saveWorkspaceState, 150);
+}
+
+function saveCurrentWorkspaceState() {
+  if (store?.selectedKey) threadScroll.set(store.selectedKey, els.transcript.scrollTop);
+  saveWorkspaceState();
+}
+
+function restoreWorkspaceState() {
+  const saved = readWorkspaceState();
+  if (typeof saved.selectedKey === "string" && store.threadsById.has(saved.selectedKey)) {
+    store.selectedKey = saved.selectedKey;
+  }
+  if (saved.drafts && typeof saved.drafts === "object" && !Array.isArray(saved.drafts)) {
+    for (const [key, draft] of Object.entries(saved.drafts)) {
+      const thread = store.threadsById.get(key);
+      if (thread && typeof draft === "string") thread.draft = draft;
+    }
+  }
+  if (saved.scrollTops && typeof saved.scrollTops === "object" && !Array.isArray(saved.scrollTops)) {
+    for (const [key, scrollTop] of Object.entries(saved.scrollTops)) {
+      if (store.threadsById.has(key) && Number.isFinite(scrollTop) && scrollTop >= 0) {
+        threadScroll.set(key, scrollTop);
+      }
+    }
+  }
+}
 
 export function applyTheme(next) {
   document.documentElement.dataset.theme = next;
@@ -294,6 +352,7 @@ function selectThread(key) {
   // Closing the rail drawer in narrow mode when a row is chosen.
   closeRailDrawer();
   renderAll();
+  saveWorkspaceState();
   // U1 §4: selecting a thread puts focus at the transcript (last-read region), not the composer.
   els.transcript.focus({ preventScroll: true });
   els.transcript.scrollTop = threadScroll.get(key) ?? els.transcript.scrollHeight;
@@ -303,8 +362,6 @@ function selectThread(key) {
 }
 
 /* ============================ transcript ============================ */
-
-const threadScroll = new Map();
 
 function iconFile() {
   return '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M4 1.5h5.5L13 5v9.5H4z" stroke="currentColor" stroke-width="1.3" fill="none" stroke-linejoin="round"/><path d="M9.5 1.5V5H13" stroke="currentColor" stroke-width="1.3" fill="none" stroke-linejoin="round"/></svg>';
@@ -319,8 +376,9 @@ function iconDots() {
 }
 
 function renderTranscript() {
+  if (renderedThreadKey) threadScroll.set(renderedThreadKey, els.transcript.scrollTop);
   const thread = store.threadsById.get(store.selectedKey);
-  threadScroll.set(store.selectedKey, els.transcript.scrollTop);
+  renderedThreadKey = thread?.key ?? null;
 
   els.title.textContent = thread ? thread.title : "Custom Harness";
   els.title.title = thread?.title ?? "";
@@ -617,7 +675,8 @@ function renderComposerState(thread) {
   els.composerInput.disabled = false; // draft stays editable (states.md §6)
   // No aria-disabled on the form: it inherits to every descendant in the
   // accessibility tree. Send carries the offline gate; the draft stays usable.
-  if (!thread) els.composerInput.value = "";
+  els.composerInput.value = thread?.draft ?? "";
+  autoresize();
 }
 
 function updateRecipientLine(thread) {
@@ -737,6 +796,7 @@ els.composerInput.addEventListener("input", () => {
   autoresize();
   const thread = store.threadsById.get(store.selectedKey);
   if (thread) thread.draft = els.composerInput.value;
+  saveWorkspaceState();
 });
 
 els.composer.addEventListener("submit", (event) => {
@@ -756,8 +816,10 @@ function sendDraft() {
     }
     return;
   }
+  thread.draft = "";
   els.composerInput.value = "";
   autoresize();
+  saveWorkspaceState();
   renderAll();
   // U1: announce (T1).
   announceTransition(thread.title, "t1-working");
@@ -778,6 +840,10 @@ els.stopBtn.addEventListener("click", () => {
 /* ============================ jump to latest ============================ */
 
 els.transcript.addEventListener("scroll", () => {
+  if (store.selectedKey) {
+    threadScroll.set(store.selectedKey, els.transcript.scrollTop);
+    scheduleWorkspaceStateSave();
+  }
   const nearTail = els.transcript.scrollHeight - els.transcript.scrollTop - els.transcript.clientHeight < 240;
   const thread = store.threadsById.get(store.selectedKey);
   const streaming = thread?.lifecycle === "working";
@@ -1447,6 +1513,7 @@ function toggleCheatSheet() {
 function newThread() {
   store.selectedKey = null;
   renderAll();
+  saveWorkspaceState();
   els.composerInput.value = "";
   els.composerInput.focus();
 }
@@ -1483,7 +1550,9 @@ function runScenario(id) {
     case "send-turn": {
       const result = transitionSendTurn(store, thread.key, els.composerInput.value.trim() || "Continue with the export and flag any anomalies.");
       if (result.accepted) {
+        thread.draft = "";
         els.composerInput.value = "";
+        saveWorkspaceState();
         announceTransition(thread.title, "t1-working");
       } else {
         toast(result.reason === "host_offline" ? `${thread.hostLabel} is offline — draft kept` : "Send refused");
@@ -1571,7 +1640,11 @@ async function boot() {
   }
   try {
     store = createWorld();
+    restoreWorkspaceState();
     renderAll();
+    if (store.selectedKey) {
+      els.transcript.scrollTop = threadScroll.get(store.selectedKey) ?? els.transcript.scrollHeight;
+    }
   } catch (error) {
     els.title.textContent = "Startup failed";
     toast(String((error && error.stack) || error));
@@ -1604,4 +1677,5 @@ async function boot() {
 }
 
 wireStatic();
+window.addEventListener("pagehide", saveCurrentWorkspaceState);
 boot();
