@@ -1,0 +1,52 @@
+{
+  "fixtureVersion": "E1/01-offline-1",
+  "contractVersion": "M4/1",
+  "fixtureId": "e1-desktop-codex-deepseek-reconnect",
+  "evidenceScope": "offline-fixture-only",
+  "ownerAccountId": "acct-owner-001",
+  "foreignAccountId": "acct-foreign-002",
+  "routes": {
+    "codex": {
+      "harnessKind": "codex",
+      "harnessInstanceId": "inst-codex-studio",
+      "accountRef": "codex-profile-studio",
+      "environmentId": "env-studio-7f3a",
+      "localThreadId": "thread-codex-review",
+      "nativeSessionId": "native-codex-review-01",
+      "nativeTurnId": "native-codex-turn-01",
+      "commandId": "cmd-codex-uncertain-01",
+      "prompt": "E1 fixture: prepare the release summary for review.",
+      "completionId": "comp-codex-review-01",
+      "decisionId": null
+    },
+    "deepseek": {
+      "harnessKind": "deepseek_harness",
+      "harnessInstanceId": "inst-dsh-studio",
+      "accountRef": "deepseek-profile-studio",
+      "environmentId": "env-studio-7f3a",
+      "localThreadId": "thread-deepseek-approval",
+      "nativeSessionId": "native-dsh-approval-01",
+      "nativeTurnId": "native-dsh-turn-01",
+      "commandId": "cmd-dsh-approval-01",
+      "prompt": "E1 fixture: stage the release candidate and request approval.",
+      "completionId": "comp-dsh-after-approval-01",
+      "decisionId": "decision-dsh-release-01"
+    }
+  },
+  "fault": {
+    "point": "host persisted the command and native turn, but the client did not receive the acknowledgement",
+    "reconnectAction": "resume the same native session and replay the same command ID",
+    "mustNot": "dispatch a second provider send or retarget the command"
+  },
+  "expectations": {
+    "activeRouteCount": 2,
+    "codexAcceptedSends": 1,
+    "deepseekAcceptedSends": 1,
+    "deepseekBusyRetryCondition": "native_session_idle",
+    "deepseekBusyAutomaticRetry": false,
+    "codexReviewCompletionId": "comp-codex-review-01",
+    "deepseekDecisionId": "decision-dsh-release-01",
+    "duplicateAcknowledgementEffectApplied": false,
+    "foreignAccountWriteEffectApplied": false
+  }
+}
