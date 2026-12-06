@@ -1,10 +1,13 @@
 # E1/01 desktop two route fixture
 
-Run from any PowerShell working directory:
+Run from the repository root:
 
 ```powershell
-& 'F:\Harnesses\m4-E1-01\tests\m4\cross-device\run.ps1'
+& '.\tests\m4\cross-device\run.ps1'
 ```
+
+The script locates the repository root relative to itself, so it can also be invoked by its
+checkout's absolute path from another working directory.
 
 The fixture uses D1's real `CodexDriver`, D3's real ACP binding and busy-error mapper, and
 M4's real durable thread/review coordinators. Codex JSON-RPC and the T3 ACP registry transport

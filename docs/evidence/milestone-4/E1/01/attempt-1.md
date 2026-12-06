@@ -54,3 +54,7 @@ Only a presence check was run in the assigned environment. It returned `DEEPSEEK
 Therefore this receipt does **not** claim T3-bound live ACP model discovery, streaming, native-session continuity, cross-route concurrency, or M4-11 acceptance. The exact remaining live proof is to configure the authorized local DSH session, then exercise both integrated routes together through concurrent streams, the Codex review and DeepSeek decision, disconnect/reconnect after uncertain delivery, same-recipient reconciliation, account/thread isolation, and once-only acknowledgement. Keep M4-11 **Open** until that evidence is recorded.
 
 This attempt covers only the desktop fixture slice. It does not cover the Android/cellular pilot, the full E1 route set, M4-12 package qualification, physical-device or deployment criteria, UI evidence, or the unavailable phone checks.
+
+## Coordinator integration review · 6 December 2026
+
+The tested source commit `7c8d91a021741694b07815b64b2fef57b9812ba5` was restored in an independent detached checkout at `F:\Harnesses\recovery-E1-01`. The exact runner completed with exit 0: Node driver checks **10/10**, .NET fixture build **0 warnings / 0 errors**, and M4 host checks **10/10**. D1 vectors passed **9/9**, D3 vectors **12/12**, and `git diff --check` passed. This reproduces the offline evidence only; no live provider run or M4-11 acceptance is claimed.
