@@ -72,12 +72,7 @@ async function waitFor(predicate, label, timeoutMs = 15000) {
     }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
-  let pageDiagnostic = "";
-  try {
-    const response = await fetch("http://127.0.0.1:9222/json/list");
-    if (response.ok) pageDiagnostic = `; target=${JSON.stringify((await response.json()).map(({ url, title }) => ({ url, title })))}`;
-  } catch {}
-  throw new Error(`Timed out waiting for ${label}${lastError ? `: ${lastError.message}` : ""}${pageDiagnostic}`);
+  throw new Error(`Timed out waiting for ${label}${lastError ? `: ${lastError.message}` : ""}`);
 }
 
 function makeCdpClient(socketUrl) {
@@ -590,9 +585,16 @@ test("M4-14 sidebar execution details", async () => {
     await setViewport(cdp, 1240, 860, 1, false);
     await loadPhase("renamed", "(pointer: coarse)", false);
     await openGroups();
-    await run(`${element(row(local))}.focus()`);
+    await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    await movePointer({ x: 1239, y: 1 });
+    const focusRow = (scenario) => run(`(() => {
+      const target = ${element(row(scenario))};
+      target.focus();
+      return document.activeElement === target;
+    })()`);
+    assert.ok(await focusRow(local), "renamed fixture peer row gains focus");
     await assertCard({ ...local, device: "Studio PC" }, "renamed fixture peer");
-    await run(`${element(row(remote))}.focus()`);
+    assert.ok(await focusRow(remote), "renamed fixture remote row gains focus");
     await assertCard({ ...remote, device: "Office Studio" }, "renamed fixture remote");
     await captureEvidence("renamed-remote.png");
   } finally {
