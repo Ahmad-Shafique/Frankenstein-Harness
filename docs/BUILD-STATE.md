@@ -19,6 +19,12 @@ project's checks and adds proof where the register had none. Read this first, th
   any package-test check — now required by `test-package.ps1`.
 - **Route matrix:** [route-capability.json](contracts/m4/route-capability.json) + `eng/route-matrix-check.sh`
   (`2db4f18`) — machine-readable proven/partial/blocked status for all five routes.
+- **A real Windows package exists:** `eng/package-linux.sh` builds it here (`dotnet publish -r win-x64`
+  yields `Desktop.exe`), and `eng/verify-package-contents.sh` checks executables, manifest hashes, the
+  packaged UI closure and the launcher route without Windows. Latest:
+  `artifacts/release/CustomHarness-0.1.0-preview.1-windows-515e7ec.zip`, SHA-256 `15FB4557…0418311`,
+  67 files ([attempt-6](evidence/milestone-4/COORDINATOR/attempt-6.md)). Its runtime smoke
+  (`eng/test-package.ps1`) still needs a Windows host.
 - **Desktop UI now testable off-Windows:** `C1_BROWSER_PATH` and `C1_BROWSER_NO_SANDBOX` (`9236cd3`).
   The C1/02 viewport suite (16 assertions) and the new theme contract run against the same
   `index.html` the package ships. [C1/06](evidence/milestone-4/C1/06/attempt-1.md) proves both themes
