@@ -55,6 +55,11 @@ Design, aesthetics and ease of use lead the milestone. Follow the [Android sourc
 - **C1/07 integrated:** the clean receipt-only handback at `fcef0cbc4b44ed16e7fa201bc4588169d45917a6` is integrated on main at `e7ee48d`. One controlled packaged launch exposed no targetable window. PID 36296 was alive at the 10-second check and absent later; its exit code is unknown. Stdout/stderr were empty, the Application log query was denied, no UI input or screenshot was used, and no retry or source fix was made. Executor slot 1 is released.
 - **M4-05 remains Partial:** packaged keyboard navigation, Windows high contrast/scaling, narrow package resize and phone comparison remain unverified. Continue only with a changed diagnostic approach or accessible exit/crash reporting; do not infer process exit status from disappearance. Full M4 remains 1/20 accepted with the live-route and deployment prerequisites in the [assignment ledger](checkpoints/M4-ASSIGNMENTS.md).
 
+## M4 eleventh resumption · 6 December 2026
+
+- **C1/07 reconciled:** the no-window receipt is integrated at `e7ee48d`; executor slot 1 is free. The recorded exit code remains unknown, and no keyboard action was performed.
+- **C1/08 issued:** Executor 1 has a receipt-only, one-launch follow-up on package `ad310ff398844f62a1b7ed9cc1bcc2db`. The PowerShell session will retain the process object so an exit code can be read if it exits; UI review is conditional on one unique window. Full M4 remains 1/20 accepted and M4-05 Partial.
+
 ## M4 third resumption · 5 December 2026
 
 - **Identity:** local `main`, current coordinator baseline `9bedf04abe86951f634c5d63ad384aca5c0cff67`, plan M4-plan-r7. This resume reconciles the two existing C1/02 and N1/02 claims; no new attempt was issued while their executors were active.

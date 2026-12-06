@@ -163,9 +163,13 @@ The handback records APK SHA-256 `1467E2F00BDD4F73DA69EFEA57A840B87B974173567D06
 
 **C1/07 handback reconciliation:** worker branch `m4/C1-07` is clean at `fcef0cbc4b44ed16e7fa201bc4588169d45917a`; its only change from claim base `c3499959b0331d526cfe5959c1bd64108a2e62f3` is the reserved receipt. `git show --check` passed, and the receipt is integrated on main at `e7ee48d`. The single controlled launch used the recorded package and explicit working directory. No targetable window appeared. PID 36296 was alive at 10 seconds and absent by follow-up; the exit code is unknown, stdout/stderr were empty, and the Application log query was denied. No UI input, screenshot, retry, or source fix occurred. Slot 1 is released; M4-05 remains Partial.
 
-## Tenth resumption · 6 December 2026 (Codex coordinator)
+## Eleventh resumption · 6 December 2026 (Codex coordinator)
 
-**C1/07 handback reconciliation:** worker branch `m4/C1-07` is clean at `fcef0cbc4b44ed16e7fa201bc4588169d45917a6`; its only change from claim base `c3499959b0331d526cfe5959c1bd64108a2e62f3` is the reserved receipt. `git show --check` passed, and the receipt is integrated on main at `e7ee48d`. The single controlled launch used the recorded package and explicit working directory. No targetable window appeared. PID 36296 was alive at 10 seconds and absent by follow-up; the exit code is unknown, stdout/stderr were empty, and the Application log query was denied. No UI input, screenshot, retry, or source fix occurred. Slot 1 is released; M4-05 remains Partial.
+**C1/07 integration completed:** receipt-only change `fcef0cb` is integrated at `e7ee48d`; no targetable window or UI review resulted, and the exit code remains unknown. Executor slot 1 is released.
+
+| Claim | Owner / slot | Base / contract | Checkout and reserved paths | Scope / handback |
+|---|---|---|---|---|
+| C1 / 08 · packaged process-exit diagnosis | Executor 1, thread `01a24106-df9f-7052-ae47-e3e5508eb307` (`gpt-6-luna` / `xhigh`) · default slot 1 of 2 | `de2837b1012dfbf3ed184b5bde03ac025bdfd9f3` / M4-plan-r7 / M4/1 `ab5716fd` | `m4/C1-08` at `F:\Harnesses\m4-C1-08`; receipt only: `docs/evidence/milestone-4/C1/08/` | One controlled launch of package `ad310ff398844f62a1b7ed9cc1bcc2db` (ZIP SHA-256 `ADD571F83613A26F465578D443A2D4672F60A465762FA4E91730448297298738`; `Desktop.exe` SHA-256 `F1387100F3FEA8DA6ED0937AE2B28E2D62620E499474F37C58392BB739F32338`) with `--m4-desktop-demo` and the explicit package working directory. Retain the process object in the same PowerShell session, capture PID/exit state and redirected output, and wait up to 60 seconds. Use Computer Use only if a unique app window appears; if so, complete the fixture keyboard review. If no window appears and the spawned process remains alive at timeout, verify its exact executable path before ending only that process. Do not retry within this attempt or change source, OS settings, credentials or the shared WebView profile. M4-05 remains Partial. |
 
 ## Next review
 
