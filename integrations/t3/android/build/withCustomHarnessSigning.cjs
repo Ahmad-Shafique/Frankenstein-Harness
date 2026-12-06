@@ -1,4 +1,4 @@
-const { withAppBuildGradle } = require("@expo/config-plugins");
+const { withAppBuildGradle } = require("expo/config-plugins");
 
 function withCustomHarnessSigning(config) {
   return withAppBuildGradle(config, (mod) => {

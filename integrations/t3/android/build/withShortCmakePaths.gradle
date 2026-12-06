@@ -1,0 +1,34 @@
+// Local Windows build workaround for Android CMake projects in T3's pnpm workspace.
+// Keep Ninja's build staging directory short and use CMake's path hashing at a
+// Windows-safe threshold. The checkout is pinned; a fresh prebuild reconfigures it.
+gradle.beforeProject { project ->
+    project.afterEvaluate {
+        def androidExtension = project.extensions.findByName("android")
+        def cmake = androidExtension?.externalNativeBuild?.cmake
+        if (cmake != null) {
+            def variantCmake = androidExtension.defaultConfig?.externalNativeBuild?.cmake
+            if (variantCmake == null) {
+                throw new GradleException("[M4] No defaultConfig CMake options for ${project.path}")
+            }
+            variantCmake.arguments(
+                "-DCMAKE_OBJECT_PATH_MAX=250",
+                "-DCMAKE_SUPPRESS_REGENERATION=ON"
+            )
+
+            def configuredStagingRoot = gradle.startParameter.projectProperties.get("m4CmakeStagingRoot")
+            if (configuredStagingRoot == null || configuredStagingRoot.trim().isEmpty()) {
+                configuredStagingRoot = System.getenv("M4_CMAKE_STAGING_ROOT")
+            }
+            if (configuredStagingRoot == null || configuredStagingRoot.trim().isEmpty()) {
+                configuredStagingRoot = new File(gradle.startParameter.currentDir, "build/cxx-short").absolutePath
+            }
+
+            def projectKey = project.path.replaceAll("[^A-Za-z0-9_.-]", "_")
+            cmake.buildStagingDirectory = new File(
+                configuredStagingRoot,
+                projectKey
+            )
+            println("[M4] Short native CMake staging enabled for ${project.path}: ${cmake.buildStagingDirectory}")
+        }
+    }
+}
