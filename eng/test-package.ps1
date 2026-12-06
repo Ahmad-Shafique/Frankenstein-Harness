@@ -26,15 +26,31 @@ if ($launcherText -notmatch $launchPattern) {
 $startup = (New-Item -ItemType Directory (Join-Path $Evidence 'isolated Startup')).FullName
 $config = @{ StateDirectory = $state; StartupDirectory = $startup }
 if ((& $launcher @config -SignIn Status).Enabled) { throw 'Sign-in startup was enabled by default.' }
+$legacyTarget = Join-Path ([Environment]::GetFolderPath('System')) 'WindowsPowerShell\v1.0\powershell.exe'
+$legacyArguments = '-NoProfile -NonInteractive -WindowStyle Hidden -File "{0}" -StateDirectory "{1}" -CoordinatorOnly' -f
+    $launcher, $state.TrimEnd('\','/')
+$legacyShortcut = (New-Object -ComObject WScript.Shell).CreateShortcut(
+    (Join-Path $startup 'Custom Harness Coordinator.lnk'))
+$legacyShortcut.TargetPath = $legacyTarget
+$legacyShortcut.Arguments = $legacyArguments
+$legacyShortcut.WorkingDirectory = $unpacked
+$legacyShortcut.Save()
+if ((& $launcher @config -SignIn Status).NeedsMigration -ne $true) {
+    throw 'The old PowerShell startup shortcut was not identified for migration.'
+}
 $registration = & $launcher @config -SignIn Enable
 if (!$registration.Enabled -or !(& $launcher @config -SignIn Enable).Enabled -or
-    !(& $launcher @config -SignIn Status).Enabled) {
+    !(& $launcher @config -SignIn Status).Enabled -or $registration.NeedsMigration) {
     throw 'Sign-in startup registration did not survive reopening.'
 }
 $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($registration.Shortcut)
-if ($shortcut.Arguments -notlike '*-CoordinatorOnly' -or !$shortcut.Arguments.Contains($state) -or
+$expectedStartupTarget = [IO.Path]::GetFullPath($desktop)
+$expectedStartupArguments = '--start-coordinator "{0}"' -f $state.TrimEnd('\','/')
+if ([IO.Path]::GetFullPath($shortcut.TargetPath) -ne $expectedStartupTarget -or
+    $shortcut.Arguments -cne $expectedStartupArguments -or
+    $shortcut.Arguments -match '(?i)powershell|pwsh|-file|-executionpolicy' -or
     (Test-Path -LiteralPath $state)) {
-    throw 'Sign-in registration did not configure independent background startup.'
+    throw 'Sign-in registration did not target the packaged desktop executable with isolated coordinator state.'
 }
 $launch = & $launcher -StateDirectory $state -CoordinatorOnly -PassThru
 $pipe = $launch.Pipe
@@ -76,7 +92,7 @@ try {
     $startupLaunch = Start-Process -FilePath $shortcut.TargetPath -ArgumentList $shortcut.Arguments `
         -WorkingDirectory $shortcut.WorkingDirectory -PassThru -WindowStyle Hidden
     try {
-        if (!$startupLaunch.WaitForExit(15000)) { throw 'The startup shortcut target timed out.' }
+        if (!$startupLaunch.WaitForExit(30000)) { throw 'The startup shortcut target timed out.' }
         if ($startupLaunch.ExitCode -ne 0) { throw "The startup shortcut target failed with $($startupLaunch.ExitCode)." }
         $restored = Send '/status'
         if ($restored.Run.Id -ne $next.Run.Id -or $restored.Run.Steps -lt $next.Run.Steps) {
@@ -90,7 +106,7 @@ try {
         (& $launcher @config -SignIn Status).Enabled) {
         throw 'Sign-in startup registration was not removed.'
     }
-    Write-Output "PASS isolated sign-in shortcut settings started a coordinator and recovered run $($restored.Run.Id)"
+    Write-Output "PASS direct desktop sign-in startup recovered persisted run $($restored.Run.Id)"
 
     $tempRoot = [IO.Path]::GetFullPath($env:TEMP).TrimEnd('\','/')
     $csvRoot = Join-Path $tempRoot ('hcsv-' + [guid]::NewGuid().ToString('N').Substring(0,8))

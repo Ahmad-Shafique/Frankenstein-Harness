@@ -6,27 +6,32 @@ $statePath = [IO.Path]::GetFullPath($StateDirectory)
 if ($SignIn) {
     if (![IO.Directory]::Exists($StartupDirectory)) { throw 'The Startup directory is unavailable.' }
     $path = Join-Path $StartupDirectory 'Custom Harness Coordinator.lnk'
-    $target = Join-Path ([Environment]::GetFolderPath('System')) 'WindowsPowerShell\v1.0\powershell.exe'
-    $argsForShortcut = '-NoProfile -NonInteractive -WindowStyle Hidden -File "{0}" -StateDirectory "{1}" -CoordinatorOnly' -f
+    $target = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot 'desktop/Desktop.exe'))
+    $argsForShortcut = '--start-coordinator "{0}"' -f $statePath.TrimEnd('\','/')
+    $legacyTarget = Join-Path ([Environment]::GetFolderPath('System')) 'WindowsPowerShell\v1.0\powershell.exe'
+    $legacyArguments = '-NoProfile -NonInteractive -WindowStyle Hidden -File "{0}" -StateDirectory "{1}" -CoordinatorOnly' -f
         $PSCommandPath, $statePath.TrimEnd('\','/')
     $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($path)
     $exists = Test-Path -LiteralPath $path
     $enabled = $exists -and $shortcut.TargetPath -eq $target -and $shortcut.Arguments -ceq $argsForShortcut
-    if ($exists -and !$enabled -and $SignIn -ne 'Status') {
+    $legacy = $exists -and $shortcut.TargetPath -eq $legacyTarget -and $shortcut.Arguments -ceq $legacyArguments
+    if ($exists -and !$enabled -and !$legacy -and $SignIn -ne 'Status') {
         throw 'The existing startup shortcut points to another package or state directory.'
     }
-    if ($SignIn -eq 'Enable' -and !$exists) {
+    if ($SignIn -eq 'Enable' -and (!$exists -or $legacy)) {
         $shortcut.TargetPath = $target
         $shortcut.Arguments = $argsForShortcut
         $shortcut.WorkingDirectory = $PSScriptRoot
         $shortcut.Save()
         $enabled = $true
+        $legacy = $false
     }
-    if ($SignIn -eq 'Disable' -and $enabled) {
+    if ($SignIn -eq 'Disable' -and ($enabled -or $legacy)) {
         Remove-Item -LiteralPath $path
         $enabled = $false
+        $legacy = $false
     }
-    [pscustomobject]@{ Enabled = $enabled; Shortcut = $path }
+    [pscustomobject]@{ Enabled = $enabled; Shortcut = $path; NeedsMigration = $legacy }
     return
 }
 New-Item -ItemType Directory -Force -Path $statePath | Out-Null
