@@ -1,3 +1,30 @@
+## M4 Linux continuation · 6 December 2026 (Hermes code manager, tower2)
+
+**Integration tip at handback: `d999f98` (pushed to `origin/main`).** A Linux host now reproduces the
+project's checks and adds proof where the register had none. Read this first, then the
+[next review](checkpoints/M4-ASSIGNMENTS.md#next-review) table.
+
+- **Host capability:** `.NET SDK 9.0.300` installed at `~/.dotnet` (the repo pins it with
+  `rollForward: disable`). Build with `Eng` cross-compiles: `dotnet build Harness.sln -p:EnableWindowsTargeting=true`
+  gives 0 warnings/errors; the Desktop project (WPF, `net9.0-windows`) compiles but cannot *run* here.
+- **One gate for every candidate:** `eng/verify-linux.sh` — build 0/0 plus m4-contracts 502/502,
+  m4-threads 51/51, m4-reading 34/34, m4-environments 74/74 (`f65bfbb`).
+- **Package asset guard:** `eng/audit-desktop-package.sh` (`7cec5a1`) fails when the four asset groups
+  `eng/package.ps1` ships are missing, with missing-directory, missing-file and empty-directory
+  negative controls. Addresses the C1/03 finding directly.
+- **Route matrix:** [route-capability.json](contracts/m4/route-capability.json) + `eng/route-matrix-check.sh`
+  (`2db4f18`) — machine-readable proven/partial/blocked status for all five routes.
+- **Desktop UI now testable off-Windows:** `C1_BROWSER_PATH` and `C1_BROWSER_NO_SANDBOX` (`9236cd3`).
+  The C1/02 viewport suite (16 assertions) and the new theme contract run against the same
+  `index.html` the package ships. [C1/06](evidence/milestone-4/C1/06/attempt-1.md) proves both themes
+  repaint, hold WCAG AA contrast and persist across reload, with captures at 1240×860.
+- **Still needs Windows or a device:** the packaged candidate build and its visual qualification
+  (M4-05/M4-12), OS high-contrast, real keyboard navigation, the phone picker, and every live route
+  that depends on credentials or hardware (M4-07 Claude plan tier, M4-10/M4-09 pairing, M4-13/M4-15
+  relay + FCM + physical phone, M4-20 uncoached walkthrough).
+- **Supersedes** the M4-plan-r8 coordinator ledger attempt on this host, which was retired; no
+  record from it is authoritative.
+
 ## M4 planning handoff · 4 December 2026
 
 **M4-plan-r7 · evidence and handback process updated · 0/20 M4 requirements accepted at publication.** Local `main` is the integration target. Read the [strategy and register](MILESTONE-4.md), [tactical runbook and copyable goal](MILESTONE-4-RUNBOOK.md), [visual brief and design proofs](design/milestone-4/README.md), [parallel work cards](MILESTONE-4-PARALLEL.md), [assignment ledger](checkpoints/M4-ASSIGNMENTS.md), [revision log](BUILD-PLAN-CHANGES.md) and [decisions](BUILD-DECISIONS.md). Resolve the plan commit with `git log -1 --format=%H --grep='^M4-plan-r7$'`. Milestone 3 closed at `62e7c04` (14/14 signed), with its tested Windows package identified below.
