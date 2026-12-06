@@ -56,6 +56,19 @@ run_check m4-threads   --m4-threads   || rc=1
 run_check m4-reading   --m4-reading   || rc=1
 run_check m4-environments --m4-environments || rc=1
 
+# Static package guards: the shipped asset set must match what the package test
+# demands, the launcher must pick the M4 surface, and every module the UI imports
+# must be verified by the Windows package test.
+for check in audit-package-drift.sh audit-desktop-package.sh; do
+  if out=$(bash "eng/$check" 2>&1) && grep -q 'SUMMARY .*PASS' <<<"$out"; then
+    echo "PASS $check"
+  else
+    echo "FAIL $check"
+    printf '%s\n' "$out" | grep -E '^(FAIL|SUMMARY)' | head -10
+    rc=1
+  fi
+done
+
 if [ "$rc" -eq 0 ]; then
   echo "SUMMARY build=0 warnings/errors; all M4 contract suites passed"
 else
