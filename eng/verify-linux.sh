@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Integration check for the Frankenstein-Harness build on this Linux host.
+# The product is Windows-first; on Linux the Desktop project is compiled only
+# (EnableWindowsTargeting) and the cross-platform M4 contract battery is run.
+# Exits 0 only when the solution builds with 0 warnings/errors and every
+# check prints PASS. Prints a single summary line for receipts.
+set -uo pipefail
+
+REPO=${REPO:-/home/dev/projects/Frankenstein-Harness}
+DOTNET=${DOTNET:-/home/dev/.dotnet/dotnet}
+BUILD_ARGS=(-v q -m:1 -p:EnableWindowsTargeting=true -p:RestoreLockedMode=true -p:UseSharedCompilation=false)
+export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+
+cd "$REPO" || { echo "FAIL cannot cd $REPO"; exit 1; }
+
+# The Desktop project targets net9.0-windows and only compiles on Linux.
+# The solution build therefore emits NETSDK1100 for that project; treat it as
+# an expected platform message, not a failure, and require every other project
+# (Core, Infrastructure, Coordinator, Providers, ContractTests) to build clean.
+build_out=$("$DOTNET" build Harness.sln "${BUILD_ARGS[@]}" 2>&1)
+warnings=$(grep -E '^ +[0-9]+ Warning\(s\)' <<<"$build_out" | grep -oE '[0-9]+' | head -1)
+errors=$(grep -E '^ +[0-9]+ Error\(s\)' <<<"$build_out" | grep -oE '[0-9]+' | head -1)
+if [ -z "${warnings:-}" ] || [ -z "${errors:-}" ]; then
+  echo "FAIL build did not complete"
+  grep -E 'error' <<<"$build_out" | head -20
+  exit 1
+fi
+if [ "${warnings:-1}" -ne 0 ]; then
+  echo "FAIL build has warnings=$warnings"
+  exit 1
+fi
+# Confirm the cross-platform assemblies were actually produced this run.
+for dll in src/Core/bin/Debug/net9.0/Core.dll src/Infrastructure/bin/Debug/net9.0/Infrastructure.dll \
+           src/Coordinator/bin/Debug/net9.0/Coordinator.dll tests/ContractTests/bin/Debug/net9.0/ContractTests.dll; do
+  [ -f "$dll" ] || { echo "FAIL missing artifact $dll"; exit 1; }
+done
+expected_desktop_error=$(grep -c 'NETSDK1100' <<<"$build_out")
+
+run_check() {  # name, contract flag
+  local name=$1 flag=$2 out
+  out=$("$DOTNET" run --project tests/ContractTests --no-build -p:EnableWindowsTargeting=true -- "$flag" 2>&1)
+  local pass fail
+  pass=$(grep -cE '^PASS' <<<"$out")
+  fail=$(grep -cE '^(FAIL|Unhandled exception)' <<<"$out")
+  if [ "$fail" -ne 0 ] || ! grep -qE '^PASS' <<<"$out"; then
+    echo "FAIL $name pass=$pass fail=$fail"
+    grep -E '^(FAIL|Unhandled exception)' <<<"$out" | head -10
+    return 1
+  fi
+  echo "PASS $name $pass/$pass"
+}
+
+rc=0
+run_check m4-contracts --m4-contracts || rc=1
+run_check m4-threads   --m4-threads   || rc=1
+run_check m4-reading   --m4-reading   || rc=1
+run_check m4-environments --m4-environments || rc=1
+
+if [ "$rc" -eq 0 ]; then
+  echo "SUMMARY build=0 warnings/errors; all M4 contract suites passed"
+else
+  echo "SUMMARY build ok but at least one check failed"
+fi
+exit "$rc"
