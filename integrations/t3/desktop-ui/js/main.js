@@ -13,6 +13,7 @@ import {
   transitionChildCompletion,
   transitionSettle,
   transitionUndoSettle,
+  transitionRecoverReview,
   transitionRequestChanges,
   transitionResolveDecision,
   transitionDisconnect,
@@ -415,18 +416,15 @@ function renderTranscript() {
     label.className = "settled-label";
     label.textContent = `Reviewed · Settled · completion ${thread.reviewedCompletionId}`;
     note.appendChild(label);
-    const reopen = document.createElement("button");
-    reopen.type = "button";
-    reopen.className = "btn outline small";
-    reopen.textContent = "Reopen review";
-    reopen.addEventListener("click", () => {
-      thread.lifecycle = "attention";
-      thread.attentionReason = "ready_for_review";
-      thread.pendingReview = true;
-      thread.reviewedCompletionId = null;
-      renderAll();
-    });
-    note.appendChild(reopen);
+    const completionId = thread.reviewedCompletionId;
+    if (thread.completion?.completionId === completionId) {
+      const reopen = document.createElement("button");
+      reopen.type = "button";
+      reopen.className = "btn outline small reopen-review";
+      reopen.textContent = "Reopen review";
+      reopen.addEventListener("click", () => doRecoverReview(thread.key, completionId));
+      note.append(reopen, renderOverflowButton(thread, completionId));
+    }
     column.appendChild(note);
   }
 
@@ -603,26 +601,32 @@ function renderResultBlock(thread) {
   copy.addEventListener("click", () => {
     navigator.clipboard?.writeText(thread.completion.summary ?? "").then(() => toast("Result copied"), () => toast("Copy blocked by the system"));
   });
-  const overflow = document.createElement("button");
-  overflow.type = "button";
-  overflow.className = "icon-btn";
-  overflow.setAttribute("aria-label", "More actions");
-  overflow.setAttribute("aria-haspopup", "menu");
-  overflow.innerHTML = iconDots();
-  overflow.addEventListener("click", (event) => openOverflowMenu(thread, event.currentTarget));
-  quiet.append(copy, overflow);
+  quiet.append(copy, renderOverflowButton(thread));
   actions.appendChild(quiet);
 
   block.appendChild(actions);
   return block;
 }
 
-function openOverflowMenu(thread, anchor) {
+function renderOverflowButton(thread, recoveryCompletionId) {
+  const overflow = document.createElement("button");
+  overflow.type = "button";
+  overflow.className = "icon-btn";
+  overflow.setAttribute("aria-label", "More actions");
+  overflow.setAttribute("aria-haspopup", "menu");
+  overflow.innerHTML = iconDots();
+  overflow.addEventListener("click", (event) => openOverflowMenu(thread, event.currentTarget, recoveryCompletionId));
+  return overflow;
+}
+
+function openOverflowMenu(thread, anchor, recoveryCompletionId) {
   const items = [
     { label: "Copy transcript", action: () => navigator.clipboard?.writeText(thread.messages.map((m) => m.text ?? "").join("\n")).then(() => toast("Transcript copied"), () => {}) },
     { label: "Copy thread key", action: () => navigator.clipboard?.writeText(thread.key).then(() => toast("Thread key copied"), () => {}) },
-    { label: thread.lifecycle === "settled" ? "Reopen review" : "Open file location", action: () => toast("Demo: file location is not wired in the fixture client") },
   ];
+  items.push(recoveryCompletionId
+    ? { label: "Reopen review", action: () => doRecoverReview(thread.key, recoveryCompletionId) }
+    : { label: "Open file location", action: () => toast("Demo: file location is not wired in the fixture client") });
   openMenu(anchor, "Thread options", items);
 }
 
@@ -723,6 +727,18 @@ function updateHeaderChips(thread) {
 
 /* ============================ review actions ============================ */
 
+function doRecoverReview(key, completionId) {
+  const recovery = transitionRecoverReview(store, key, completionId);
+  if (!recovery.accepted) {
+    toast(recovery.reason === "newer_decision" ? "Resolve the newer decision before reopening review" : "This result can no longer be reopened");
+    return;
+  }
+  if (document.querySelector(".undo-chip")?.dataset.key === key) clearUndoChip();
+  renderAll();
+  if (store.selectedKey === key) els.transcript.focus({ preventScroll: true });
+  announceTransition(store.threadsById.get(key).title, "t2-ready");
+}
+
 function doSettle(thread) {
   const result = transitionSettle(store, thread.key, thread.completion.completionId);
   if (result.stale) {
@@ -760,7 +776,10 @@ function showUndoChip(thread) {
     if (!target) return;
     const undo = transitionUndoSettle(store, key);
     if (undo.accepted === false) {
-      toast(undo.stale ? "A newer completion exists — the settlement stays" : "This settlement can no longer be undone");
+      const message = undo.reason === "newer_decision"
+        ? "Resolve the newer decision before undoing settlement"
+        : undo.stale ? "A newer completion exists — the settlement stays" : "This settlement can no longer be undone";
+      toast(message);
       return;
     }
     renderAll();
