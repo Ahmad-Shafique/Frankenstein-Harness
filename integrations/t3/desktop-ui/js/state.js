@@ -276,6 +276,7 @@ export function transitionUndoSettle(store, threadKey) {
   if (!thread || thread.lifecycle !== "settled" || !thread.activeSettlementId) {
     return { accepted: false, reason: "no_settlement" };
   }
+  if (thread.pendingDecision) return { accepted: false, stale: true, reason: "newer_decision" };
   if (thread.latestRootCompletionId && thread.reviewedCompletionId !== thread.latestRootCompletionId) {
     return { accepted: false, stale: true };
   }
@@ -283,6 +284,22 @@ export function transitionUndoSettle(store, threadKey) {
   thread.attentionReason = "ready_for_review";
   thread.pendingReview = true;
   thread.reviewedCompletionId = null;
+  return { accepted: true };
+}
+
+/** Reopen the exact settled result for review while retaining the settlement record. */
+export function transitionRecoverReview(store, threadKey, completionId) {
+  const thread = store.threadsById.get(threadKey);
+  if (thread?.lifecycle !== "settled" || !completionId ||
+      thread.reviewedCompletionId !== completionId ||
+      thread.latestRootCompletionId !== completionId ||
+      thread.completion?.completionId !== completionId) {
+    return { accepted: false, reason: "stale_settlement" };
+  }
+  if (thread.pendingDecision) return { accepted: false, reason: "newer_decision" };
+  thread.lifecycle = "attention";
+  thread.attentionReason = "ready_for_review";
+  thread.pendingReview = true;
   return { accepted: true };
 }
 

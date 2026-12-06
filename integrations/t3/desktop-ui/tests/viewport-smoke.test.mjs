@@ -837,3 +837,113 @@ test("M4 interleaved review and decision", async () => {
     await cleanupBrowser(browserProcess, cdp, server, profileDir);
   }
 });
+
+test("M4 settled review recovery", async () => {
+  const threadKey = "env-studio-7f3a/thread-0101";
+  const { server, port } = await startStaticServer((relative, body) =>
+    relative === "js/main.js" ? `${body}\nwindow.__m4RenderCurrentView = renderAll;\n` : body);
+  let browserProcess;
+  let cdp;
+  let profileDir;
+
+  const run = (expression) => evaluate(cdp, expression);
+  const click = (selector) => run(`(() => {
+    const control = document.querySelector(${JSON.stringify(selector)});
+    if (!control?.getClientRects().length || control.disabled) {
+      throw new Error(${JSON.stringify(`Control is not available: ${selector}`)});
+    }
+    control.click();
+  })()`);
+  const select = () => click(`.row[data-key="${threadKey}"]`);
+  const snapshot = () => run(`(() => {
+    const thread = window.__ch.store.threadsById.get(${JSON.stringify(threadKey)});
+    return {
+      work: {
+        selected: window.__ch.store.selectedKey,
+        completion: thread.completion?.completionId,
+        nativeTurn: thread.completion?.nativeTurnId,
+        command: thread.lastCommandId ?? null,
+        transcript: thread.messages,
+      },
+      focus: document.activeElement === document.querySelector(".undo-chip") ? "undo" : document.activeElement.id,
+      result: Boolean(document.querySelector("#transcript .result-block")),
+      settled: thread.reviewedCompletionId ?? null,
+      decision: document.querySelector("#transcript .question-text")?.textContent ?? null,
+      stopVisible: Boolean(document.querySelector("#stop-btn").getClientRects().length),
+    };
+  })()`);
+
+  async function expireUndo() {
+    await cdp.send("Emulation.setVirtualTimePolicy", { policy: "advance", budget: 15_100 });
+    await waitFor(() => run("!document.querySelector('.undo-chip')"), "transient Undo expires");
+  }
+
+  try {
+    profileDir = await mkdtemp(path.join(tmpdir(), "m4-recovery-chromium-"));
+    const debugPort = await unusedPort();
+    browserProcess = launchBrowser(debugPort, profileDir, "about:blank");
+    cdp = await connectBrowser(browserProcess, debugPort);
+    await setViewport(cdp, 1240, 860, 1, false);
+    await cdp.send("Page.navigate", { url: `http://127.0.0.1:${port}/?demo=1` });
+    await waitFor(() => run("Boolean(window.__ch)"), "settled review recovery fixtures");
+    await select();
+    const before = await snapshot();
+    assert.equal(before.work.completion, "comp-root-010");
+    assert.equal(before.work.nativeTurn, "native-codex-t-010");
+
+    await click("#settle-btn");
+    assert.equal((await snapshot()).focus, "undo", "settlement moves focus to Undo");
+    await click(".undo-chip");
+    const undone = await snapshot();
+    assert.equal(undone.result, true, "transient Undo restores review");
+    assert.deepEqual(undone.work, before.work, "transient Undo preserves work identity and transcript");
+
+    await click("#settle-btn");
+    await expireUndo();
+    await click(".settle-note .reopen-review");
+    const recovered = await snapshot();
+    assert.deepEqual(recovered.work, before.work, "persistent recovery preserves work identity and transcript");
+    assert.equal(recovered.result, true, "settled transcript reopens review after Undo expires");
+    assert.equal(recovered.settled, before.work.completion, "persistent recovery preserves the settlement record");
+    assert.equal(recovered.stopVisible, false, "review recovery does not offer Stop");
+
+    await click("#settle-btn");
+    await expireUndo();
+    await click('.settle-note button[aria-label="More actions"]');
+    await run(`(() => {
+      const item = document.querySelector('.popover ul[role="menu"] > li:last-child > button[role="menuitem"]');
+      if (item?.textContent !== "Reopen review") {
+        throw new Error("Expected the final settled menu item to be Reopen review, got " + item?.textContent);
+      }
+      if (!item.getClientRects().length || item.disabled) throw new Error("Reopen review menu item is unavailable");
+      item.click();
+    })()`);
+    assert.equal((await snapshot()).result, true, "settled menu reopens review after Undo expires");
+
+    await click("#settle-btn");
+    await run(`(() => {
+      window.__m4StaleRecovery = document.querySelector(".settle-note .reopen-review");
+      window.__m4StaleUndo = document.querySelector(".undo-chip");
+      const thread = window.__ch.store.threadsById.get(${JSON.stringify(threadKey)});
+      // A newer decision can coexist with the last confirmed settlement. Keep
+      // the settlement identity to exercise the decision fence independently.
+      thread.pendingDecision = {
+        kind: "approval", verb: "Approve", declineVerb: "Deny",
+        decisionId: "dec-recovery-guard", question: "Approve the newer verification?",
+      };
+      window.__m4RenderCurrentView();
+    })()`);
+    const withDecision = await snapshot();
+    assert.equal(withDecision.decision, "Approve the newer verification?", "newer decision is rendered before stale recovery");
+    await run("window.__m4StaleRecovery.click()");
+    const afterStale = await snapshot();
+    assert.deepEqual({ decision: afterStale.decision, result: afterStale.result },
+      { decision: withDecision.decision, result: false }, "stale recovery leaves the newer decision as the only action card");
+    await run("window.__m4StaleUndo.click()");
+    const afterStaleUndo = await snapshot();
+    assert.deepEqual({ decision: afterStaleUndo.decision, result: afterStaleUndo.result },
+      { decision: withDecision.decision, result: false }, "stale Undo leaves the newer decision as the only action card");
+  } finally {
+    await cleanupBrowser(browserProcess, cdp, server, profileDir);
+  }
+});
