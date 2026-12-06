@@ -36,9 +36,13 @@ for dll in src/Core/bin/Debug/net9.0/Core.dll src/Infrastructure/bin/Debug/net9.
 done
 expected_desktop_error=$(grep -c 'NETSDK1100' <<<"$build_out")
 
-run_check() {  # name, contract flag
+run_check() {  # name, contract flag (empty = the default suite)
   local name=$1 flag=$2 out
-  out=$("$DOTNET" run --project tests/ContractTests --no-build -p:EnableWindowsTargeting=true -- "$flag" 2>&1)
+  if [ -n "$flag" ]; then
+    out=$("$DOTNET" run --project tests/ContractTests --no-build -p:EnableWindowsTargeting=true -- "$flag" 2>&1)
+  else
+    out=$("$DOTNET" run --project tests/ContractTests --no-build -p:EnableWindowsTargeting=true 2>&1)
+  fi
   local pass fail
   pass=$(grep -cE '^PASS' <<<"$out")
   fail=$(grep -cE '^(FAIL|Unhandled exception)' <<<"$out")
@@ -51,6 +55,7 @@ run_check() {  # name, contract flag
 }
 
 rc=0
+run_check default "" || rc=1
 run_check m4-contracts --m4-contracts || rc=1
 run_check m4-threads   --m4-threads   || rc=1
 run_check m4-reading   --m4-reading   || rc=1
@@ -70,7 +75,7 @@ for check in audit-package-drift.sh audit-desktop-package.sh; do
 done
 
 if [ "$rc" -eq 0 ]; then
-  echo "SUMMARY build=0 warnings/errors; all M4 contract suites passed"
+  echo "SUMMARY build=0 warnings/errors; default + all M4 contract suites and package guards passed"
 else
   echo "SUMMARY build ok but at least one check failed"
 fi
