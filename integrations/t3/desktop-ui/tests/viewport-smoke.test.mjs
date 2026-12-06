@@ -601,3 +601,239 @@ test("M4-14 sidebar execution details", async () => {
     await cleanupBrowser(browserProcess, cdp, server, profileDir);
   }
 });
+
+test("M4 interleaved review and decision", async () => {
+  const codexKey = "env-studio-7f3a/thread-0001";
+  const claudeKey = "env-laptop-2c9d/thread-0001";
+  const firstCompletion = "comp-root-010";
+  const nextCompletion = "comp-root-011";
+  const followUp = "Check the export against a second sample.";
+  const reconnectDraft = "Keep this review note unsent during reconnect.";
+  // The demo strip targets the selection. Expose its normal render for a background
+  // fixture event without changing the product module on disk.
+  const { server, port } = await startStaticServer((relative, body) =>
+    relative === "js/main.js" ? `${body}\nwindow.__m4RenderCurrentView = renderAll;\n` : body);
+  let browserProcess;
+  let cdp;
+  let profileDir;
+
+  const run = (expression) => evaluate(cdp, expression);
+  const click = (selector) => run(`(() => {
+    const control = document.querySelector(${JSON.stringify(selector)});
+    if (!control?.getClientRects().length || control.disabled) {
+      throw new Error(${JSON.stringify(`Control is not available: ${selector}`)});
+    }
+    control.click();
+  })()`);
+  const select = (key) => click(`.row[data-key="${key}"]`);
+  const scenario = (name) => click(`#demo-strip [data-scenario="${name}"]`);
+  const renderedView = () => run(`({
+    transcript: document.querySelector("#transcript").textContent,
+    decisionCard: Boolean(document.querySelector("#transcript .question-card")),
+    focus: document.activeElement.id,
+  })`);
+  // The fixture store keeps a current root ID and transcript entries, with no
+  // completion-history collection of its own.
+  const completionRecord = () => run(`(() => {
+    const thread = window.__ch.store.threadsById.get(${JSON.stringify(codexKey)});
+    return { root: thread.latestRootCompletionId, entries: thread.messages.length };
+  })()`);
+  const writeDraft = (text) => run(`(() => {
+    const input = document.querySelector("#composer-input");
+    input.focus();
+    input.value = ${JSON.stringify(text)};
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+
+  async function observe(stage, expectedKey) {
+    const snapshot = await run(`(() => {
+      const keys = ${JSON.stringify([codexKey, claudeKey])};
+      const threads = keys.map(key => {
+        const thread = window.__ch.store.threadsById.get(key);
+        return {
+          key, lifecycle: thread.lifecycle, connection: thread.connection, draft: thread.draft,
+          review: thread.pendingReview ? thread.latestRootCompletionId : null,
+          settled: thread.reviewedCompletionId ?? null,
+          decision: thread.pendingDecision?.decisionId ?? null,
+          messages: thread.messages.map(({ kind, text }) => ({ kind, text })),
+        };
+      });
+      return {
+        selected: document.querySelector(".row[aria-current=page]")?.dataset.key,
+        route: document.querySelector("#recipient-route").textContent,
+        transcript: document.querySelector("#transcript").textContent,
+        focus: document.activeElement.id,
+        undoKey: document.activeElement.matches(".undo-chip") ? document.activeElement.dataset.key : null,
+        resultCount: document.querySelectorAll("#transcript .result-block").length,
+        decisionCard: Boolean(document.querySelector("#transcript .question-card")),
+        composer: document.querySelector("#composer-input").value,
+        banner: !document.querySelector("#connection-banner").hidden,
+        sendDisabled: document.querySelector("#send-btn").disabled,
+        codex: threads[0], claude: threads[1],
+      };
+    })()`);
+    assert.equal(snapshot.selected, expectedKey, `${stage}: selected composite key`);
+    assert.match(snapshot.route, expectedKey === codexKey ? /^Codex · / : /^Claude Code · /, `${stage}: visible route`);
+    console.log(JSON.stringify({
+      stage, selected: snapshot.selected, route: snapshot.route, focus: snapshot.focus, undoKey: snapshot.undoKey,
+      threads: [snapshot.codex, snapshot.claude].map(({ messages, ...thread }) => ({
+        ...thread, transcriptLength: messages.length,
+      })),
+    }));
+    return snapshot;
+  }
+
+  try {
+    profileDir = await mkdtemp(path.join(tmpdir(), "m4-review-chromium-"));
+    const debugPort = await unusedPort();
+    browserProcess = launchBrowser(debugPort, profileDir, "about:blank");
+    cdp = await connectBrowser(browserProcess, debugPort);
+    await setViewport(cdp, 1240, 860, 1, false);
+    await cdp.send("Page.navigate", { url: `http://127.0.0.1:${port}/?demo=1` });
+    await waitFor(() => run("Boolean(window.__ch)"), "interleaved review fixtures");
+    await click("#head-working");
+    await click("#head-settled");
+
+    // Claude starts with a fixture approval. A visible send stages it in Working.
+    await select(claudeKey);
+    await writeDraft("Check the docs against the release notes.");
+    await click("#send-btn");
+    const staged = await observe("both working", claudeKey);
+    assert.equal(staged.codex.lifecycle, "working");
+    assert.equal(staged.claude.lifecycle, "working");
+    assert.equal(staged.claude.decision, null);
+
+    await select(codexKey);
+    await scenario("child-completion");
+    const child = await observe("Codex child completion", codexKey);
+    assert.equal(child.codex.lifecycle, "working", "child completion keeps the parent Working");
+    assert.equal(child.codex.review, null);
+    assert.equal(child.resultCount, 0);
+    assert.match(child.transcript, /Child task finished/);
+    assert.equal(child.focus, "transcript");
+
+    await select(claudeKey);
+    await scenario("approval");
+    const approval = await observe("Claude approval requested", claudeKey);
+    assert.ok(approval.claude.decision);
+    assert.equal(approval.decisionCard, true);
+    assert.deepEqual(approval.codex, child.codex);
+
+    const beforeBackgroundChild = await renderedView();
+    assert.equal(beforeBackgroundChild.focus, "transcript");
+    await run(`(async () => {
+      const { transitionChildCompletion } = await import("/js/state.js");
+      transitionChildCompletion(window.__ch.store, ${JSON.stringify(codexKey)}, "Background Codex child finished.");
+      window.__m4RenderCurrentView();
+    })()`);
+    assert.deepEqual(await renderedView(), beforeBackgroundChild, "background Codex child preserves Claude's rendered view and focus");
+    const backgroundChild = await observe("Codex child while Claude selected", claudeKey);
+    assert.deepEqual(backgroundChild.codex.messages, [
+      ...child.codex.messages, { kind: "note", text: "Background Codex child finished." },
+    ], "background child is recorded only on Codex");
+
+    await select(codexKey);
+    await scenario("complete");
+    const root = await observe("Codex root completion", codexKey);
+    assert.equal(root.codex.lifecycle, "attention");
+    assert.equal(root.codex.review, firstCompletion);
+    assert.equal(root.resultCount, 1);
+    assert.equal(root.focus, "transcript");
+
+    // Let browser timers run across a fixed one-minute reading interval.
+    await cdp.send("Emulation.setVirtualTimePolicy", { policy: "pause" });
+    await run(`(() => {
+      const transcript = document.querySelector("#transcript");
+      transcript.scrollTop = transcript.scrollHeight;
+      window.setTimeout(() => { window.__m4ReviewReadIntervalElapsed = true; }, 60_000);
+    })()`);
+    await cdp.send("Emulation.setVirtualTimePolicy", { policy: "advance", budget: 60_100 });
+    await waitFor(() => run("window.__m4ReviewReadIntervalElapsed === true"), "one minute of virtual reading time");
+    const read = await observe("Codex read after one minute", codexKey);
+    assert.equal(read.focus, "transcript");
+    assert.equal(read.resultCount, 1);
+    assert.deepEqual(read.codex, root.codex, "reading and time preserve the pending review");
+    assert.deepEqual(read.claude, approval.claude);
+
+    await click("#settle-btn");
+    const settled = await observe("Codex settled", codexKey);
+    assert.equal(settled.codex.lifecycle, "settled");
+    assert.equal(settled.codex.settled, firstCompletion);
+    assert.equal(settled.codex.review, null);
+    assert.equal(settled.resultCount, 0);
+    assert.ok(settled.transcript.includes(`Reviewed · Settled · completion ${firstCompletion}`));
+    assert.equal(settled.undoKey, codexKey);
+    assert.deepEqual(settled.claude, approval.claude, "settling Codex preserves Claude's approval and transcript");
+
+    await select(claudeKey);
+    await click("#transcript .question-actions .primary");
+    const decided = await observe("Claude approved", claudeKey);
+    assert.equal(decided.claude.lifecycle, "working", "approval resolves on the Claude composite key");
+    assert.equal(decided.claude.decision, null);
+    assert.equal(decided.decisionCard, false);
+    assert.match(decided.transcript, /Approved: Claude Code/);
+    assert.deepEqual(decided.codex, settled.codex);
+
+    await select(codexKey);
+    await writeDraft(followUp);
+    await click("#send-btn");
+    const sent = await observe("Codex follow-up", codexKey);
+    assert.equal(sent.codex.lifecycle, "working");
+    assert.equal(sent.composer, "");
+    assert.deepEqual(sent.codex.messages, [...settled.codex.messages, { kind: "user", text: followUp }]);
+    assert.deepEqual(sent.claude, decided.claude);
+
+    // Event setup only. Use the actual state transition for a new ID absent from the demo strip.
+    const arrival = await run(`(async () => {
+      const { transitionComplete } = await import("/js/state.js");
+      return transitionComplete(window.__ch.store, ${JSON.stringify(codexKey)}, {
+        completionId: ${JSON.stringify(nextCompletion)},
+        nativeTurnId: "native-codex-t-011",
+        heading: "The second export is ready.",
+        summary: "Checked the export against the second sample.",
+      });
+    })()`);
+    assert.equal(arrival.accepted, true);
+    await select(codexKey);
+    const newer = await observe("new Codex completion", codexKey);
+    assert.equal(newer.codex.review, nextCompletion);
+    assert.equal(newer.resultCount, 1);
+    assert.match(newer.transcript, /The second export is ready/);
+
+    const recordedCompletion = await completionRecord();
+    await scenario("duplicate-completion");
+    assert.deepEqual(await completionRecord(), recordedCompletion, "duplicate root records neither a new root ID nor a transcript entry");
+    await observe("duplicate Codex completion", codexKey);
+
+    const stale = await run(`(async () => {
+      const { transitionSettle } = await import("/js/state.js");
+      return transitionSettle(window.__ch.store, ${JSON.stringify(codexKey)}, ${JSON.stringify(firstCompletion)});
+    })()`);
+    assert.equal(stale.stale, true, "settling the original completion is stale");
+    const retained = await observe("stale settle rejected", codexKey);
+    assert.deepEqual(retained.codex, newer.codex, "stale settlement preserves the newer review");
+    assert.deepEqual(retained.claude, decided.claude);
+
+    await writeDraft(reconnectDraft);
+    await scenario("disconnect");
+    const offline = await observe("Codex disconnected", codexKey);
+    assert.equal(offline.codex.connection, "reconnecting");
+    assert.equal(offline.codex.review, nextCompletion);
+    assert.equal(offline.composer, reconnectDraft);
+    assert.equal(offline.banner, true);
+    assert.equal(offline.sendDisabled, true);
+    assert.deepEqual(offline.claude, decided.claude);
+
+    await click("#banner-retry");
+    const online = await observe("Codex reconnected", codexKey);
+    assert.equal(online.banner, false);
+    assert.equal(online.sendDisabled, false);
+    assert.equal(online.resultCount, 1);
+    assert.equal(online.composer, reconnectDraft);
+    assert.deepEqual(online.codex, { ...newer.codex, draft: reconnectDraft, connection: "online" },
+      "Retry preserves the Codex review and draft without appending another send");
+    assert.deepEqual(online.claude, decided.claude, "Retry leaves the Claude transcript and decision state alone");
+  } finally {
+    await cleanupBrowser(browserProcess, cdp, server, profileDir);
+  }
+});
