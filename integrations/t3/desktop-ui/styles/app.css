@@ -276,6 +276,16 @@ a[href]:focus-visible,
 .row:hover .row-details-btn,
 .row:focus-within .row-details-btn { display: inline-flex; }
 
+@media (hover: none) and (pointer: coarse) {
+  .row { padding-inline-end: 56px; }
+
+  .row-details-btn {
+    display: inline-flex;
+    width: 44px;
+    height: 44px;
+  }
+}
+
 /* --- Hover card (references-c1 §3): device name first --- */
 
 .hover-card {

@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import { createServer as createNetServer } from "node:net";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
@@ -37,7 +38,7 @@ async function unusedPort() {
   return port;
 }
 
-async function startStaticServer() {
+async function startStaticServer(transform = (_relative, body) => body) {
   const server = createServer(async (request, response) => {
     try {
       const requestUrl = new URL(request.url ?? "/", "http://127.0.0.1");
@@ -47,7 +48,7 @@ async function startStaticServer() {
         response.writeHead(403).end("Forbidden");
         return;
       }
-      const body = await readFile(filePath);
+      const body = transform(relative, await readFile(filePath));
       response.writeHead(200, { "Content-Type": mimeType(filePath), "Cache-Control": "no-store" });
       response.end(body);
     } catch {
@@ -124,8 +125,8 @@ function makeCdpClient(socketUrl) {
   };
 }
 
-async function launchBrowser(debugPort, profileDir, startUrl) {
-  const process = spawn(edgeExe, [
+function launchBrowser(debugPort, profileDir, startUrl) {
+  return spawn(edgeExe, [
     ...extraBrowserArgs,
     "--headless=new",
     "--disable-gpu",
@@ -136,9 +137,16 @@ async function launchBrowser(debugPort, profileDir, startUrl) {
     `--user-data-dir=${profileDir}`,
     startUrl,
   ], { windowsHide: true, stdio: "ignore" });
-  process.once("error", (error) => { throw error; });
+}
+
+async function connectBrowser(browserProcess, debugPort) {
+  let spawnError;
+  browserProcess.once("error", (error) => { spawnError = error; });
   await waitFor(async () => {
-    if (process.exitCode !== null) throw new Error(`Edge exited with ${process.exitCode}`);
+    if (spawnError) throw spawnError;
+    if (browserProcess.exitCode !== null || browserProcess.signalCode !== null) {
+      throw new Error(`Edge exited with ${browserProcess.exitCode ?? browserProcess.signalCode}`);
+    }
     const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`);
     return response.ok ? response.json() : null;
   }, "Edge DevTools endpoint");
@@ -149,7 +157,57 @@ async function launchBrowser(debugPort, profileDir, startUrl) {
   await cdp.connect();
   await cdp.send("Page.enable");
   await cdp.send("Runtime.enable");
-  return { process, cdp };
+  return cdp;
+}
+
+async function cleanupBrowser(browserProcess, cdp, server, profileDir) {
+  const isRunning = () => Boolean(browserProcess?.pid)
+    && browserProcess.exitCode === null && browserProcess.signalCode === null;
+  const waitForExit = async () => {
+    if (!isRunning()) return;
+    try {
+      await once(browserProcess, "exit", { signal: AbortSignal.timeout(3000) });
+    } catch (error) {
+      if (error.name !== "AbortError") throw error;
+    }
+  };
+  const cleanup = async (label, action) => {
+    try {
+      await action();
+    } catch (error) {
+      console.warn(`${label}: ${error.message}`);
+    }
+  };
+
+  await cleanup("Chromium shutdown", async () => {
+    if (!isRunning()) return;
+    if (cdp?.socket.readyState === WebSocket.OPEN) {
+      cdp.socket.send(JSON.stringify({ id: 999999, method: "Browser.close" }));
+      await waitForExit();
+    }
+  });
+  await cleanup("Chromium termination", async () => {
+    if (!isRunning()) return;
+    browserProcess.kill();
+    await waitForExit();
+    if (isRunning()) {
+      browserProcess.kill("SIGKILL");
+      await waitForExit();
+    }
+  });
+  await cleanup("DevTools disconnect", () => cdp?.close());
+  await cleanup("Fixture server shutdown", async () => {
+    const closed = new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    server.closeAllConnections();
+    await closed;
+  });
+  if (!profileDir) return;
+  if (isRunning()) {
+    console.warn(`Chromium still running after shutdown timeout (PID ${browserProcess.pid}); retained profile ${profileDir}`);
+    return;
+  }
+  await cleanup(`Chromium profile retained at ${profileDir}`, () =>
+    rm(profileDir, { recursive: true, force: true, maxRetries: 4, retryDelay: 250 }));
 }
 
 async function evaluate(cdp, expression) {
@@ -239,7 +297,8 @@ test("C1 narrow composer preserves recipient, offline status, draft, retry, and 
   let browserProcess;
   let cdp;
   try {
-    ({ process: browserProcess, cdp } = await launchBrowser(debugPort, profileDir, url));
+    browserProcess = launchBrowser(debugPort, profileDir, url);
+    cdp = await connectBrowser(browserProcess, debugPort);
     await setViewport(cdp, 420, 320, 1, true);
     await prepareOfflineDraft(cdp);
 
@@ -367,29 +426,176 @@ test("C1 narrow composer preserves recipient, offline status, draft, retry, and 
     }, null, 2));
     assert.deepEqual(failures, [], failures.join("; "));
   } finally {
-    if (browserProcess && browserProcess.exitCode === null) {
-      try {
-        cdp?.socket.send(JSON.stringify({ id: 999999, method: "Browser.close" }));
-      } catch {}
-      await Promise.race([
-        once(browserProcess, "exit").catch(() => {}),
-        new Promise((resolve) => setTimeout(resolve, 3000)),
-      ]);
-      if (browserProcess.exitCode === null) {
-        browserProcess.kill();
-        await Promise.race([
-          once(browserProcess, "exit").catch(() => {}),
-          new Promise((resolve) => setTimeout(resolve, 3000)),
-        ]);
-      }
-    }
-    try { cdp?.close(); } catch {}
-    server.closeAllConnections?.();
-    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     const resolvedProfile = path.resolve(profileDir);
-    if (resolvedProfile.startsWith(`${profileRoot}${path.sep}`)) {
-      try { await rm(resolvedProfile, { recursive: true, force: true, maxRetries: 4, retryDelay: 250 }); }
-      catch (error) { if (error.code !== "EBUSY" && error.code !== "EPERM") throw error; }
+    await cleanupBrowser(browserProcess, cdp, server,
+      resolvedProfile.startsWith(`${profileRoot}${path.sep}`) ? resolvedProfile : undefined);
+  }
+});
+
+test("M4-14 sidebar execution details", async () => {
+  const cases = [
+    { group: "attention", key: "env-laptop-2c9d/thread-0001", device: "Balcony Laptop", current: true, workspace: "docs-site", harness: "Claude Code · Claude Sonnet", status: "Online" },
+    { group: "working", key: "env-studio-7f3a/thread-0001", device: "Studio PC (7f3a)", current: true, workspace: "billing-service", harness: "Codex · Codex Standard", status: "Online" },
+    { group: "working", key: "env-studio-b1e4/thread-0001", device: "Studio PC (b1e4)", current: false, workspace: "billing-service", harness: "Codex · —", status: /^Offline · last seen .+$/ },
+    { group: "settled", key: "env-studio-7f3a/thread-0099", device: "Studio PC (7f3a)", current: true, workspace: "billing-service", harness: "DeepSeek Harness · DeepSeek Chat", status: "Online" },
+  ];
+  const [, local, remote] = cases;
+  let renamed = false;
+  const { server, port } = await startStaticServer((relative, body) => {
+    if (!renamed || relative !== "fixtures/identifiers/duplicate.json") return body;
+    const fixture = JSON.parse(body);
+    fixture.input.hosts.find((host) => host.environmentId === "env-studio-b1e4").friendlyName = "Office Studio";
+    return JSON.stringify(fixture);
+  });
+  const url = `http://127.0.0.1:${port}/`;
+  let browserProcess;
+  let cdp;
+  let profileDir;
+
+  const row = ({ group, key }) => `#rows-${group} .row[data-key="${key}"]`;
+  const element = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
+  const run = (expression) => evaluate(cdp, expression);
+  async function loadPhase(phase, mediaQuery, expectedMatch) {
+    const phaseUrl = new URL(`?testPhase=${phase}`, url).href;
+    const navigation = await cdp.send("Page.navigate", { url: phaseUrl });
+    assert.ok(!navigation.errorText, `${phase} navigation: ${navigation.errorText}`);
+    await waitFor(() => run(`location.href === ${JSON.stringify(phaseUrl)} && Boolean(window.__ch)`),
+      `${phase} UI boot`);
+    assert.equal(await run(`matchMedia(${JSON.stringify(mediaQuery)}).matches`), expectedMatch,
+      `${phase} input capability: ${mediaQuery}`);
+  }
+
+  const openGroups = () => run(`(() => {
+    for (const id of ["head-working", "head-settled"]) {
+      const header = document.getElementById(id);
+      if (header.getAttribute("aria-expanded") === "false") header.click();
     }
+  })()`);
+
+  async function point(selector) {
+    return run(`(() => {
+      const target = ${element(selector)};
+      target.scrollIntoView({ block: "nearest" });
+      const { x, y, width, height } = target.getBoundingClientRect();
+      return { x: x + width / 2, y: y + height / 2 };
+    })()`);
+  }
+
+  async function tap({ x, y }) {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  }
+
+  async function assertCard(expected, input) {
+    const card = await waitFor(() => run(`(() => {
+      const cards = document.querySelectorAll(".hover-card.show");
+      if (!cards.length) return null;
+      const card = cards[0];
+      const device = card.querySelector(".hc-device");
+      const fields = Object.fromEntries([...card.querySelectorAll("dt")]
+        .map(term => [term.textContent, term.nextElementSibling.textContent]));
+      const { left, right, top, bottom } = card.getBoundingClientRect();
+      return {
+        count: cards.length, device: device.firstChild.textContent,
+        badge: device.querySelector(".hc-this-device")?.textContent ?? null,
+        fields, inViewport: left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight,
+      };
+    })()`), `${input} card for ${expected.key}`);
+    const label = `${input} ${expected.group} ${expected.key}`;
+    assert.equal(card.count, 1, `${label}: visible card count`);
+    assert.ok(card.inViewport, `${label}: card stays in viewport`);
+    assert.equal(card.fields.Thread, expected.key.replace("/", " · "), `${label}: composite thread identity`);
+    assert.equal(card.device, expected.device, `${label}: execution device`);
+    assert.equal(card.badge, expected.current ? "This device" : null, `${label}: current-device badge`);
+    assert.equal(card.fields.Workspace, expected.workspace, `${label}: workspace`);
+    assert.equal(card.fields.Harness, expected.harness, `${label}: route`);
+    if (expected.status instanceof RegExp) assert.match(card.fields.Status, expected.status, `${label}: connection status`);
+    else assert.equal(card.fields.Status, expected.status, `${label}: connection status`);
+    console.log(JSON.stringify({ input, group: expected.group, ...card }));
+  }
+
+  const dismissed = () => waitFor(() => run("!document.querySelector('.hover-card.show')"), "details dismissal");
+  const movePointer = (position) => cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...position });
+  const captureEvidence = async (filename) => {
+    const dir = process.env.M4_14_EVIDENCE_DIR;
+    if (!dir) return;
+    await mkdir(dir, { recursive: true });
+    await capture(cdp, path.join(dir, filename));
+  };
+
+  try {
+    profileDir = await mkdtemp(path.join(tmpdir(), "m4-14-chromium-"));
+    const debugPort = await unusedPort();
+    browserProcess = launchBrowser(debugPort, profileDir, "about:blank");
+    cdp = await connectBrowser(browserProcess, debugPort);
+    await setViewport(cdp, 1240, 860, 1, false);
+    await loadPhase("desktop", "(pointer: coarse)", false);
+    await openGroups();
+    for (const scenario of cases) {
+      const target = element(row(scenario));
+      await movePointer(await point(`${row(scenario)} .row-title`));
+      await assertCard(scenario, "hover");
+      await movePointer({ x: 1239, y: 1 });
+      await dismissed();
+      assert.equal(await run(`${target}.focus(); document.activeElement === ${target}`), true);
+      await assertCard(scenario, "focus");
+      await run(`${target}.blur()`);
+      await dismissed();
+    }
+
+    await setViewport(cdp, 420, 640);
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+    // Chromium needs touch enabled when the document loads to activate controls from a tap.
+    await loadPhase("touch", "(hover: none) and (pointer: coarse)", true);
+    // Keep an unrelated chat selected so a touch that bubbles to the row is detectable.
+    await run('window.__ch.selectThread("env-studio-7f3a/thread-0101")');
+    await tap(await point("#rail-open"));
+    await waitFor(() => run("document.querySelector('.rail.open')?.getBoundingClientRect().left === 0"), "open rail");
+    await openGroups();
+    for (const scenario of cases) {
+      const selector = row(scenario);
+      const target = await run(`(() => {
+        const row = ${element(selector)};
+        row.scrollIntoView({ block: "nearest" });
+        const button = row.querySelector(".row-details-btn");
+        const { x, y, width, height } = button.getBoundingClientRect();
+        const center = { x: x + width / 2, y: y + height / 2 };
+        const textRight = Math.max(...[...row.querySelectorAll(".row-title, .row-reason")]
+          .map(text => text.getBoundingClientRect().right));
+        return {
+          ...center, width, height, clearsText: textRight <= x,
+          hit: button.contains(document.elementFromPoint(center.x, center.y)),
+          unfocused: !row.contains(document.activeElement),
+          selected: document.querySelector(".row[aria-current=page]")?.dataset.key ?? null,
+        };
+      })()`);
+      const label = `first-tap hit target for ${scenario.key}`;
+      assert.ok(target.hit && target.unfocused && target.width >= 44 && target.height >= 44,
+        `${label}: ${JSON.stringify(target)}`);
+      assert.ok(target.clearsText, `${label}: button overlaps row text`);
+      console.log(JSON.stringify({ input: "pre-contact", key: scenario.key, ...target }));
+      assert.equal(target.selected, "env-studio-7f3a/thread-0101", "pre-contact selected review");
+      await tap(target);
+      await assertCard(scenario, "touch");
+      const after = await run(`({
+        railOpen: Boolean(document.querySelector(".rail.open")),
+        selected: document.querySelector(".row[aria-current=page]")?.dataset.key ?? null,
+      })`);
+      assert.deepEqual(after, { railOpen: true, selected: target.selected }, `${label}: tap keeps selection and rail`);
+      if (scenario === remote) await captureEvidence("remote-touch.png");
+    }
+
+    renamed = true;
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+    await setViewport(cdp, 1240, 860, 1, false);
+    await loadPhase("renamed", "(pointer: coarse)", false);
+    await openGroups();
+    await run(`${element(row(local))}.focus()`);
+    await assertCard({ ...local, device: "Studio PC" }, "renamed fixture peer");
+    await run(`${element(row(remote))}.focus()`);
+    await assertCard({ ...remote, device: "Office Studio" }, "renamed fixture remote");
+    await captureEvidence("renamed-remote.png");
+  } finally {
+    await cleanupBrowser(browserProcess, cdp, server, profileDir);
   }
 });
