@@ -1,0 +1,4 @@
+interface:
+  display_name: "Software Build"
+  short_description: "Review, dispatch and verify an existing software build"
+  default_prompt: "Use $software-build to continue this build from its saved plans, verify progress and integrate completed work."
