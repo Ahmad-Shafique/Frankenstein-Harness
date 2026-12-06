@@ -60,6 +60,11 @@ Design, aesthetics and ease of use lead the milestone. Follow the [Android sourc
 - **C1/07 reconciled:** the no-window receipt is integrated at `e7ee48d`; executor slot 1 is free. The recorded exit code remains unknown, and no keyboard action was performed.
 - **C1/08 issued:** Executor 1 has a receipt-only, one-launch follow-up on package `ad310ff398844f62a1b7ed9cc1bcc2db`. The PowerShell session will retain the process object so an exit code can be read if it exits; UI review is conditional on one unique window. Full M4 remains 1/20 accepted and M4-05 Partial.
 
+## M4 twelfth resumption · 6 December 2026
+
+- **C1/08 integrated:** the process remained alive through the 60-second timeout, then the worker stopped only its path-verified PID. Its post-stop `ExitCode = -1` is not a natural exit code. No targetable window appeared, and the elevated Application-log query found no events 1000/1001/1026 in the launch interval. M4-05 remains Partial.
+- **C1/09 issued:** the next single launch sets `TEMP`/`TMP` only in the child process to an isolated F: directory. `M4DesktopWindow` places its WebView2 user-data folder under `Path.GetTempPath()`, so this changes that profile path without modifying machine environment or shared WebView data. Keyboard review remains conditional on a unique app window. Full M4 remains 1/20 accepted.
+
 ## M4 third resumption · 5 December 2026
 
 - **Identity:** local `main`, current coordinator baseline `9bedf04abe86951f634c5d63ad384aca5c0cff67`, plan M4-plan-r7. This resume reconciles the two existing C1/02 and N1/02 claims; no new attempt was issued while their executors were active.
