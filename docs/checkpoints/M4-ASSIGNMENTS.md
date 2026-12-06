@@ -128,6 +128,16 @@ Append one row per issued attempt. Record dependency readbacks and any shared-fi
 
 **Current acceptance:** 1/20 accepted (M4-08). M4-05 remains Partial: packaged bridge-reload continuity passed in light theme; explicit light/dark rendering and model choices were observed. Dark-theme restart, actual Windows high contrast/scaling, keyboard-only navigation, packaged narrow resize and phone picker remain. M4-12 remains Partial: Windows package and M4 gates pass on `7b20c97`; the signed APK's Android inputs match but it was not rebuilt from that exact commit, and the five live routes/cellular journey remain open. M4-11, M4-15, M4-19 and M4-20 remain open/partial for live, deployment, physical-device and participant evidence.
 
+## Seventh resumption · 6 December 2026
+
+**Coordinator:** local `main`, clean at `f440ec6af05a1ba5df743acbcd58517cc02e07eb` before this claim; M4-plan-r7 and contract M4/1 (`ab5716fd`) remain active. Existing handbacks were reconciled before assignment: D1/01 and D3/02 are integrated live routes; N1/02 and C1/05 are integrated; no E1 claim/worktree existed. The user selected the default two executor slots, no weekly-quota pacing, and previously reported that provider sign-ins/pairings and a physical phone are not available yet.
+
+**Scope decision:** M4-11's acceptance text is a desktop-capable two-harness concurrency/reconnect check; it does not itself require Android. The broader E1 runbook/card still requires the Windows → Android cellular → Windows pilot, which is not covered by this slice. E1/01 therefore uses the allowed D1 + D3 live-driver substitution for M4-11 only and cannot close E1, M4-12 or any phone/deployment criterion. The coordinator's current shell has `codex` available, but `DEEPSEEK_API_KEY`, `DSH_HOME`, and `dsh` are absent. The worker may build and verify the isolated cross-route fixture offline; it must not claim live M4-11 evidence unless both real routes are actually exercised. If D3's authorized local setup remains unavailable, return a receipt with the exact blocker and leave M4-11 Open.
+
+| Claim | Owner / slot | Base / contract | Checkout and reserved paths | Scope / handback |
+|---|---|---|---|---|
+| E1 / 01 · M4-11 desktop slice | Executor 1 · default slot 1 of 2 | `f440ec6` parent / M4-plan-r7 / M4/1 `ab5716fd`; worker starts at the docs-only claim commit | `m4/E1-01` at `F:\Harnesses\m4-E1-01`; `tests/m4/cross-device/` and `docs/evidence/milestone-4/E1/01/` | Build/test the two-route desktop concurrency/recovery fixture using D1/Codex + D3/DeepSeek; cover concurrent streams, review on one route, a decision on the other, reconnect after uncertain delivery, recipient/account isolation and once-only acknowledgement. Attempt live execution only with authorized existing local setup; never print or persist credentials. Report fixture results separately from live results. Android/cellular pilot is excluded; M4-11 remains Open until its live acceptance is evidenced. |
+
 ## Next review
 
 The integration owner updates this section when a handback or prerequisite changes. These are the current review outcomes, using the existing claims and default worker settings.
