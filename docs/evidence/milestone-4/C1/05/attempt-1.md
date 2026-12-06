@@ -32,4 +32,16 @@ The layout captures were emitted by the passing run; hashes are recorded here so
 
 ## Remaining check
 
-Run a clean package and M4 verification on the integrated source, then use that packaged WebView to repeat explicit light/dark theme, keyboard and bridge-restart checks. Actual Windows high-contrast, scaling, physical-phone picker and cross-device checks remain separate M4-05/M4-11/M4-12/M4-15 requirements.
+The clean package gate passed on exact commit `7b20c9723e0146d724e0bba0ce252ecb95ea8f1d`: `eng/verify.ps1 -Scope Package -ExpectedCommit <sha>` completed 6/6 commands with `dirty=false`. Windows ZIP SHA-256 is `304BDB9A66196238E06373A3F46BAF39A2E2599684FFF10B052F09AFE1A302CA`; package manifest is [`artifacts/evidence/M5/7ff02385fc964ad389a7ca13e886735e/manifest.json`](../../../../../artifacts/evidence/M5/7ff02385fc964ad389a7ca13e886735e/manifest.json), SHA-256 `3C1514E57867464E88D237E8DF65DFA156CA16566B24C030CD8506CC927022A6`. The package passed its unpacked Desktop/Coordinator check, direct Desktop sign-in startup and persisted-run recovery, and default packaged CSV launch.
+
+The full M4 milestone gate passed on the same exact commit: 34/34 commands, `dirty=false`, including the project, provider, recovery, contract and concurrency scenarios. Manifest [`artifacts/evidence/M4/768c81b33ad545c0addf1fba472b70cd/manifest.json`](../../../../../artifacts/evidence/M4/768c81b33ad545c0addf1fba472b70cd/manifest.json), SHA-256 `A092CD2385E5293CD0C000205C51A40D725AD421810D97CF6679F6FC11F4A020`.
+
+The package contains the tested source bytes for `index.html`, `js/main.js`, `js/state.js` and `styles/app.css` (each source/package SHA-256 matched).
+
+## Post-fix packaged UI check · 6 December 2026
+
+I launched the unpacked Windows ZIP from package run `7ff02385fc964ad389a7ca13e886735e` with `Desktop.exe --m4-desktop-demo`. The targetable window displayed the `Region totals` review, its `verified.csv` artifact and the model picker. In the picker, Codex Standard remained selected and Codex Mini was listed. Both explicit light and dark themes rendered; I returned the window to light theme.
+
+With `Region totals` selected, I entered `M4 packaged continuity probe — keep unsent` and activated **Restart bridge and reload web view**. After the rebind, the title and transcript still showed `Region totals`, and the composer still contained the exact unsent draft. The draft was never sent and was cleared after the observation. This directly verifies the bridge-restart path in the packaged WebView, in addition to the browser `Page.reload` regression. The light review capture is [`packaged-postfix-light-review.jpg`](captures/packaged-postfix-light-review.jpg), 1402×736, SHA-256 `CCF0DFA838640EC11B1088CF273518322DC84B9EB65085F941635487BC5F73A9`.
+
+Restart continuity was directly checked in light theme; the dark theme was rendered, but restart persistence was not repeated there. Actual Windows high-contrast rendering, OS scaling, keyboard-only packaged navigation, the packaged 420×320 resize and a physical-phone picker comparison also remain unverified. This attempt does not cover live host reconnect or cross-device continuity; those remain M4-11/M4-12/M4-15 requirements.
