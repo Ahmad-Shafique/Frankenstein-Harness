@@ -1,3 +1,43 @@
+## M4 Linux continuation · 6 December 2026 (Hermes code manager, tower2)
+
+**Physical Android update.** Clean install, two cold starts and relaunch after background process death passed on a Galaxy A53 5G running Android 16. M4-15 still requires a configured identity service and relay, desktop enrollment and five live cellular route receipts. [Hardware result](evidence/milestone-4/N1/02/attempt-2.md)
+
+**Integration tip at handback: `d999f98` (pushed to `origin/main`).** A Linux host now reproduces the
+project's checks and adds proof where the register had none. Read this first, then the
+[next review](checkpoints/M4-ASSIGNMENTS.md#next-review) table.
+
+- **Host capability:** `.NET SDK 9.0.300` installed at `~/.dotnet` (the repo pins it with
+  `rollForward: disable`). Build with `Eng` cross-compiles: `dotnet build Harness.sln -p:EnableWindowsTargeting=true`
+  gives 0 warnings/errors; the Desktop project (WPF, `net9.0-windows`) compiles but cannot *run* here.
+- **One gate for every candidate:** `eng/verify-linux.sh` — build 0/0, the default contract suite
+  207/207, plus m4-contracts 502/502, m4-threads 51/51, m4-reading 34/34, m4-environments 74/74,
+  and both static package guards (868 assertions total, ~15 s).
+- **Package asset guard:** `eng/audit-desktop-package.sh` (`7cec5a1`) fails when the four asset groups
+  `eng/package.ps1` ships are missing, with missing-directory, missing-file and empty-directory
+  negative controls. Addresses the C1/03 finding directly.
+- **Package drift guard:** `eng/audit-package-drift.sh` ([attempt-5](evidence/milestone-4/COORDINATOR/attempt-5.md))
+  reads the lists out of `package.ps1`, `test-package.ps1` and `start-package.ps1`, follows the
+  `index.html` + ES-import closure, and fails on drift. It found `js/announce.js` shipping without
+  any package-test check — now required by `test-package.ps1`.
+- **Route matrix:** [route-capability.json](contracts/m4/route-capability.json) + `eng/route-matrix-check.sh`
+  (`2db4f18`) — machine-readable proven/partial/blocked status for all five routes.
+- **A real Windows package exists:** `eng/package-linux.sh` builds it here (`dotnet publish -r win-x64`
+  yields `Desktop.exe`), and `eng/verify-package-contents.sh` checks executables, manifest hashes, the
+  packaged UI closure and the launcher route without Windows. Latest:
+  `artifacts/release/CustomHarness-0.1.0-preview.1-windows-515e7ec.zip`, SHA-256 `15FB4557…0418311`,
+  67 files ([attempt-6](evidence/milestone-4/COORDINATOR/attempt-6.md)). Its runtime smoke
+  (`eng/test-package.ps1`) still needs a Windows host.
+- **Desktop UI now testable off-Windows:** `C1_BROWSER_PATH` and `C1_BROWSER_NO_SANDBOX` (`9236cd3`).
+  The C1/02 viewport suite (16 assertions) and the new theme contract run against the same
+  `index.html` the package ships. [C1/06](evidence/milestone-4/C1/06/attempt-1.md) proves both themes
+  repaint, hold WCAG AA contrast and persist across reload, with captures at 1240×860.
+- **Still needs Windows or a device:** the packaged candidate build and its visual qualification
+  (M4-05/M4-12), OS high-contrast, real keyboard navigation, the phone picker, and every live route
+  that depends on credentials or hardware (M4-07 Claude plan tier, M4-10/M4-09 pairing, M4-13/M4-15
+  relay + FCM, M4-20 uncoached walkthrough).
+- **Supersedes** the M4-plan-r8 coordinator ledger attempt on this host, which was retired; no
+  record from it is authoritative.
+
 ## M4 planning handoff · 4 December 2026
 
 **M4-plan-r7 · evidence and handback process updated · 0/20 M4 requirements accepted at publication.** Local `main` is the integration target. Read the [strategy and register](MILESTONE-4.md), [tactical runbook and copyable goal](MILESTONE-4-RUNBOOK.md), [visual brief and design proofs](design/milestone-4/README.md), [parallel work cards](MILESTONE-4-PARALLEL.md), [assignment ledger](checkpoints/M4-ASSIGNMENTS.md), [revision log](BUILD-PLAN-CHANGES.md) and [decisions](BUILD-DECISIONS.md). Resolve the plan commit with `git log -1 --format=%H --grep='^M4-plan-r7$'`. Milestone 3 closed at `62e7c04` (14/14 signed), with its tested Windows package identified below.
@@ -40,7 +80,7 @@ Design, aesthetics and ease of use lead the milestone. Follow the [Android sourc
 ## M4 eighth resumption · 6 December 2026
 
 - **Claim reconciliation:** local `main` was clean at `bf0974d680020bcee4c5154f1257afa42f810d7a` before the next claim. E1/01 source/receipt are integrated through `195eaa4`; C1/06 receipt is integrated through `61d444d`. Both worker checkouts are clean and their slots are released. The full worktree audit found the detached C1/02 recovery checkout's untracked captures; they remain preserved.
-- **Current combined qualification:** on exact source `bf0974d`, package verification passed 6/6 (`dirty=false`), ZIP SHA-256 `ADD571F83613A26F465578D443A2D4672F60A465762FA4E91730448297298738`; full M4 verification passed 34/34 (`dirty=false`). E1/01 runner passed 10/10 driver checks, a .NET build with 0 warnings/errors, and 10/10 M4 host checks. D1/D3 offline vectors passed 9/9 and 12/12. See [coordinator receipt 5](evidence/milestone-4/COORDINATOR/attempt-5.md) and the linked manifests.
+- **Current combined qualification:** on exact source `bf0974d`, package verification passed 6/6 (`dirty=false`), ZIP SHA-256 `ADD571F83613A26F465578D443A2D4672F60A465762FA4E91730448297298738`; full M4 verification passed 34/34 (`dirty=false`). E1/01 runner passed 10/10 driver checks, a .NET build with 0 warnings/errors, and 10/10 M4 host checks. D1/D3 offline vectors passed 9/9 and 12/12. See [coordinator receipt 5](evidence/milestone-4/COORDINATOR/attempt-5-windows.md) and the linked manifests.
 - **M4 acceptance remains 1/20:** M4-05 is Partial; C1/06's two package launches exposed no targetable window. C1/07 was assigned a receipt-only launch diagnosis on the freshly qualified package and later returned a no-window result without UI input; see the tenth resumption below. M4-11 stays Open because the E1 run is simulated; live cross-route concurrency/reconnect, decision/review isolation and once-only acknowledgement have not been exercised with providers.
 - **External prerequisites:** the current executor has no `DEEPSEEK_API_KEY`, `DSH_HOME`, `dsh`, `CH_KEYSTORE_PASSWORD` or `FCM_SERVICE_ACCOUNT`; the user reports no phone/provider access yet. No live E1 send, exact-commit APK rebuild or physical-phone journey was attempted. Android overlay sources are unchanged from the APK-tested revision, but the APK was not rebuilt at this exact source SHA. Remaining route, identity/relay, FCM, scaling/accessibility and uncoached-usability checks stay in the [assignment ledger](checkpoints/M4-ASSIGNMENTS.md).
 

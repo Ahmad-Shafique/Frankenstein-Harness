@@ -1,0 +1,42 @@
+[
+  {
+    "route": "codex",
+    "proven_surface": "Authenticated Codex app-server journey: start, deny an execution approval, interrupt a turn, and resume by native thread ID with continuity proven by content.",
+    "status": "proven",
+    "evidence_path": "docs/evidence/milestone-4/D1/01/attempt-1.md",
+    "blocker": "",
+    "last_checked": "2026-12-05"
+  },
+  {
+    "route": "claude",
+    "proven_surface": "Offline Claude driver vectors cover native identity, routing, replay, permission decisions, resume-by-native-ID, and interrupt.",
+    "status": "blocked",
+    "evidence_path": "docs/evidence/milestone-4/D2/01/attempt-2.md",
+    "blocker": "Live Claude route is blocked because the available claude.ai account is on the free plan without Claude Code access; unblock with an eligible Claude plan completing OAuth or an Anthropic Console API key.",
+    "last_checked": "2026-12-05"
+  },
+  {
+    "route": "deepseek",
+    "proven_surface": "Live T3-bound ACP spawn, protocol initialization, model config options, streamed turn, and exact in-flight busy mapping; native runtime resume is separately proven.",
+    "status": "partial",
+    "evidence_path": "docs/evidence/milestone-4/D3/02/attempt-1.md",
+    "blocker": "The ACP wire session/resume handshake did not reply within 180 seconds across three shutdown methods; resolve the vendor resume method or handshake and verify wire-level continuity.",
+    "last_checked": "2026-12-05"
+  },
+  {
+    "route": "kimi",
+    "proven_surface": "Kimi Work Remote Control completed a paired-mobile to desktop task and the desktop reply was confirmed visible on the phone.",
+    "status": "partial",
+    "evidence_path": "docs/evidence/milestone-4/QK/02/attempt-1.md",
+    "blocker": "Harness-as-controller access to a Kimi Work desktop task lacks a supported Moonshot integration surface; the observed paired-client proof does not establish that control route.",
+    "last_checked": "2026-12-05"
+  },
+  {
+    "route": "zcode",
+    "proven_surface": "Read-only ZCode 4.1.2 inventory and vendor documentation qualification identified Remote Control and Bot Channel surfaces; no live harness-controlled task round trip was run.",
+    "status": "blocked",
+    "evidence_path": "docs/evidence/milestone-4/QZ/01/attempt-1.md",
+    "blocker": "Live disposable-task proof is blocked pending an authorized test account and pairing, plus confirmation of a supported programmatic driving mechanism; current evidence is the nearest existing probe receipt.",
+    "last_checked": "2026-12-04"
+  }
+]

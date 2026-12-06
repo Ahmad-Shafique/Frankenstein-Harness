@@ -14,7 +14,9 @@ const desktopUiRoot = path.resolve(testDir, "..");
 const repoRoot = path.resolve(desktopUiRoot, "../../..");
 const captureDir = path.join(repoRoot, "docs", "evidence", "milestone-4", "C1", "02", "captures");
 const artifactsRoot = path.join(repoRoot, "artifacts", "m4-c1-02-viewport");
-const edgeExe = "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
+const edgeExe = process.env.C1_BROWSER_PATH || "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
+// Some Linux CI/containers run a browser without a usable sandbox; opt in explicitly.
+const extraBrowserArgs = process.env.C1_BROWSER_NO_SANDBOX === "1" ? ["--no-sandbox"] : [];
 const captureStage = process.env.C1_CAPTURE_STAGE === "before" ? "before" : "after";
 const draft = "Draft stays here until the host reconnects.";
 
@@ -124,6 +126,7 @@ function makeCdpClient(socketUrl) {
 
 async function launchBrowser(debugPort, profileDir, startUrl) {
   const process = spawn(edgeExe, [
+    ...extraBrowserArgs,
     "--headless=new",
     "--disable-gpu",
     "--hide-scrollbars",

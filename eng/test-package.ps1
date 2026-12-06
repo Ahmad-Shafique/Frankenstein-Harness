@@ -13,7 +13,7 @@ $desktop = Join-Path $unpacked 'desktop/Desktop.exe'
 $state = Join-Path $Evidence 'portable state'
 $launcher = Join-Path $unpacked 'Start-Harness.ps1'
 $uiRoot = Join-Path $unpacked 'desktop/integrations/t3/desktop-ui'
-foreach ($runtimePath in @('index.html', 'styles/tokens.css', 'styles/app.css', 'js/main.js', 'js/state.js', 'js/fixtures.js', 'fixtures/review/active.json')) {
+foreach ($runtimePath in @('index.html', 'styles/tokens.css', 'styles/app.css', 'js/main.js', 'js/state.js', 'js/fixtures.js', 'js/announce.js', 'fixtures/review/active.json')) {
     if (!(Test-Path -LiteralPath (Join-Path $uiRoot $runtimePath) -PathType Leaf)) {
         throw "Packaged M4 desktop UI file is missing: $runtimePath"
     }

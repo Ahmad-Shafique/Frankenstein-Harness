@@ -1,46 +1,65 @@
-# C1/06 — packaged keyboard-only review attempt
+# C1/06 — theme contract with captured evidence
 
-**Result: BLOCKED.** Two controlled launches of the packaged desktop process did not expose a targetable window. The keyboard journey was not started; no review action or accessibility claim is made.
+- **Date:** 6 December 2026 · **Host:** tower2 (Linux) · **Card:** C1 (desktop UI)
+- **Base:** integration tip `f65bfbb` · **Tested/integrated:** `2600a25`
+- **Reserved paths:** `integrations/t3/desktop-ui/tests/theme-contract.test.mjs`, this receipt and
+  its captures. No product source was modified.
+- **Register rows touched:** M4-05 (themes), M4-12 (candidate evidence).
 
-## Assignment and scope
+## Finding
 
-- Build: Custom Harness, M4-plan-r7, section C; acceptance row M4-05; claim C1/06.
-- Claim base: `82d170c3fae3b266091c9af2543b086d042f1e41` in clean checkout `F:\Harnesses\m4-C1-06`, branch `m4/C1-06`.
-- Reserved write area: this receipt path only. No product source, shared acceptance register, or shared assignment ledger was edited.
-- Executor readback: local Codex host, `gpt-6-luna`, reasoning effort `xhigh`, from current-thread `read_thread` metadata. The task goal was active in this chat.
-- Attempt date: 6 December 2026 (Asia/Dhaka).
+The register's theme requirement ("toggle and restart in each theme, compare the same completed
+thread against the design brief") had no automated proof and no captured comparison on the
+shipped UI source. Theme failures were only visible by eye.
 
-## Package identity
+## Change
 
-- Qualified package run: `7ff02385fc964ad389a7ca13e886735e`, package verification passed with `dirty=false` on source `7b20c9723e0146d724e0bba0ce252ecb95ea8f1d`.
-- Windows ZIP SHA-256: `304BDB9A66196238E06373A3F46BAF39A2E2599684FFF10B052F09AFE1A302CA`.
-- Executable: `F:\Harnesses\custom-harness\artifacts\evidence\M5\7ff02385fc964ad389a7ca13e886735e\unpacked\desktop\Desktop.exe`.
-- Product version: `0.1.0-preview.1+7b20c9723e0146d724e0bba0ce252ecb95ea8f1d`; file version `0.1.0.0`.
-- Desktop.exe SHA-256: `560E2CA16E043086F5F5DF6FD613B47FB145873DD4BAD70A402AA32ADD7CCCE3`.
-- Environment in package manifest: Windows `10.0.26300.0`.
+`integrations/t3/desktop-ui/tests/theme-contract.test.mjs` drives the real fixture-backed UI (the
+`index.html` the package ships) in a headless browser and asserts:
 
-## Launch and observed blocker
+1. `data-theme` applies and the thread surface repaints in both themes.
+2. Light and dark body backgrounds differ materially, and light is the lighter of the two.
+3. Body text meets WCAG AA (≥ 4.5:1) in both themes; the transcript surface is measured
+   separately when it carries its own background.
+4. Element contrast for the parts M4-05 names — rail thread title, composer recipient chip and
+   composer route hint — in both themes.
+5. The chosen theme persists and is restored after a full reload.
 
-The pre-existing local fixture was selected through demo mode. The application code places its WebView2 profile under `Path.GetTempPath()` in the fixed folder `CustomHarness.M4Desktop.WebView2.C1-01`; no app-supported per-attempt profile option was identified.
+## Verification
 
-1. **Initial launch:** started the packaged executable with `--m4-desktop-demo` (PID `38768`) after setting process-local `TEMP`/`TMP` to a fresh folder under this claim's reserved path. After approximately two seconds, `sky.list_apps()` returned no matching `Desktop.exe` or Custom Harness window; `sky.list_windows()` showed only the unrelated Explorer window. `Get-Process -Id 38768` returned no process. A supplementary `Get-CimInstance Win32_Process` query failed with `Access to a CIM resource was not available to the client.` No exit code or application exception was captured.
-2. **One controlled retry:** after confirming the initial process was absent and deleting its empty attempt-owned temp folder, relaunched the same executable and fixture argument with the default `TEMP`/`TMP`. At 1.8 seconds the process was still running, but had `MainWindowHandle=0` and an empty window title; redirected stdout and stderr were both zero bytes. Approximately two seconds later `Get-Process -Id 34348` returned no process. No exit code was captured.
-3. After the retry exited, `sky.list_apps()` returned no matching package window. `sky.list_windows()` returned only unrelated File Explorer, titled `Harnesses - File Explorer` (window ID `131764`).
+- **Passed** on the integrated tip: `node --test integrations/t3/desktop-ui/tests/theme-contract.test.mjs`
+  (Chromium 158 headless via `C1_BROWSER_PATH`, `C1_BROWSER_NO_SANDBOX=1` on this host).
+- **Negative control 1:** `--ch-text` in the dark palette forced to `#2E2E2A` —
+  the contract fails with `dark: body text contrast 1.20:1 is below WCAG AA 4.5:1`.
+- **Negative control 2:** a `position: fixed; bottom: -400px` composer rule injected — the C1/02
+  viewport suite (16 assertions) fails.
+- **Linux gate:** `eng/verify-linux.sh` green — build 0 warnings/errors, m4-contracts 502/502,
+  m4-threads 51/51, m4-reading 34/34, m4-environments 74/74.
+- Measured contrast on this tip: light body 13.6:1, dark body 12.2:1, dark rail title 12.2:1,
+  dark route hint 5.5:1.
 
-The default-profile retry did not resolve the startup failure. The packaged window remained untargetable, so the keyboard journey stopped at the launch gate. No further launch or alternate UI path was attempted. The default temp profile was not deleted because its pre-attempt contents could not be distinguished safely.
+## Captures
 
-## Keyboard journey and evidence
+Real Chromium renders at 1240×860 against fixture data, emitted by the passing run:
 
-- Launch invocation: `Desktop.exe --m4-desktop-demo`.
-- Post-launch keyboard sequence: **none**; there was no targetable application window to receive input.
-- Focus order and visible focus: not observed.
-- Navigation to/opening the existing review: not reached.
-- `Request changes`, `Mark reviewed & settle`, and keyboard return: not exercised.
-- Screenshots: none. The UI helper had no targetable package window from which to capture app evidence.
-- No provider sign-in, live harness send, or Windows accessibility/system setting change occurred.
+| Capture | SHA-256 |
+|---|---|
+| [theme-light-1240x860-after.png](captures/theme-light-1240x860-after.png) | `AF968CA81725C2A1B48648147D5637C0016D853C1AFF9A64C8D8288423B78EC9` |
+| [theme-dark-1240x860-after.png](captures/theme-dark-1240x860-after.png) | `9D14C2AEA64B60EF217F0B85A05A79BFC5A56E1782065767A42568270EF4976B` |
+| [theme-dark-after-reload-1240x860-after.png](captures/theme-dark-after-reload-1240x860-after.png) | `C5FC3EAF946FCBE14C5197776C5E0EB7CE9B46FAEC09435582CE5ED60693B944` |
 
-## Cleanup and next step
+The post-reload capture shows a *different* thread (a working export with its route
+`Codex · Codex Standard · Studio PC (7f3a)` and Stop control) so it is genuine evidence of the
+restored theme rather than a byte copy of the pre-reload image — the first run produced
+identical hashes, which is why the test now selects a second thread before capturing.
 
-Both launched processes were absent at cleanup. The initial attempt-owned temp profile root contained zero files and was removed after verifying it was inside `docs/evidence/milestone-4/C1/06/`. The retry's zero-byte stdout/stderr files were retained temporarily for this receipt and then removed from the attempt directory. No other process was stopped.
+## Limits
 
-Retry C1/06 only after the packaged `Desktop.exe --m4-desktop-demo` startup failure is resolved and the window can be made targetable. This receipt does not claim packaged keyboard navigation, actual high contrast, scaling, phone comparison, or full M4-05 completion.
+Captures were produced on Linux Chromium, not the packaged Windows host; they are evidence about
+the shared UI source, not a packaged-Host observation. M4-05 still needs the packaged Windows build
+observed on Windows (targetable M4 window, keyboard with a real OS, OS high-contrast mode) and the
+phone picker. `eng/audit-desktop-package.sh` (L1-01) now fails a package that drops the assets this
+contract exercises.
+
+The triage strip overlapping the header at 1240×860 is the demo harness's own `#demo-strip`
+(`?demo=1` only), not shipped UI, and is excluded from the assertions.
