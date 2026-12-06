@@ -19,7 +19,7 @@ import test from "node:test";
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const uiRoot = path.resolve(testDir, "..");
 const repoRoot = path.resolve(uiRoot, "../../..");
-const captureDir = path.join(repoRoot, "docs", "evidence", "milestone-4", "C1", "05", "captures");
+const captureDir = path.join(repoRoot, "docs", "evidence", "milestone-4", "C1", "06", "captures");
 const browserExe = process.env.C1_BROWSER_PATH || "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
 const extraBrowserArgs = process.env.C1_BROWSER_NO_SANDBOX === "1" ? ["--no-sandbox"] : [];
 const captureStage = process.env.C1_CAPTURE_STAGE === "before" ? "before" : "after";
@@ -306,6 +306,18 @@ test("C1 themes repaint independently and keep body text readable", async () => 
       return { theme: document.documentElement.dataset.theme, background: getComputedStyle(document.body).backgroundColor };
     })()`), "theme after reload");
     if (afterReload.theme !== "dark") failures.push(`theme after reload was ${afterReload.theme}, expected dark`);
+    // Make the post-reload capture show a distinct settled state (a different thread), so the
+    // image is genuinely evidence of the restored theme rather than a byte copy of the last one.
+    const reloadedThread = await evaluate(cdp, `(() => {
+      const info = window.__ch.info();
+      const other = info.threads.map((t) => t.key).find((k) => k !== info.selected);
+      if (!other) return null;
+      window.__ch.selectThread(other);
+      return { selected: window.__ch.info().selected, theme: document.documentElement.dataset.theme };
+    })()`);
+    if (!reloadedThread) failures.push("could not select a second thread after reload for the capture");
+    else if (reloadedThread.theme !== "dark") failures.push("theme changed when selecting a thread after reload");
+    await new Promise((resolve) => setTimeout(resolve, 150));
     await capture(cdp, path.join(captureDir, `theme-dark-after-reload-1240x860-${captureStage}.png`));
 
     assert.deepEqual(failures, [], `theme contract failures:\n- ${failures.join("\n- ")}`);
