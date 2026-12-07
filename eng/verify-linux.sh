@@ -36,25 +36,42 @@ for dll in src/Core/bin/Debug/net9.0/Core.dll src/Infrastructure/bin/Debug/net9.
 done
 expected_desktop_error=$(grep -c 'NETSDK1100' <<<"$build_out")
 
+# A ContractTests check that fails throws, is caught by Program.cs, printed to
+# stderr as "System.Exception: <name>" and reported only through ExitCode=1.
+# It does not print a FAIL line. Grepping the text alone therefore reports green
+# on a partial failure, so the exit status is authoritative and the counts guard
+# against silently removed checks.
+declare -A REQUIRED=(
+  [default]=207 [m4-contracts]=502 [m4-threads]=51 [m4-reading]=34 [m4-environments]=74
+)
+
 run_check() {  # name, contract flag (empty = the default suite)
-  local name=$1 flag=$2 out
+  local name=$1 flag=$2 out rc pass fail
   if [ -n "$flag" ]; then
     out=$("$DOTNET" run --project tests/ContractTests --no-build -p:EnableWindowsTargeting=true -- "$flag" 2>&1)
+    rc=$?
   else
     out=$("$DOTNET" run --project tests/ContractTests --no-build -p:EnableWindowsTargeting=true 2>&1)
+    rc=$?
   fi
-  local pass fail
   pass=$(grep -cE '^PASS' <<<"$out")
-  fail=$(grep -cE '^(FAIL|Unhandled exception)' <<<"$out")
-  if [ "$fail" -ne 0 ] || ! grep -qE '^PASS' <<<"$out"; then
-    echo "FAIL $name pass=$pass fail=$fail"
-    grep -E '^(FAIL|Unhandled exception)' <<<"$out" | head -10
+  fail=$(grep -cE '^(FAIL|Unhandled exception|System\.Exception)' <<<"$out")
+  REQUIRED_COUNTS+=("$name=$pass")
+  if [ "$rc" -ne 0 ] || [ "$fail" -ne 0 ] || [ "$pass" -eq 0 ]; then
+    echo "FAIL $name exit=$rc pass=$pass fail=$fail"
+    grep -E '^(FAIL|Unhandled exception|System\.Exception)' <<<"$out" | head -10
     return 1
   fi
-  echo "PASS $name $pass/$pass"
+  local floor=${REQUIRED[$name]:-0}
+  if [ "$pass" -lt "$floor" ]; then
+    echo "FAIL $name exit=$rc pass=$pass below reference count $floor"
+    return 1
+  fi
+  echo "PASS $name $pass checks (reference $floor)"
 }
 
 rc=0
+REQUIRED_COUNTS=()
 run_check default "" || rc=1
 run_check m4-contracts --m4-contracts || rc=1
 run_check m4-threads   --m4-threads   || rc=1
@@ -75,8 +92,8 @@ for check in audit-package-drift.sh audit-desktop-package.sh; do
 done
 
 if [ "$rc" -eq 0 ]; then
-  echo "SUMMARY build=0 warnings/errors; default + all M4 contract suites and package guards passed"
+  echo "SUMMARY build=0 warnings/errors; counts=${REQUIRED_COUNTS[*]}; default + all M4 contract suites and package guards passed"
 else
-  echo "SUMMARY build ok but at least one check failed"
+  echo "SUMMARY build ok but at least one check failed; counts=${REQUIRED_COUNTS[*]:-none}"
 fi
 exit "$rc"
