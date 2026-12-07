@@ -582,7 +582,11 @@ code, .mono {
   color: var(--ch-accent);
 }
 
-.question-text { margin: var(--ch-space-2) 0 0; font-size: var(--ch-text-body); }
+.question-text {
+  margin: var(--ch-space-2) 0 0;
+  font-size: var(--ch-text-body);
+  overflow-wrap: anywhere;
+}
 
 .question-device {
   margin-top: var(--ch-space-1);
@@ -1092,6 +1096,7 @@ code, .mono {
   }
 
   .t-column { margin-left: 0; }
+  .question-actions { flex-direction: column; }
   .action-row .btn { flex: 1 1 auto; }
 }
 

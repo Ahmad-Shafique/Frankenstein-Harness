@@ -218,6 +218,16 @@ async function evaluate(cdp, expression) {
   return response.result?.value;
 }
 
+function clickVisible(cdp, selector) {
+  return evaluate(cdp, `(() => {
+    const control = document.querySelector(${JSON.stringify(selector)});
+    if (!control?.getClientRects().length || control.disabled) {
+      throw new Error(${JSON.stringify(`Control is not available: ${selector}`)});
+    }
+    control.click();
+  })()`);
+}
+
 async function setViewport(cdp, width, height, deviceScaleFactor = 1, mobile = true) {
   await cdp.send("Emulation.setDeviceMetricsOverride", {
     width,
@@ -618,13 +628,7 @@ test("M4 interleaved review and decision", async () => {
   let profileDir;
 
   const run = (expression) => evaluate(cdp, expression);
-  const click = (selector) => run(`(() => {
-    const control = document.querySelector(${JSON.stringify(selector)});
-    if (!control?.getClientRects().length || control.disabled) {
-      throw new Error(${JSON.stringify(`Control is not available: ${selector}`)});
-    }
-    control.click();
-  })()`);
+  const click = (selector) => clickVisible(cdp, selector);
   const select = (key) => click(`.row[data-key="${key}"]`);
   const scenario = (name) => click(`#demo-strip [data-scenario="${name}"]`);
   const renderedView = () => run(`({
@@ -847,13 +851,7 @@ test("M4 settled review recovery", async () => {
   let profileDir;
 
   const run = (expression) => evaluate(cdp, expression);
-  const click = (selector) => run(`(() => {
-    const control = document.querySelector(${JSON.stringify(selector)});
-    if (!control?.getClientRects().length || control.disabled) {
-      throw new Error(${JSON.stringify(`Control is not available: ${selector}`)});
-    }
-    control.click();
-  })()`);
+  const click = (selector) => clickVisible(cdp, selector);
   const select = () => click(`.row[data-key="${threadKey}"]`);
   const snapshot = () => run(`(() => {
     const thread = window.__ch.store.threadsById.get(${JSON.stringify(threadKey)});
@@ -943,6 +941,321 @@ test("M4 settled review recovery", async () => {
     const afterStaleUndo = await snapshot();
     assert.deepEqual({ decision: afterStaleUndo.decision, result: afterStaleUndo.result },
       { decision: withDecision.decision, result: false }, "stale Undo leaves the newer decision as the only action card");
+  } finally {
+    await cleanupBrowser(browserProcess, cdp, server, profileDir);
+  }
+});
+
+test("M4 streaming reading position", async () => {
+  const working = "env-studio-7f3a/thread-0001";
+  const peer = "env-studio-b1e4/thread-0001";
+  const childNote = "Child task finished: column mapping verified. The run continues.";
+  const lost = "Connection lost. Showing the last confirmed state.";
+  const ready = "Billing CSV export is ready for review.";
+  const { server, port } = await startStaticServer();
+  let browserProcess;
+  let cdp;
+  let profileDir;
+  const run = (expression) => evaluate(cdp, expression);
+  const click = (selector) => clickVisible(cdp, selector);
+  const select = (key) => click(`.row[data-key="${key}"]`);
+  const scenario = (name) => click(`#demo-strip [data-scenario="${name}"]`);
+
+  async function observe(stage) {
+    // Let the announcer's 30 ms deferred write and the browser scroll event run.
+    await run("new Promise(resolve => setTimeout(resolve, 80))");
+    const view = await run(`(() => {
+      const transcript = document.querySelector("#transcript");
+      const items = [...transcript.querySelector(".t-column").children];
+      const top = transcript.getBoundingClientRect().top;
+      const anchor = items.find(item => item.getBoundingClientRect().bottom > top);
+      const last = items.at(-1);
+      const thread = window.__ch.store.threadsById.get(window.__ch.store.selectedKey);
+      return {
+        selected: thread.key, lifecycle: thread.lifecycle, root: thread.latestRootCompletionId ?? null,
+        top: transcript.scrollTop, tail: transcript.scrollHeight - transcript.clientHeight - transcript.scrollTop,
+        anchor: anchor?.textContent, inset: anchor?.getBoundingClientRect().top - top,
+        items: items.length, last: last.textContent,
+        jumpVisible: !!document.querySelector("#jump-latest").getClientRects().length,
+        lastFocused: document.activeElement === last,
+        retryVisible: !!document.querySelector("#banner-retry").getClientRects().length,
+        announcements: window.__m4Announcements,
+      };
+    })()`);
+    console.log(JSON.stringify({ stage, ...view }));
+    return view;
+  }
+
+  function assertHeld(view, before, stage) {
+    assert.equal(view.selected, before.selected, `${stage}: selected thread`);
+    assert.equal(view.anchor, before.anchor, `${stage}: held visible anchor`);
+    assert.ok(Math.abs(view.inset - before.inset) <= 1, `${stage}: anchor offset within transcript`);
+    assert.ok(Math.abs(view.top - before.top) <= 1 && view.tail > 240, `${stage}: held reading position`);
+    assert.equal(view.jumpVisible, true, `${stage}: Jump to latest is available`);
+  }
+
+  try {
+    profileDir = await mkdtemp(path.join(tmpdir(), "m4-reading-chromium-"));
+    const debugPort = await unusedPort();
+    browserProcess = launchBrowser(debugPort, profileDir, "about:blank");
+    cdp = await connectBrowser(browserProcess, debugPort);
+    await setViewport(cdp, 1240, 860, 1, false);
+    await cdp.send("Page.navigate", { url: `http://127.0.0.1:${port}/?demo=1` });
+    await waitFor(() => run("Boolean(window.__ch)"), "streaming fixtures");
+    await run(`(() => {
+      for (const [key, prefix] of ${JSON.stringify([[working, "Billing"], [peer, "Office"]])}) {
+        const thread = window.__ch.store.threadsById.get(key);
+        for (let i = 1; i <= 80; i++) thread.messages.push({ kind: "assistant", text: prefix + " line " + i });
+      }
+      window.__m4Announcements = [];
+      new MutationObserver(records => {
+        for (const record of records) {
+          if (record.type === "characterData" && record.target.data) window.__m4Announcements.push(record.target.data);
+          for (const node of record.addedNodes) {
+            if (node.textContent) window.__m4Announcements.push(node.textContent);
+          }
+        }
+      }).observe(document.querySelector("#live-region"), { childList: true, subtree: true, characterData: true });
+    })()`);
+    if (await run('document.querySelector("#head-working").getAttribute("aria-expanded") === "false"')) {
+      await click("#head-working");
+    }
+    await select(peer);
+    await run('document.querySelector("#transcript").scrollTop = 320');
+    const peerBefore = await observe("peer scrolled");
+    assert.equal(peerBefore.selected, peer);
+    assert.match(peerBefore.anchor, /^Office line /);
+    await select(working);
+    await run('document.querySelector("#transcript").scrollTop = 640');
+    const held = await observe("reader scrolled");
+    assert.equal(held.selected, working);
+    assert.equal(held.lifecycle, "working");
+    assert.equal(held.root, null);
+    assert.match(held.anchor, /^Billing line /);
+    assert.ok(held.tail > 240 && held.jumpVisible);
+    assert.notEqual(held.top, peerBefore.top);
+
+    await scenario("child-completion");
+    const child = await observe("child update");
+    assertHeld(child, held, "child update");
+    assert.equal(child.items, held.items + 1);
+    assert.equal(child.last, childNote);
+    assert.equal(child.lifecycle, "working");
+    assert.deepEqual(child.announcements, [], "child update stays quiet");
+
+    await scenario("disconnect");
+    const offline = await observe("disconnect");
+    assertHeld(offline, held, "disconnect");
+    assert.equal(offline.retryVisible, true);
+    assert.deepEqual(offline.announcements, [lost]);
+    await click("#banner-retry");
+    const online = await observe("Retry");
+    assertHeld(online, held, "Retry");
+    assert.equal(online.retryVisible, false);
+    assert.equal(online.items, child.items);
+    assert.equal(online.last, childNote);
+    for (const announcement of online.announcements.slice(offline.announcements.length)) {
+      assert.equal(announcement, "Connected to Studio PC.", "Retry only announces a new connection transition");
+    }
+    await waitFor(() => run(`(() => {
+      const saved = JSON.parse(localStorage.getItem("ch.workspace-state.v1"))?.scrollTops;
+      return saved?.[${JSON.stringify(working)}] === ${held.top} && saved?.[${JSON.stringify(peer)}] === ${peerBefore.top};
+    })()`), "separate saved offsets matching both scrolled transcripts");
+
+    await click("#jump-latest");
+    const jumped = await observe("Jump to latest");
+    assert.ok(Math.abs(jumped.tail) <= 1, "Jump to latest reaches the tail");
+    assert.equal(jumped.jumpVisible, false, "Jump to latest hides at the tail");
+    assert.equal(jumped.last, childNote);
+    assert.equal(jumped.lastFocused, true, "Jump to latest focuses the last rendered item");
+
+    await scenario("complete");
+    const root = await observe("root completion");
+    assert.equal(root.root, "comp-root-010");
+    assert.deepEqual(root.announcements.slice(jumped.announcements.length), [ready], "root announces once");
+    await scenario("duplicate-completion");
+    const duplicate = await observe("duplicate completion");
+    assert.equal(duplicate.root, root.root);
+    assert.deepEqual(duplicate.announcements.slice(jumped.announcements.length), [ready],
+      "live-region mutation count for root plus duplicate");
+    assert.equal(await run('document.querySelector("#toast-region .toast:last-child")?.textContent'),
+      "Duplicate completion — no second review item", "demo handled the replay as a duplicate");
+    await select(peer);
+    assertHeld(await observe("peer restored"), peerBefore, "peer restored");
+  } finally {
+    await cleanupBrowser(browserProcess, cdp, server, profileDir);
+  }
+});
+
+test("M4 large-text question and picker", async () => {
+  const decisionKey = "env-laptop-2c9d/thread-0001";
+  const reviewKey = "env-studio-7f3a/thread-0101";
+  const identifier = "billingRegionalCurrencyReconciliation".repeat(4);
+  const question = `The billing report contains a new reconciliation rule. May I apply \`${identifier}\` to every region before writing the final report for review?`;
+  const captures = path.join(repoRoot, "artifacts", "m4-attempt-8", "e", "captures");
+  const { server, port } = await startStaticServer();
+  let browserProcess;
+  let cdp;
+  let profileDir;
+  const run = (expression) => evaluate(cdp, expression);
+  const shot = (name) => capture(cdp, path.join(captures, name + ".png"));
+  const click = (selector) => clickVisible(cdp, selector);
+  async function pointerClick(selector) {
+    const point = await run(`(() => {
+      const element = document.querySelector(${JSON.stringify(selector)});
+      const rect = element.getBoundingClientRect();
+      const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+      if (!element.contains(document.elementFromPoint(x, y))) throw new Error("Cannot hit " + element.id);
+      return { x, y };
+    })()`);
+    for (const type of ["mousePressed", "mouseReleased"]) {
+      await cdp.send("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
+    }
+  }
+  async function select(key) {
+    await click("#rail-open");
+    await click(`.rail .row[data-key="${key}"]`);
+  }
+
+  try {
+    await mkdir(captures, { recursive: true });
+    profileDir = await mkdtemp(path.join(tmpdir(), "m4-large-text-"));
+    const debugPort = await unusedPort();
+    browserProcess = launchBrowser(debugPort, profileDir, "about:blank");
+    cdp = await connectBrowser(browserProcess, debugPort);
+    // 1240 × 1080 at 200% zoom: halve both CSS dimensions, double the raster scale.
+    await setViewport(cdp, 620, 540, 2, false);
+    await cdp.send("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-reduced-motion", value: "reduce" }],
+    });
+    await cdp.send("Page.navigate", { url: `http://127.0.0.1:${port}/` });
+    await waitFor(() => run("Boolean(window.__ch)"), "fixture-backed workspace");
+    assert.deepEqual(await run('[innerWidth, innerHeight, devicePixelRatio, matchMedia("(prefers-reduced-motion: reduce)").matches]'),
+      [620, 540, 2, true]);
+    // Keep the existing approval, host and actions. Only its prompt needs a long identifier.
+    await run(`window.__ch.store.threadsById.get(${JSON.stringify(decisionKey)}).pendingDecision.question = ${JSON.stringify(question)}`);
+    await select(decisionKey);
+    const geometry = await run(`(() => {
+      const card = document.querySelector(".question-card");
+      const prompt = card.querySelector(".question-text");
+      const code = prompt.querySelector("code");
+      const host = card.querySelector(".question-device");
+      const rect = el => el.getBoundingClientRect().toJSON();
+      const bounds = node => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return range.getBoundingClientRect().toJSON();
+      };
+      return {
+        question: prompt.textContent, code: code.textContent, host: host.textContent,
+        card: rect(card), prompt: rect(prompt), ink: bounds(prompt), codeInk: bounds(code),
+        hostInk: bounds(host), transcript: rect(card.closest("#transcript")),
+        actions: [...card.querySelectorAll("button")].map(rect),
+        clientWidth: prompt.clientWidth, scrollWidth: prompt.scrollWidth,
+        clientHeight: prompt.clientHeight, scrollHeight: prompt.scrollHeight,
+        transcriptWidth: card.closest("#transcript").scrollWidth, pageWidth: document.documentElement.scrollWidth,
+      };
+    })()`);
+    console.log("Question geometry", JSON.stringify(geometry));
+    await shot("question");
+    function inside(inner, outer) {
+      return inner.width > 0 && inner.height > 0 && inner.x >= outer.left - 1 && inner.right <= outer.right + 1
+        && inner.top >= outer.top - 1 && inner.bottom <= outer.bottom + 1;
+    }
+    const viewport = { left: 0, top: 0, right: 620, bottom: 540 };
+    assert.equal(geometry.question, question.replaceAll("`", ""));
+    assert.equal(geometry.code, identifier);
+    assert.equal(geometry.host, "on Balcony Laptop");
+    assert.ok(inside(geometry.ink, geometry.prompt) && inside(geometry.codeInk, geometry.prompt)
+      && geometry.scrollWidth <= geometry.clientWidth + 1 && geometry.scrollHeight <= geometry.clientHeight + 1,
+    "full readable geometry of question and code");
+    const [approve, deny] = geometry.actions;
+    assert.ok(deny.top >= approve.bottom && Math.abs(approve.left - deny.left) <= 1, "question actions stack vertically");
+    assert.ok([geometry.prompt, geometry.hostInk, approve, deny].every(box => inside(box, geometry.card))
+      && geometry.hostInk.top >= geometry.ink.bottom && approve.top >= geometry.hostInk.bottom
+      && inside(geometry.card, geometry.transcript) && inside(geometry.transcript, viewport)
+      && geometry.transcriptWidth <= 620 && geometry.pageWidth <= 620, "question, host and actions fit without overlap or clipping");
+
+    await select(reviewKey);
+    let firstPicker;
+    const paints = {};
+    for (const theme of ["light", "dark"]) {
+      await click("#theme-toggle");
+      for (const stage of ["toggle", "reload"]) {
+        if (stage === "reload") {
+          await run("window.__m4OldDocument = true");
+          await cdp.send("Page.reload", { ignoreCache: true });
+          await waitFor(() => run("!window.__m4OldDocument && Boolean(window.__ch)"), "new workspace after reload");
+        }
+        const review = await run(`(() => {
+          const result = document.querySelector(".result-block");
+          const store = window.__ch.store;
+          return {
+            theme: document.documentElement.dataset.theme, saved: localStorage.getItem("ch.theme"),
+            key: store.selectedKey, completion: store.threadsById.get(store.selectedKey).latestRootCompletionId,
+            title: document.querySelector("#thread-title").textContent, heading: result.querySelector("h2").textContent,
+            artifact: result.querySelector(".artifact-pill").textContent, box: result.getBoundingClientRect().toJSON(),
+            transcript: document.querySelector("#transcript").getBoundingClientRect().toJSON(),
+            paint: getComputedStyle(result).color,
+          };
+        })()`);
+        assert.deepEqual([review.theme, review.saved, review.key, review.completion, review.title, review.heading, review.artifact],
+          [theme, theme, reviewKey, "comp-root-010", "Region totals", "The export is ready.", "verified.csv12.4 KB · 342 rows"]);
+        assert.ok(inside(review.box, review.transcript) && inside(review.transcript, viewport), "completed result is visible");
+        await shot(`${theme}-${stage}-thread`);
+
+        await pointerClick("#model-picker");
+        const picker = await run(`(() => {
+          const dialog = document.querySelector(".popover[role=dialog]");
+          return {
+            title: dialog.querySelector(".popover-title").textContent,
+            options: [...dialog.querySelectorAll("[role=option]")].map(row => [row.textContent, row.getAttribute("aria-selected")]),
+            box: dialog.getBoundingClientRect().toJSON(), paint: getComputedStyle(dialog).backgroundColor,
+            searchFocused: dialog.querySelector(".popover-search") === document.activeElement,
+          };
+        })()`);
+        console.log(theme, stage, JSON.stringify({ review, picker }));
+        assert.ok(inside(picker.box, viewport), "model picker fits the viewport");
+        const identity = [picker.title, picker.options];
+        assert.ok(picker.options.length > 1 && picker.options.some(([name, selected]) => name.includes("Codex Standard") && selected === "true"));
+        firstPicker ??= identity;
+        assert.deepEqual(identity, firstPicker, "same picker options and selection");
+        const paint = [review.paint, picker.paint];
+        if (stage === "toggle") paints[theme] = paint;
+        else assert.deepEqual(paint, paints[theme], "both surfaces retain their theme after reload");
+        await shot(`${theme}-${stage}-picker`);
+        for (const type of ["keyDown", "keyUp"]) {
+          await cdp.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+        }
+        const closed = await run('({ open: Boolean(document.querySelector(".popover")), focus: document.activeElement.id })');
+        console.log("Escape", JSON.stringify(closed));
+        assert.equal(closed.open, false, "Escape dismisses the model picker");
+        assert.equal(closed.focus, "model-picker", "Escape returns active element to picker invoker");
+        assert.equal(picker.searchFocused, true, "opening moves focus into the model search");
+      }
+    }
+    for (let i = 0; i < 2; i++) assert.notEqual(paints.light[i], paints.dark[i], "theme changes surface paint");
+
+    await run('document.querySelector("#composer-input").focus()');
+    await setViewport(cdp, 620, 200, 2, false);
+    const message = "Recheck the regional totals.";
+    await cdp.send("Input.insertText", { text: message });
+    const composer = await measure(cdp);
+    console.log("Focused composer", JSON.stringify({ viewport: composer.viewport, input: composer.input.rect, send: composer.send }));
+    assert.deepEqual(composer.viewport, { width: 620, height: 200, devicePixelRatio: 2 });
+    assert.ok(composer.focused && !composer.send.disabled && composer.draft === message);
+    const reduced = { ...viewport, bottom: 200 };
+    assert.ok(inside(composer.input.rect, reduced) && inside(composer.send.rect, reduced), "input and send fit the reduced viewport");
+    await shot("focused-composer");
+    const messages = () => run('[...document.querySelectorAll(".msg.user .bubble")].map(el => el.textContent)');
+    const before = await messages();
+    await run('document.querySelector("#composer").addEventListener("submit", () => window.__m4Submits++, true); window.__m4Submits = 0');
+    await pointerClick("#send-btn");
+    const after = await messages();
+    const sent = await run('[window.__m4Submits, window.__ch.store.selectedKey, document.querySelector("#composer-input").value]');
+    console.log("Submit", JSON.stringify({ before, after, sent }));
+    assert.deepEqual(after, [...before, message], "one new user message on the completed thread");
+    assert.deepEqual(sent, [1, reviewKey, ""], "one normal form submission clears the draft");
   } finally {
     await cleanupBrowser(browserProcess, cdp, server, profileDir);
   }
