@@ -218,6 +218,16 @@ async function evaluate(cdp, expression) {
   return response.result?.value;
 }
 
+function clickVisible(cdp, selector) {
+  return evaluate(cdp, `(() => {
+    const control = document.querySelector(${JSON.stringify(selector)});
+    if (!control?.getClientRects().length || control.disabled) {
+      throw new Error(${JSON.stringify(`Control is not available: ${selector}`)});
+    }
+    control.click();
+  })()`);
+}
+
 async function setViewport(cdp, width, height, deviceScaleFactor = 1, mobile = true) {
   await cdp.send("Emulation.setDeviceMetricsOverride", {
     width,
@@ -618,13 +628,7 @@ test("M4 interleaved review and decision", async () => {
   let profileDir;
 
   const run = (expression) => evaluate(cdp, expression);
-  const click = (selector) => run(`(() => {
-    const control = document.querySelector(${JSON.stringify(selector)});
-    if (!control?.getClientRects().length || control.disabled) {
-      throw new Error(${JSON.stringify(`Control is not available: ${selector}`)});
-    }
-    control.click();
-  })()`);
+  const click = (selector) => clickVisible(cdp, selector);
   const select = (key) => click(`.row[data-key="${key}"]`);
   const scenario = (name) => click(`#demo-strip [data-scenario="${name}"]`);
   const renderedView = () => run(`({
@@ -847,13 +851,7 @@ test("M4 settled review recovery", async () => {
   let profileDir;
 
   const run = (expression) => evaluate(cdp, expression);
-  const click = (selector) => run(`(() => {
-    const control = document.querySelector(${JSON.stringify(selector)});
-    if (!control?.getClientRects().length || control.disabled) {
-      throw new Error(${JSON.stringify(`Control is not available: ${selector}`)});
-    }
-    control.click();
-  })()`);
+  const click = (selector) => clickVisible(cdp, selector);
   const select = () => click(`.row[data-key="${threadKey}"]`);
   const snapshot = () => run(`(() => {
     const thread = window.__ch.store.threadsById.get(${JSON.stringify(threadKey)});
@@ -943,6 +941,147 @@ test("M4 settled review recovery", async () => {
     const afterStaleUndo = await snapshot();
     assert.deepEqual({ decision: afterStaleUndo.decision, result: afterStaleUndo.result },
       { decision: withDecision.decision, result: false }, "stale Undo leaves the newer decision as the only action card");
+  } finally {
+    await cleanupBrowser(browserProcess, cdp, server, profileDir);
+  }
+});
+
+test("M4 streaming reading position", async () => {
+  const working = "env-studio-7f3a/thread-0001";
+  const peer = "env-studio-b1e4/thread-0001";
+  const childNote = "Child task finished: column mapping verified. The run continues.";
+  const lost = "Connection lost. Showing the last confirmed state.";
+  const ready = "Billing CSV export is ready for review.";
+  const { server, port } = await startStaticServer();
+  let browserProcess;
+  let cdp;
+  let profileDir;
+  const run = (expression) => evaluate(cdp, expression);
+  const click = (selector) => clickVisible(cdp, selector);
+  const select = (key) => click(`.row[data-key="${key}"]`);
+  const scenario = (name) => click(`#demo-strip [data-scenario="${name}"]`);
+
+  async function observe(stage) {
+    // Let the announcer's 30 ms deferred write and the browser scroll event run.
+    await run("new Promise(resolve => setTimeout(resolve, 80))");
+    const view = await run(`(() => {
+      const transcript = document.querySelector("#transcript");
+      const items = [...transcript.querySelector(".t-column").children];
+      const top = transcript.getBoundingClientRect().top;
+      const anchor = items.find(item => item.getBoundingClientRect().bottom > top);
+      const last = items.at(-1);
+      const thread = window.__ch.store.threadsById.get(window.__ch.store.selectedKey);
+      return {
+        selected: thread.key, lifecycle: thread.lifecycle, root: thread.latestRootCompletionId ?? null,
+        top: transcript.scrollTop, tail: transcript.scrollHeight - transcript.clientHeight - transcript.scrollTop,
+        anchor: anchor?.textContent, inset: anchor?.getBoundingClientRect().top - top,
+        items: items.length, last: last.textContent,
+        jumpVisible: !!document.querySelector("#jump-latest").getClientRects().length,
+        lastFocused: document.activeElement === last,
+        retryVisible: !!document.querySelector("#banner-retry").getClientRects().length,
+        announcements: window.__m4Announcements,
+      };
+    })()`);
+    console.log(JSON.stringify({ stage, ...view }));
+    return view;
+  }
+
+  function assertHeld(view, before, stage) {
+    assert.equal(view.selected, before.selected, `${stage}: selected thread`);
+    assert.equal(view.anchor, before.anchor, `${stage}: held visible anchor`);
+    assert.ok(Math.abs(view.inset - before.inset) <= 1, `${stage}: anchor offset within transcript`);
+    assert.ok(Math.abs(view.top - before.top) <= 1 && view.tail > 240, `${stage}: held reading position`);
+    assert.equal(view.jumpVisible, true, `${stage}: Jump to latest is available`);
+  }
+
+  try {
+    profileDir = await mkdtemp(path.join(tmpdir(), "m4-reading-chromium-"));
+    const debugPort = await unusedPort();
+    browserProcess = launchBrowser(debugPort, profileDir, "about:blank");
+    cdp = await connectBrowser(browserProcess, debugPort);
+    await setViewport(cdp, 1240, 860, 1, false);
+    await cdp.send("Page.navigate", { url: `http://127.0.0.1:${port}/?demo=1` });
+    await waitFor(() => run("Boolean(window.__ch)"), "streaming fixtures");
+    await run(`(() => {
+      for (const [key, prefix] of ${JSON.stringify([[working, "Billing"], [peer, "Office"]])}) {
+        const thread = window.__ch.store.threadsById.get(key);
+        for (let i = 1; i <= 80; i++) thread.messages.push({ kind: "assistant", text: prefix + " line " + i });
+      }
+      window.__m4Announcements = [];
+      new MutationObserver(records => {
+        for (const record of records) {
+          if (record.type === "characterData" && record.target.data) window.__m4Announcements.push(record.target.data);
+          for (const node of record.addedNodes) {
+            if (node.textContent) window.__m4Announcements.push(node.textContent);
+          }
+        }
+      }).observe(document.querySelector("#live-region"), { childList: true, subtree: true, characterData: true });
+    })()`);
+    if (await run('document.querySelector("#head-working").getAttribute("aria-expanded") === "false"')) {
+      await click("#head-working");
+    }
+    await select(peer);
+    await run('document.querySelector("#transcript").scrollTop = 320');
+    const peerBefore = await observe("peer scrolled");
+    assert.equal(peerBefore.selected, peer);
+    assert.match(peerBefore.anchor, /^Office line /);
+    await select(working);
+    await run('document.querySelector("#transcript").scrollTop = 640');
+    const held = await observe("reader scrolled");
+    assert.equal(held.selected, working);
+    assert.equal(held.lifecycle, "working");
+    assert.equal(held.root, null);
+    assert.match(held.anchor, /^Billing line /);
+    assert.ok(held.tail > 240 && held.jumpVisible);
+    assert.notEqual(held.top, peerBefore.top);
+
+    await scenario("child-completion");
+    const child = await observe("child update");
+    assertHeld(child, held, "child update");
+    assert.equal(child.items, held.items + 1);
+    assert.equal(child.last, childNote);
+    assert.equal(child.lifecycle, "working");
+    assert.deepEqual(child.announcements, [], "child update stays quiet");
+
+    await scenario("disconnect");
+    const offline = await observe("disconnect");
+    assertHeld(offline, held, "disconnect");
+    assert.equal(offline.retryVisible, true);
+    assert.deepEqual(offline.announcements, [lost]);
+    await click("#banner-retry");
+    const online = await observe("Retry");
+    assertHeld(online, held, "Retry");
+    assert.equal(online.retryVisible, false);
+    assert.equal(online.items, child.items);
+    assert.equal(online.last, childNote);
+    for (const announcement of online.announcements.slice(offline.announcements.length)) {
+      assert.equal(announcement, "Connected to Studio PC.", "Retry only announces a new connection transition");
+    }
+    await waitFor(() => run(`(() => {
+      const saved = JSON.parse(localStorage.getItem("ch.workspace-state.v1"))?.scrollTops;
+      return saved?.[${JSON.stringify(working)}] === ${held.top} && saved?.[${JSON.stringify(peer)}] === ${peerBefore.top};
+    })()`), "separate saved offsets matching both scrolled transcripts");
+
+    await click("#jump-latest");
+    const jumped = await observe("Jump to latest");
+    assert.ok(Math.abs(jumped.tail) <= 1, "Jump to latest reaches the tail");
+    assert.equal(jumped.jumpVisible, false, "Jump to latest hides at the tail");
+    assert.equal(jumped.last, childNote);
+    assert.equal(jumped.lastFocused, true, "Jump to latest focuses the last rendered item");
+
+    await scenario("complete");
+    const root = await observe("root completion");
+    assert.equal(root.root, "comp-root-010");
+    assert.deepEqual(root.announcements.slice(jumped.announcements.length), [ready], "root announces once");
+    await scenario("duplicate-completion");
+    const duplicate = await observe("duplicate completion");
+    assert.equal(duplicate.root, root.root);
+    assert.deepEqual(duplicate.announcements.slice(jumped.announcements.length), [ready],
+      "live-region mutation count for root plus duplicate");
+    assert.equal(await run('document.querySelector("#toast-region .toast:last-child")?.textContent'),
+      "Duplicate completion — no second review item", "demo handled the replay as a duplicate");
+    await select(peer);
+    assertHeld(await observe("peer restored"), peerBefore, "peer restored");
   } finally {
     await cleanupBrowser(browserProcess, cdp, server, profileDir);
   }
