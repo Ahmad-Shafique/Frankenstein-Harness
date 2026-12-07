@@ -255,6 +255,8 @@ export function PhoneReviewScreen(props: PhoneReviewScreenProps) {
         session: props.deviceSession,
         lookup: props.registryLookup,
         readPosition,
+        screenThreadKey: props.threadKey,
+        transcriptItems: props.items,
       });
       props.onTapIntent?.(intent);
     },

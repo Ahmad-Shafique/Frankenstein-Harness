@@ -3,9 +3,9 @@
  *
  * P1 `resolveTap` decides the action (auth gate first; revocation/account isolation
  * refuse; unknown environment degrades to the inbox; stale targets open CURRENT state).
- * This adapter maps the resolution to the N1 navigation intent and attaches the reading
- * anchor from the current read position — a tap NEVER advances the read anchor (R1 owns
- * read mutations); the anchor is passed through unchanged.
+ * This adapter maps the resolution to the N1 navigation intent and derives its landing
+ * sequence from the matching screen's read position/transcript — a tap NEVER advances the
+ * read anchor (R1 owns read mutations).
  */
 import {
   resolveTap,
@@ -14,6 +14,7 @@ import {
 } from "../../../notifications/core/deep-link.ts";
 import type { ThreadKey } from "../contract/types.ts";
 import type { ReadPosition } from "../contract/types.ts";
+import { deepLinkOpenSequence, type TranscriptItem } from "./readPosition.ts";
 
 export type TapNavigationIntent =
   | {
@@ -32,10 +33,25 @@ export function resolveTapNavigation(input: {
   readonly uri: string;
   readonly session: DeviceSession;
   readonly lookup: RegistryLookup;
-  /** The thread's current read position (for the anchor); null when the thread is unknown locally. */
+  /** Current screen thread; local reading state is usable only when this composite key matches the tap target. */
+  readonly screenThreadKey?: ThreadKey | null;
+  /** The screen's current read position; snapshotted before resolving current host state. */
   readonly readPosition: ReadPosition | null;
-  readonly transcriptTailSequence?: number | null;
+  /** Items for screenThreadKey, when its local transcript is available. */
+  readonly transcriptItems?: readonly TranscriptItem[] | null;
 }): TapNavigationIntent {
+  // Keep the tap's original local read/transcript snapshot even if current-state lookup
+  // causes the screen's live objects to advance while the same tap is being resolved.
+  const originalReadPosition = input.readPosition == null
+    ? null
+    : { ...input.readPosition, threadKey: { ...input.readPosition.threadKey } };
+  const originalScreenThreadKey = input.screenThreadKey == null
+    ? null
+    : { ...input.screenThreadKey };
+  const originalTranscriptItems = input.transcriptItems == null
+    ? null
+    : input.transcriptItems.map((item) => ({ ...item }));
+
   const resolution = resolveTap(input.uri, input.session, input.lookup);
   switch (resolution.action) {
     case "open_thread_current_state": {
@@ -43,13 +59,19 @@ export function resolveTapNavigation(input: {
         return { kind: "inbox", reason: resolution.reason ?? "no_target" };
       }
       const target = resolution.target;
-      // Anchor: unseen anchor → first-unseen → tail (readPosition.deepLinkOpenSequence
-      // semantics); computed WITHOUT mutating the stored read position.
-      const anchor =
-        input.readPosition?.unseenAnchorSequence ??
-        input.readPosition?.lastReadEventSequence ??
-        input.transcriptTailSequence ??
-        null;
+      const screenMatchesTarget = originalScreenThreadKey !== null &&
+        sameThreadKey(originalScreenThreadKey, target.threadKey);
+      const targetReadPosition = screenMatchesTarget && originalReadPosition !== null &&
+        sameThreadKey(originalReadPosition.threadKey, target.threadKey)
+        ? originalReadPosition
+        : null;
+      const targetTranscript = screenMatchesTarget ? originalTranscriptItems : null;
+      // Reuse R1's rule for an explicit anchor or the first transcript item after the
+      // original read cursor. Without matching local items, the resolved target sequence
+      // is its own current tail (never the selected screen's tail).
+      const anchor = targetReadPosition !== null && targetTranscript !== null && targetTranscript.length > 0
+        ? deepLinkOpenSequence(targetReadPosition, targetTranscript)
+        : targetReadPosition?.unseenAnchorSequence ?? target.sequence;
       return {
         kind: "open_thread",
         threadKey: target.threadKey,
@@ -63,4 +85,9 @@ export function resolveTapNavigation(input: {
     case "refuse_denied":
       return { kind: "refused", reason: resolution.reason ?? "denied" };
   }
+}
+
+function sameThreadKey(left: ThreadKey, right: ThreadKey): boolean {
+  return left.environmentId === right.environmentId &&
+    left.localThreadId === right.localThreadId;
 }

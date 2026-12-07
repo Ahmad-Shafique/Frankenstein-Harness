@@ -13,6 +13,7 @@ import {
 } from "../src/model/notificationPreferences.ts";
 import { resolveTapNavigation } from "../src/model/notificationTap.ts";
 import type { ReadPosition } from "../src/contract/types.ts";
+import type { TranscriptItem } from "../src/model/readPosition.ts";
 
 const ACCOUNT = "acct-owner-001";
 const DEVICE = "device-pixel-9";
@@ -86,6 +87,12 @@ const READ_POSITION: ReadPosition = {
 
 const URI = "customharness://thread/env-studio-7f3a/thread-0001?decision=dec-0101";
 
+const SPARSE_TRANSCRIPT: readonly TranscriptItem[] = [
+  { sequence: 4, kind: "event", summary: "read", completionId: null, isRootCompletion: false },
+  { sequence: 9, kind: "decision", summary: "first unseen", completionId: null, isRootCompletion: false },
+  { sequence: 15, kind: "event", summary: "later unseen", completionId: null, isRootCompletion: false },
+];
+
 function lookup(overrides: Partial<RegistryLookupResult>): RegistryLookupResult {
   return {
     found: true,
@@ -113,12 +120,122 @@ test("tap: signed-in + active viewer opens the thread at the unseen anchor (anch
     session: { signedInAccountId: ACCOUNT, viewerTokenId: "vtok-400d" },
     lookup: () => lookup({}),
     readPosition: READ_POSITION,
+    screenThreadKey: READ_POSITION.threadKey,
+    transcriptItems: SPARSE_TRANSCRIPT,
   });
   assert.equal(intent.kind, "open_thread");
   if (intent.kind === "open_thread") {
     assert.equal(intent.anchorSequence, 6, "unseen anchor is the landing point");
     assert.equal(intent.staleTarget, false);
     assert.equal(intent.lastStateConfirmed, true);
+  }
+});
+
+test("tap: derives first unseen from current transcript", () => {
+  const readPosition: ReadPosition = {
+    ...READ_POSITION,
+    lastReadEventSequence: 4,
+    unseenAnchorSequence: null,
+  };
+  const intent = resolveTapNavigation({
+    uri: "customharness://thread/env-studio-7f3a/thread-0001?decision=dec-old",
+    session: { signedInAccountId: ACCOUNT, viewerTokenId: "vtok-400d" },
+    lookup: () => lookup({}),
+    readPosition,
+    screenThreadKey: readPosition.threadKey,
+    transcriptItems: SPARSE_TRANSCRIPT,
+  });
+
+  assert.equal(intent.kind, "open_thread");
+  if (intent.kind === "open_thread") {
+    assert.equal(intent.anchorSequence, 9, "land on sequence 9, the first unseen transcript item");
+    assert.equal(intent.staleTarget, true);
+  }
+});
+
+test("tap: uses the resolved target tail when local transcript items are unavailable", () => {
+  const readPosition: ReadPosition = {
+    ...READ_POSITION,
+    lastReadEventSequence: 4,
+    unseenAnchorSequence: null,
+  };
+  const intent = resolveTapNavigation({
+    uri: URI,
+    session: { signedInAccountId: ACCOUNT, viewerTokenId: "vtok-400d" },
+    lookup: () => lookup({}),
+    readPosition,
+    screenThreadKey: readPosition.threadKey,
+    transcriptItems: null,
+  });
+
+  assert.equal(intent.kind, "open_thread");
+  if (intent.kind === "open_thread") {
+    assert.equal(intent.anchorSequence, 30, "registry currentSequence is the resolved thread tail");
+  }
+});
+
+test("tap: preserves an explicit unseen anchor without local transcript items", () => {
+  const intent = resolveTapNavigation({
+    uri: URI,
+    session: { signedInAccountId: ACCOUNT, viewerTokenId: "vtok-400d" },
+    lookup: () => lookup({}),
+    readPosition: READ_POSITION,
+    screenThreadKey: READ_POSITION.threadKey,
+    transcriptItems: null,
+  });
+
+  assert.equal(intent.kind, "open_thread");
+  if (intent.kind === "open_thread") {
+    assert.equal(intent.anchorSequence, 6, "an explicit R1 unseen anchor takes precedence over the target tail");
+  }
+});
+
+test("tap: ignores selected screen state when another host shares the local thread ID", () => {
+  const selectedThreadKey = { environmentId: "env-other-host", localThreadId: "thread-0001" };
+  const selectedReadPosition: ReadPosition = {
+    ...READ_POSITION,
+    threadKey: selectedThreadKey,
+    lastReadEventSequence: 4,
+    unseenAnchorSequence: 6,
+  };
+  const intent = resolveTapNavigation({
+    uri: URI,
+    session: { signedInAccountId: ACCOUNT, viewerTokenId: "vtok-400d" },
+    lookup: () => lookup({}),
+    readPosition: selectedReadPosition,
+    screenThreadKey: selectedThreadKey,
+    transcriptItems: SPARSE_TRANSCRIPT,
+  });
+
+  assert.equal(intent.kind, "open_thread");
+  if (intent.kind === "open_thread") {
+    assert.equal(intent.anchorSequence, 30, "neither the selected anchor nor its transcript belongs to the target host");
+  }
+});
+
+test("tap: keeps the original read position while resolving current state", () => {
+  const readPosition: ReadPosition = {
+    ...READ_POSITION,
+    lastReadEventSequence: 4,
+    unseenAnchorSequence: null,
+  };
+  const intent = resolveTapNavigation({
+    uri: "customharness://thread/env-studio-7f3a/thread-0001?decision=dec-old",
+    session: { signedInAccountId: ACCOUNT, viewerTokenId: "vtok-400d" },
+    lookup: () => {
+      // Model current-state re-resolution updating a shared screen record while this tap
+      // is being resolved. The tap must keep the read position captured at entry.
+      (readPosition as { lastReadEventSequence: number }).lastReadEventSequence = 15;
+      return lookup({});
+    },
+    readPosition,
+    screenThreadKey: readPosition.threadKey,
+    transcriptItems: SPARSE_TRANSCRIPT,
+  });
+
+  assert.equal(intent.kind, "open_thread");
+  if (intent.kind === "open_thread") {
+    assert.equal(intent.anchorSequence, 9, "the original cursor 4 still resolves to first unseen sequence 9");
   }
 });
 
