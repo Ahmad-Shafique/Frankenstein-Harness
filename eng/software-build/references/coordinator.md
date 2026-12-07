@@ -8,7 +8,7 @@ All participating projects use `~/.software-build/coordinator.sqlite3` on **one 
 
 Use the same non-secret pool ID for a shared allowance across providers, aliases and builds. `pool` takes the expected current version, initially 0. Only the designated account coordinator may set it. Reuse an existing setting. Use `unlimited` for no aggregate concurrency limit, or an explicit nonnegative count. `staff` fixes a per-build group, model, native effort ID, pool and target, default 2. Claims cannot override limits. Lowering a target blocks starts without deleting work. A version conflict requires a fresh account-wide assessment. This bounds concurrent registered assignments. Token spending and unregistered sessions remain outside that limit.
 
-Prepare a dedicated, existing local branch at the agreed baseline, with the acceptance register tracked. Keep that branch unoccupied by worktrees. Stage and test on detached checkouts. Restrict writes to one coordinator. Use a protected bare repository or separate clone when the user's target is checked out. Preserve the user's checkout and confirm the agreed delivery location. For an empty repo, establish an initial baseline commit first.
+Prepare a dedicated, existing local branch at the agreed baseline, with the acceptance register tracked. Keep that branch unoccupied by worktrees. Record the exact agreed delivery remote and ref. Give each worker an isolated lane in a separate clone or equivalent host-protected checkout cut from its assigned target SHA; a writable linked worktree sharing coordinator refs is not isolation. Workers leave changes uncommitted. Only the coordinator writes the protected repository or advances the target. Stage and test candidate trees in detached coordinator checkouts. Preserve the user's checkout. For an empty repo, establish an initial baseline commit first.
 
 ```text
 python H init
@@ -80,16 +80,20 @@ python H --lease L finish T abandoned expired-start.json
 
 ## Acceptance and Git publication
 
-Import the worker commit by bundle or another authorized isolated transfer. Build the combined candidate from the current ledger tip, preserving the worker commit as an ancestor. Use a merge when bases diverge. Keep the acceptance register on the candidate. To avoid self-referential hashes, link its rows to the tested source commit and a stable receipt key. Record the final tested candidate in the external receipt. For a verification-only task, commit its compact evidence or register update. Review the actual diff and rerun integration checks on the clean candidate.
+This is the sole route for accepting a new handback. A worker goal marked complete or a receipt written by a worker is only a handback; neither a worker commit nor a push can advance the ledger. Keep workers out of the protected repository, coordinator lease, ledger and delivery credentials. The coordinator owns every commit, acceptance, sync and push.
 
-The launcher writes the receipt after verifying identity, objective activation, dirty state, worker evidence and integration results. Store evidence in regular nonempty files within the receipt directory. Use paths relative to it and lowercase SHA-256 digests over the actual bytes. Include environment, observations and artifacts. The helper checks the claims below without executing commands supplied by a worker.
+1. Reconcile the live claim and handback. Verify build, task, token, host/session, activation, assigned revision, base SHA and effective write boundary. Inspect the actual isolated lane, including tracked, untracked, renamed and deleted paths; compare its complete diff with the stated inventory and task scope. Verify the worker's exact commands, results and evidence files/hashes. Preserve the original lane and receipt. A dirty worker checkout is expected; account for every change rather than requiring it to be clean.
+2. Prepare a clean detached coordinator checkout at the current accepted ledger tip (`previous`). If the assigned base is stale, apply the complete handback to the current tip, resolve conflicts only within the contract, and rerun all affected checks. Do not omit new files or import worker-owned refs. Reacquire the lease and verify the revision, tip and protected branch before accepting; if they changed during preparation, rebuild and retest against the new tip.
+3. After the scope review, create a content commit from the imported worker changes using coordinator identity. Run every contract `worker` check on this clean committed tree and save its actual output. The accepted receipt retains the existing `worker_commit` key for compatibility; it names this coordinator-created content commit, not a commit authored by the worker. Keep the worker's original handback logs and status/diff inventory as supporting evidence in the receipt directory.
+4. From a clean detached checkout at `previous`, merge the content commit with `git merge --no-ff` to create the final candidate. Run every contract `integration` check against that exact merged tree and save its actual output. Review the merged diff, acceptance register and tree cleanliness. The receipt's `candidate` is this coordinator-created merge commit; `previous` remains the current accepted ledger tip. Keep the register on the candidate and link rows to the tested source commit and stable receipt key to avoid self-referential hashes.
+5. Write the acceptance receipt only after verifying identity, objective activation, scope, complete dirty-lane inventory, worker evidence, coordinator-run `worker` checks, the `--no-ff` merge and merged-tree `integration` checks. Store evidence as regular nonempty files under the receipt directory, with relative paths and lowercase SHA-256 digests over actual bytes. Set `clean:true` for the clean coordinator candidate and tested revisions; it does not claim that the worker's handback lane was clean. Keep the existing required receipt fields and exact criterion IDs/commands so existing ledger validation remains compatible. The helper validates the claims below without executing commands supplied by a worker.
 
 ```json
 {
   "build":"B", "task":"T1", "token":"<T>", "revision":"r1",
   "host":"<HOST>", "thread":"<SESSION>", "model":"<MODEL>", "effort":"<EFFORT>",
   "activated":true, "clean":true, "base":"<assigned base SHA>",
-  "worker_commit":"<worker SHA>", "previous":"<current tip SHA>", "candidate":"<tested combined SHA>",
+  "worker_commit":"<coordinator content commit SHA>", "previous":"<current tip SHA>", "candidate":"<tested no-ff merge SHA>",
   "worker":{"W1":{"command":"cargo test --locked --lib export::","exit":0,"file":"unit.log","sha256":"<digest>"}},
   "integration":{"I1":{"command":"cargo test --locked --workspace","exit":0,"file":"suite.log","sha256":"<digest>"}}
 }
@@ -101,15 +105,25 @@ python H --lease L sync B
 python H status B --history
 ```
 
-1. `finish done` checks the live binding, assigned revision, current branch tip, worker/base and candidate ancestry, criterion IDs, commands, exit codes and evidence hashes. It pins the verified commit under `refs/software-build/objects/` and **atomically accepts the new ledger tip and settles the claim**. A pin alone confers no acceptance. Repeating an identical settlement reports the historical result without republishing.
-2. `sync` moves the dedicated branch from the recorded former tip to the accepted tip with Git compare-and-swap, then verifies it. No new claim, acceptance or closure can pass while synchronization is outstanding. If interrupted, read the two tips, reacquire the lease and rerun `sync`. It adopts an already updated branch. If paused, defer any remaining update until authorized resume. An unexpected branch value requires investigation. Preserve external changes and recover the dedicated ref under project authority. Never force a reset.
-3. A stale candidate needs rebuilding and fresh check evidence. An inaccessible or altered log needs recovery or reverification. Keep the original receipts and outputs durable and portable. Recheck them at sign-off.
+1. `finish done` is the acceptance point. It checks the live binding, assigned revision, current branch tip, base/content/candidate ancestry, criterion IDs, commands, exit codes and evidence hashes. It pins the verified merge commit under `refs/software-build/objects/` and **atomically accepts the new ledger tip and settles the claim**. A pin or worker goal alone confers no acceptance. Repeating an identical settlement reports the historical result without republishing.
+2. `sync` moves the dedicated local branch from the recorded former tip to the accepted tip with Git compare-and-swap, then verifies it. No new claim, acceptance or closure can pass while synchronization is outstanding. If interrupted, read the two tips, reacquire the lease and rerun `sync`. It adopts an already updated branch. If paused, defer any remaining update until authorized resume. An unexpected branch value requires investigation. Preserve external changes and recover the dedicated ref under project authority. Never force a reset.
+3. Only after `finish done` succeeds and `sync` verifies the accepted SHA, push that exact SHA to the setup's agreed remote/ref using a normal fast-forward push. Never force-push.
+
+```text
+git push --porcelain <remote> <accepted-SHA>:<delivery-ref>
+git ls-remote --refs <remote> <delivery-ref>
+```
+
+If the response is lost, inspect the remote ref before retrying. If it still names the former delivered tip, retry the same accepted SHA; if it names the accepted SHA or a descendant verified to contain it, record the observed delivery; if it diverged, preserve both sides and block delivery for coordinator reconciliation. Do not undo ledger acceptance or discard the local candidate on push failure. Keep later acceptance/push operations in order until the pending accepted SHA is delivered. Record remote, ref, accepted SHA, command result and remote readback in the run receipt before closeout. The helper does not perform or validate remote pushes; the launcher verifies the push and readback.
+4. A stale candidate needs rebuilding and fresh check evidence. An inaccessible or altered log needs recovery or reverification. Preserve the original worker lane, handback receipt, coordinator content commit, merge candidate and outputs so a failed gate, lease loss or delivery interruption remains recoverable. Recheck the chain at sign-off.
 
 ## Final receipt
 
 Follow [shutdown](supervision.md#completion-and-pause). `--lease L close B final.json` requires a synchronized branch, no active attempts, all published tasks done and an accepted deliverable. Include `build`, `tip`, `revision`, `mode`, `accepted:true` and `jobs` plus the human-readable accounting described there. Direct mode uses `"jobs":{}`. Scheduled mode supplies `strategist` and `launcher` objects with the original `id` values.
 
 Set `register` to the repo-relative path of the tracked acceptance register at the accepted tip. Set `qualification` to a check object with `command`, `exit`, `file` and `sha256`, as in the integration example. Its evidence records the agreed final deliverable check on that tip. Both shutdown steps check the register exists in Git and rehash the qualification output.
+
+Include a `delivery` receipt object with the agreed remote/ref, accepted SHA, observed remote SHA and readback evidence path/hash. This is an additive human-verified field; preserve the required closeout fields. The helper validates the local accepted tip and qualification but does not validate this remote-delivery observation.
 
 Update only `jobs` in the same file atomically after each verified pause. Each owned job needs `"status":"paused"` and an `observed` timestamp before `--lease L complete B final.json`. Preserve the previous receipt until the update succeeds. Old or unrelated job IDs cannot close the build. Inspect the closing snapshot and actual jobs after a crash.
 
