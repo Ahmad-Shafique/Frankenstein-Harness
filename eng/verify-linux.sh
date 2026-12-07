@@ -13,10 +13,11 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 
 cd "$REPO" || { echo "FAIL cannot cd $REPO"; exit 1; }
 
-# The Desktop project targets net9.0-windows and only compiles on Linux.
-# The solution build therefore emits NETSDK1100 for that project; treat it as
-# an expected platform message, not a failure, and require every other project
-# (Core, Infrastructure, Coordinator, Providers, ContractTests) to build clean.
+# src/Desktop targets net9.0-windows. Directory.Build.props sets
+# EnableWindowsTargeting, so it compiles on this host and must build clean with
+# every other project; NETSDK1100 is no longer expected. Compiling the WPF
+# project proves nothing about its UI, so all desktop runtime and visual
+# verification stays PENDING-WINDOWS.
 build_out=$("$DOTNET" build Harness.sln "${BUILD_ARGS[@]}" 2>&1)
 warnings=$(grep -E '^ +[0-9]+ Warning\(s\)' <<<"$build_out" | grep -oE '[0-9]+' | head -1)
 errors=$(grep -E '^ +[0-9]+ Error\(s\)' <<<"$build_out" | grep -oE '[0-9]+' | head -1)
@@ -34,7 +35,6 @@ for dll in src/Core/bin/Debug/net9.0/Core.dll src/Infrastructure/bin/Debug/net9.
            src/Coordinator/bin/Debug/net9.0/Coordinator.dll tests/ContractTests/bin/Debug/net9.0/ContractTests.dll; do
   [ -f "$dll" ] || { echo "FAIL missing artifact $dll"; exit 1; }
 done
-expected_desktop_error=$(grep -c 'NETSDK1100' <<<"$build_out")
 
 # A ContractTests check that fails throws, is caught by Program.cs, printed to
 # stderr as "System.Exception: <name>" and reported only through ExitCode=1.
