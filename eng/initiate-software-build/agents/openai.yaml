@@ -1,4 +1,4 @@
 interface:
   display_name: "Initiate Software Build"
-  short_description: "Plan a Rust-first build with feature-local instructions"
-  default_prompt: "Use $initiate-software-build to plan this project, evaluate the Rust default and give each feature its own directory and agent guide in the requested build mode."
+  short_description: "Plan or initiate a Rust-first software build"
+  default_prompt: "Use $initiate-software-build to plan this project, evaluate the Rust default and give each feature a local guide. Verify the owner binding and both native role startup readbacks before dispatch."

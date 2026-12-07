@@ -1,4 +1,4 @@
 interface:
   display_name: "Software Build"
-  short_description: "Review, dispatch and verify an existing software build"
-  default_prompt: "Use $software-build to continue this build from its saved plans, verify progress and integrate completed work."
+  short_description: "Coordinate and verify an existing software build"
+  default_prompt: "Use $software-build to continue an existing build. Verify the pinned role binding and native startup readbacks before dispatch or work."

@@ -1,0 +1,7 @@
+# Software-build skill feature guide
+
+- **Entry points:** [software-build](SKILL.md) for existing builds and [initiate-software-build](../initiate-software-build/SKILL.md) for new builds. This directory owns the shared role policy, review procedure, launch/work instructions, coordinator references, scripts and tests. The initiate skill owns its own entry point and agent metadata.
+- **Invariant:** planning uses `gpt-6.2-sol` / native effort `high`; launcher, integration and executor work use `gpt-6-luna` / `xhigh`. Verify the active host session by native readback. Scheduled startup needs matching native strategist and launcher job receipts before `start` or real dispatch. Match each worker's active session to its claim and confirm activation and coordinator check before implementation.
+- **Failure case:** a requested model/effort, stale/default setting, ambiguous session, missing job readback or mismatched activation is not proof of binding. Hold startup or work and report the missing evidence; do not substitute a model or effort.
+- **Focused check:** from the repository root, run `python3 -B -m unittest discover -s eng/software-build/tests`. Expected result: all 17 software-build contract tests pass. Also run `git diff --check` from the repository root; expected result: no whitespace errors.
+- **Contracts:** follow [role selection and host capabilities](references/roles.md), [review](review.md), [dispatch](launch.md), [worker instructions](work.md), [feature layout](features.md) and the root [handoff rules](../../AGENTS.md).

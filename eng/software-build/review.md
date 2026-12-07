@@ -1,6 +1,6 @@
 # Review a build
 
-Verify your [strategist binding](references/roles.md) and the current build state. Start with the changed tasks, their local guides and the acceptance evidence. Use the [engineering practices](references/engineering.md) and [publication procedure](references/supervision.md#strategy-and-tactical-planning).
+Verify that the actual strategist session reads back as `gpt-6.2-sol` / native effort `high`, as described in [role selection](references/roles.md), and verify the current build state. If the session does not match, stop review and plan changes until the binding is corrected and read back. Start with the changed tasks, their local guides and the acceptance evidence. Use the [engineering practices](references/engineering.md) and [publication procedure](references/supervision.md#strategy-and-tactical-planning).
 
 ## Each strategy review
 
