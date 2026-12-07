@@ -1012,9 +1012,9 @@ function openModelPicker(instance, thread) {
       renderList();
     });
     renderList();
-    // Focus the search input (touch opens keep the keyboard until search is tapped).
-    head.querySelector(".popover-search").focus();
   });
+  // Escape is handled inside the dialog. Focus search once it is in the document.
+  popover.querySelector(".popover-search").focus();
   return popover;
 }
 

@@ -1086,3 +1086,177 @@ test("M4 streaming reading position", async () => {
     await cleanupBrowser(browserProcess, cdp, server, profileDir);
   }
 });
+
+test("M4 large-text question and picker", async () => {
+  const decisionKey = "env-laptop-2c9d/thread-0001";
+  const reviewKey = "env-studio-7f3a/thread-0101";
+  const identifier = "billingRegionalCurrencyReconciliation".repeat(4);
+  const question = `The billing report contains a new reconciliation rule. May I apply \`${identifier}\` to every region before writing the final report for review?`;
+  const captures = path.join(repoRoot, "artifacts", "m4-attempt-8", "e", "captures");
+  const { server, port } = await startStaticServer();
+  let browserProcess;
+  let cdp;
+  let profileDir;
+  const run = (expression) => evaluate(cdp, expression);
+  const shot = (name) => capture(cdp, path.join(captures, name + ".png"));
+  const click = (selector) => clickVisible(cdp, selector);
+  async function pointerClick(selector) {
+    const point = await run(`(() => {
+      const element = document.querySelector(${JSON.stringify(selector)});
+      const rect = element.getBoundingClientRect();
+      const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+      if (!element.contains(document.elementFromPoint(x, y))) throw new Error("Cannot hit " + element.id);
+      return { x, y };
+    })()`);
+    for (const type of ["mousePressed", "mouseReleased"]) {
+      await cdp.send("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
+    }
+  }
+  async function select(key) {
+    await click("#rail-open");
+    await click(`.rail .row[data-key="${key}"]`);
+  }
+
+  try {
+    await mkdir(captures, { recursive: true });
+    profileDir = await mkdtemp(path.join(tmpdir(), "m4-large-text-"));
+    const debugPort = await unusedPort();
+    browserProcess = launchBrowser(debugPort, profileDir, "about:blank");
+    cdp = await connectBrowser(browserProcess, debugPort);
+    // 1240 × 1080 at 200% zoom: halve both CSS dimensions, double the raster scale.
+    await setViewport(cdp, 620, 540, 2, false);
+    await cdp.send("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-reduced-motion", value: "reduce" }],
+    });
+    await cdp.send("Page.navigate", { url: `http://127.0.0.1:${port}/` });
+    await waitFor(() => run("Boolean(window.__ch)"), "fixture-backed workspace");
+    assert.deepEqual(await run('[innerWidth, innerHeight, devicePixelRatio, matchMedia("(prefers-reduced-motion: reduce)").matches]'),
+      [620, 540, 2, true]);
+    // Keep the existing approval, host and actions. Only its prompt needs a long identifier.
+    await run(`window.__ch.store.threadsById.get(${JSON.stringify(decisionKey)}).pendingDecision.question = ${JSON.stringify(question)}`);
+    await select(decisionKey);
+    const geometry = await run(`(() => {
+      const card = document.querySelector(".question-card");
+      const prompt = card.querySelector(".question-text");
+      const code = prompt.querySelector("code");
+      const host = card.querySelector(".question-device");
+      const rect = el => el.getBoundingClientRect().toJSON();
+      const bounds = node => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return range.getBoundingClientRect().toJSON();
+      };
+      return {
+        question: prompt.textContent, code: code.textContent, host: host.textContent,
+        card: rect(card), prompt: rect(prompt), ink: bounds(prompt), codeInk: bounds(code),
+        hostInk: bounds(host), transcript: rect(card.closest("#transcript")),
+        actions: [...card.querySelectorAll("button")].map(rect),
+        clientWidth: prompt.clientWidth, scrollWidth: prompt.scrollWidth,
+        clientHeight: prompt.clientHeight, scrollHeight: prompt.scrollHeight,
+        transcriptWidth: card.closest("#transcript").scrollWidth, pageWidth: document.documentElement.scrollWidth,
+      };
+    })()`);
+    console.log("Question geometry", JSON.stringify(geometry));
+    await shot("question");
+    function inside(inner, outer) {
+      return inner.width > 0 && inner.height > 0 && inner.x >= outer.left - 1 && inner.right <= outer.right + 1
+        && inner.top >= outer.top - 1 && inner.bottom <= outer.bottom + 1;
+    }
+    const viewport = { left: 0, top: 0, right: 620, bottom: 540 };
+    assert.equal(geometry.question, question.replaceAll("`", ""));
+    assert.equal(geometry.code, identifier);
+    assert.equal(geometry.host, "on Balcony Laptop");
+    assert.ok(inside(geometry.ink, geometry.prompt) && inside(geometry.codeInk, geometry.prompt)
+      && geometry.scrollWidth <= geometry.clientWidth + 1 && geometry.scrollHeight <= geometry.clientHeight + 1,
+    "full readable geometry of question and code");
+    const [approve, deny] = geometry.actions;
+    assert.ok(deny.top >= approve.bottom && Math.abs(approve.left - deny.left) <= 1, "question actions stack vertically");
+    assert.ok([geometry.prompt, geometry.hostInk, approve, deny].every(box => inside(box, geometry.card))
+      && geometry.hostInk.top >= geometry.ink.bottom && approve.top >= geometry.hostInk.bottom
+      && inside(geometry.card, geometry.transcript) && inside(geometry.transcript, viewport)
+      && geometry.transcriptWidth <= 620 && geometry.pageWidth <= 620, "question, host and actions fit without overlap or clipping");
+
+    await select(reviewKey);
+    let firstPicker;
+    const paints = {};
+    for (const theme of ["light", "dark"]) {
+      await click("#theme-toggle");
+      for (const stage of ["toggle", "reload"]) {
+        if (stage === "reload") {
+          await run("window.__m4OldDocument = true");
+          await cdp.send("Page.reload", { ignoreCache: true });
+          await waitFor(() => run("!window.__m4OldDocument && Boolean(window.__ch)"), "new workspace after reload");
+        }
+        const review = await run(`(() => {
+          const result = document.querySelector(".result-block");
+          const store = window.__ch.store;
+          return {
+            theme: document.documentElement.dataset.theme, saved: localStorage.getItem("ch.theme"),
+            key: store.selectedKey, completion: store.threadsById.get(store.selectedKey).latestRootCompletionId,
+            title: document.querySelector("#thread-title").textContent, heading: result.querySelector("h2").textContent,
+            artifact: result.querySelector(".artifact-pill").textContent, box: result.getBoundingClientRect().toJSON(),
+            transcript: document.querySelector("#transcript").getBoundingClientRect().toJSON(),
+            paint: getComputedStyle(result).color,
+          };
+        })()`);
+        assert.deepEqual([review.theme, review.saved, review.key, review.completion, review.title, review.heading, review.artifact],
+          [theme, theme, reviewKey, "comp-root-010", "Region totals", "The export is ready.", "verified.csv12.4 KB · 342 rows"]);
+        assert.ok(inside(review.box, review.transcript) && inside(review.transcript, viewport), "completed result is visible");
+        await shot(`${theme}-${stage}-thread`);
+
+        await pointerClick("#model-picker");
+        const picker = await run(`(() => {
+          const dialog = document.querySelector(".popover[role=dialog]");
+          return {
+            title: dialog.querySelector(".popover-title").textContent,
+            options: [...dialog.querySelectorAll("[role=option]")].map(row => [row.textContent, row.getAttribute("aria-selected")]),
+            box: dialog.getBoundingClientRect().toJSON(), paint: getComputedStyle(dialog).backgroundColor,
+            searchFocused: dialog.querySelector(".popover-search") === document.activeElement,
+          };
+        })()`);
+        console.log(theme, stage, JSON.stringify({ review, picker }));
+        assert.ok(inside(picker.box, viewport), "model picker fits the viewport");
+        const identity = [picker.title, picker.options];
+        assert.ok(picker.options.length > 1 && picker.options.some(([name, selected]) => name.includes("Codex Standard") && selected === "true"));
+        firstPicker ??= identity;
+        assert.deepEqual(identity, firstPicker, "same picker options and selection");
+        const paint = [review.paint, picker.paint];
+        if (stage === "toggle") paints[theme] = paint;
+        else assert.deepEqual(paint, paints[theme], "both surfaces retain their theme after reload");
+        await shot(`${theme}-${stage}-picker`);
+        for (const type of ["keyDown", "keyUp"]) {
+          await cdp.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+        }
+        const closed = await run('({ open: Boolean(document.querySelector(".popover")), focus: document.activeElement.id })');
+        console.log("Escape", JSON.stringify(closed));
+        assert.equal(closed.open, false, "Escape dismisses the model picker");
+        assert.equal(closed.focus, "model-picker", "Escape returns active element to picker invoker");
+        assert.equal(picker.searchFocused, true, "opening moves focus into the model search");
+      }
+    }
+    for (let i = 0; i < 2; i++) assert.notEqual(paints.light[i], paints.dark[i], "theme changes surface paint");
+
+    await run('document.querySelector("#composer-input").focus()');
+    await setViewport(cdp, 620, 200, 2, false);
+    const message = "Recheck the regional totals.";
+    await cdp.send("Input.insertText", { text: message });
+    const composer = await measure(cdp);
+    console.log("Focused composer", JSON.stringify({ viewport: composer.viewport, input: composer.input.rect, send: composer.send }));
+    assert.deepEqual(composer.viewport, { width: 620, height: 200, devicePixelRatio: 2 });
+    assert.ok(composer.focused && !composer.send.disabled && composer.draft === message);
+    const reduced = { ...viewport, bottom: 200 };
+    assert.ok(inside(composer.input.rect, reduced) && inside(composer.send.rect, reduced), "input and send fit the reduced viewport");
+    await shot("focused-composer");
+    const messages = () => run('[...document.querySelectorAll(".msg.user .bubble")].map(el => el.textContent)');
+    const before = await messages();
+    await run('document.querySelector("#composer").addEventListener("submit", () => window.__m4Submits++, true); window.__m4Submits = 0');
+    await pointerClick("#send-btn");
+    const after = await messages();
+    const sent = await run('[window.__m4Submits, window.__ch.store.selectedKey, document.querySelector("#composer-input").value]');
+    console.log("Submit", JSON.stringify({ before, after, sent }));
+    assert.deepEqual(after, [...before, message], "one new user message on the completed thread");
+    assert.deepEqual(sent, [1, reviewKey, ""], "one normal form submission clears the draft");
+  } finally {
+    await cleanupBrowser(browserProcess, cdp, server, profileDir);
+  }
+});
