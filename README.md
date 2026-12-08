@@ -30,8 +30,8 @@ Per-milestone detail: [`docs/checkpoints/`](docs/checkpoints) ·
 
 **Milestone 4.** 20 acceptance rows: **1 accepted**, **16 partial**, **3 open/owned**.
 
-The published suites report 243 default / 502 M4 contract / 57 thread / 34
-reading / 76 environment checks, plus the M4 xUnit suite. The M4 end-to-end slice
+The published suites report 251 default / 502 M4 contract / 57 thread / 36
+reading / 77 environment checks, plus the M4 xUnit suite. The M4 end-to-end slice
 is still being wired:
 some partial rows need more code and integration, while others need Windows,
 Android hardware, accounts, remote services or push delivery.
