@@ -43,7 +43,7 @@ foreach ($runtimePath in @('index.html', 'styles/tokens.css', 'styles/app.css', 
     }
 }
 $launcherText = Get-Content -LiteralPath $launcher -Raw
-$launchPattern = 'Start-Process\s+-FilePath\s+"\$PSScriptRoot/desktop/Desktop\.exe"\s+-ArgumentList\s+@\(''--m4-desktop'',\s*\$pipe\)'
+$launchPattern = '(?s)if\s*\(\s*!\s*\$CoordinatorOnly\s*\)\s*\{\s*\$desktopArguments\s*=\s*@\(\s*''--m4-desktop''\s*\).*?\$desktopArguments\s*\+=\s*\$pipe\s+\$desktopClient\s*=\s*Start-Process\s+-PassThru\s+-FilePath\s+"\$PSScriptRoot/desktop/Desktop\.exe"\s+-ArgumentList\s+\$desktopArguments'
 if ($launcherText -notmatch $launchPattern) {
     throw 'The portable launcher does not select the M4 desktop view.'
 }
