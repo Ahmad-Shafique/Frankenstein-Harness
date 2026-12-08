@@ -6,7 +6,20 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath $ProjectRoot).Path
 $expectedPin = '9b6695525cfd2e4a44b29ac9d91ebf2dc7e9d0cb'
-$actualPin = (& F:\Tools\Git\cmd\git.exe -C $root rev-parse HEAD).Trim()
+$git = $env:GIT
+if ($git) {
+    if (Test-Path -LiteralPath $git -PathType Leaf) { $git = (Resolve-Path -LiteralPath $git).ProviderPath }
+    else {
+        $gitCommand = Get-Command $git -ErrorAction SilentlyContinue
+        if ($gitCommand -and $gitCommand.CommandType -eq 'Application') { $git = $gitCommand.Source }
+        else { throw "GIT override is not executable or on PATH: $env:GIT" }
+    }
+} else {
+    $gitCommand = Get-Command git -ErrorAction SilentlyContinue
+    if (!$gitCommand -or $gitCommand.CommandType -ne 'Application') { throw 'Git was not found on PATH. Install Git or set GIT to its executable.' }
+    $git = $gitCommand.Source
+}
+$actualPin = (& $git -C $root rev-parse HEAD).Trim()
 if ($LASTEXITCODE -ne 0 -or $actualPin -ne $expectedPin) {
     throw "Expected the verified T3 pin $expectedPin; found $actualPin."
 }
@@ -16,9 +29,9 @@ $config = [System.IO.File]::ReadAllText($configPath)
 $identityMarker = 'Frankenstein Harness (N0 APP-IDENTITY field 10)'
 if (-not $config.Contains($identityMarker)) {
     $identityPatch = Join-Path $PSScriptRoot 'frankenstein-harness-identity.patch'
-    & F:\Tools\Git\cmd\git.exe -C $root apply --check $identityPatch
+    & $git -C $root apply --check $identityPatch
     if ($LASTEXITCODE -ne 0) { throw 'The N0 app identity patch did not apply cleanly.' }
-    & F:\Tools\Git\cmd\git.exe -C $root apply $identityPatch
+    & $git -C $root apply $identityPatch
     if ($LASTEXITCODE -ne 0) { throw 'Applying the N0 app identity patch failed.' }
     $config = [System.IO.File]::ReadAllText($configPath)
 }

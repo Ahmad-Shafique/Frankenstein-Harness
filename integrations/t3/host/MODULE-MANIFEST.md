@@ -336,16 +336,21 @@ executed live; A0 ran no driver. D1-D3 own the live round trips.
   rights, and capability negotiation — no shared auth store with us; the
   adapter records native IDs scoped by instance for resume.
 
-## 6. Spike-side runtime facts added by A0
+## 6. Historical A0 spike runtime record
 
-- Windows host bridge: WPF `M4HostWindow` + `M4Bridge` +
-  `M4BridgeCoordinatorEcho` in `src/Desktop/M4/Host/`, hosting
-  `integrations/t3/host/spike/index.html` in WebView2.
+This section records the retired A0 proof and is not an active launch or package
+instruction. The spike window and its standalone HTML/CSS/JS have been removed;
+the shared `M4Bridge` now serves only the M4 desktop workspace.
+
+- Windows host bridge at the time of A0: WPF `M4HostWindow` + `M4Bridge` +
+  `M4BridgeCoordinatorEcho` in `src/Desktop/M4/Host/`, hosting the historical
+  `integrations/t3/host/spike/index.html` in WebView2. `M4HostWindow` and the
+  spike assets are retired.
 - WebView2 SDK pinned `Microsoft.Web.WebView2 1.0.4370.26` (PackageReference,
   restored from nuget.org into `F:\Tools\nuget-packages` via
   `NUGET_PACKAGES`), matching the installed Evergreen runtime
   158.0.4370.45 found on this machine (registry
   `HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients`).
-- Entry point: `Desktop.exe --m4-host` opens the spike window directly;
-  a "T3 host" tool button in the main shell opens it too (recorded in the
-  receipt).
+- Historical entry point: `Desktop.exe --m4-host` once opened the spike window.
+  That switch now exits with a retired-switch message and status 2; no tool
+  button launches it.

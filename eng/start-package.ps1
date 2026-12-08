@@ -1,5 +1,6 @@
 param([string] $StateDirectory = (Join-Path $env:LOCALAPPDATA 'FrankensteinHarness/fixture'),
     [switch] $CoordinatorOnly, [switch] $PassThru, [ValidateSet('Enable','Disable','Status')][string] $SignIn,
+    [switch] $WindowSmoke,
     [string] $StartupDirectory = [Environment]::GetFolderPath('Startup'))
 $ErrorActionPreference = 'Stop'
 $statePath = [IO.Path]::GetFullPath($StateDirectory)
@@ -57,6 +58,17 @@ if (!$running) {
     ) -WindowStyle Hidden
 }
 if (!$CoordinatorOnly) {
-    Start-Process -FilePath "$PSScriptRoot/desktop/Desktop.exe" -ArgumentList @('--m4-desktop', $pipe)
+    $desktopArguments = @('--m4-desktop')
+    if ($WindowSmoke) { $desktopArguments += '--smoke-handshake' }
+    $desktopArguments += $pipe
+    $desktopClient = Start-Process -PassThru -FilePath "$PSScriptRoot/desktop/Desktop.exe" -ArgumentList $desktopArguments
+    if ($WindowSmoke) {
+        if (!$desktopClient.WaitForExit(30000)) {
+            Stop-Process -Id $desktopClient.Id -Force
+            throw 'M4 desktop bridge handshake timed out.'
+        }
+        if ($desktopClient.ExitCode -ne 0) { throw "M4 desktop bridge handshake failed with $($desktopClient.ExitCode)." }
+        Write-Output 'PASS M4 desktop window and bridge handshake'
+    }
 }
 if ($PassThru) { [pscustomobject]@{ Pipe = $pipe; Coordinator = $server } }

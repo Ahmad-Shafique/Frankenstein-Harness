@@ -12,8 +12,7 @@ dev server ([SIGNING.md](SIGNING.md) §7).
 ## 1. Emulator variant (baseline proof)
 
 ```bat
-rem one-time: tools per TOOLCHAIN.md (JAVA_HOME, ANDROID_HOME on F:)
-set "JAVA_HOME=F:\Tools\jdk\jdk-17.0.21.1+2"
+rem Set JAVA_HOME to a JDK 17 installation and ANDROID_HOME to the Android SDK root.
 set "PATH=%JAVA_HOME%\bin;%ANDROID_HOME%\platform-tools;%ANDROID_HOME%\cmdline-tools\latest\bin;%PATH%"
 
 rem one-time: system image (Google APIs x86_64 image for API 36) — ~1.6 GB download

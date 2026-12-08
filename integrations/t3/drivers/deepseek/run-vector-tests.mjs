@@ -38,8 +38,8 @@ await check("selects the pinned local dsh ACP profile without registry installat
 });
 
 await check("keeps executable and argv separate so shell metacharacters stay literal", () => {
-  const settings = makeDeepSeekAcpSettings("F:\\DeepSeek Harness\\dsh.exe");
-  assert.equal(settings.commandPath, "F:\\DeepSeek Harness\\dsh.exe");
+  const settings = makeDeepSeekAcpSettings("/portable/DeepSeek Harness/dsh.exe");
+  assert.equal(settings.commandPath, "/portable/DeepSeek Harness/dsh.exe");
   assert.deepEqual(settings.commandArgs, ["--profile", "acp"]);
   assert.equal(settings.commandArgs.some((arg) => arg.includes(";")), false);
 });
@@ -63,7 +63,7 @@ await check("forwards each provider instance and local profile to the pinned ACP
   };
   const adapter = createDeepSeekAcpAdapter(driver, {
     instanceId: "deepseek-workspace-A",
-    commandPath: "F:\\Tools\\DeepSeek\\dsh.exe",
+    commandPath: "/portable/tools/DeepSeek/dsh.exe",
     environment: { DSH_PROFILE: "workstation" },
   });
   assert.deepEqual(adapter, {
@@ -73,7 +73,7 @@ await check("forwards each provider instance and local profile to the pinned ACP
   assert.equal(calls.length, 1);
   assert.equal(calls[0].instanceId, "deepseek-workspace-A");
   assert.deepEqual(calls[0].config.commandArgs, ["--profile", "acp"]);
-  assert.equal(calls[0].config.commandPath, "F:\\Tools\\DeepSeek\\dsh.exe");
+  assert.equal(calls[0].config.commandPath, "/portable/tools/DeepSeek/dsh.exe");
   assert.equal(calls[0].config.source, "local");
   assert.equal(calls[0].enabled, true);
   assert.equal(calls[0].environment.DSH_PROFILE, "workstation");
@@ -90,7 +90,7 @@ await check("keeps settings isolated across two provider instances", () => {
 });
 
 await check("passes the user environment through without serializing credentials", () => {
-  const environment = { API_TOKEN: "test-only-secret", PATH: "F:\\Tools" };
+  const environment = { API_TOKEN: "test-only-secret", PATH: "/portable/tools" };
   const binding = makeDeepSeekAcpDriverBinding({ instanceId: "dsh-redaction", environment });
   assert.equal(binding.environment, environment);
   assert.equal(JSON.stringify(binding.config).includes("test-only-secret"), false);

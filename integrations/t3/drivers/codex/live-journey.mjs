@@ -14,8 +14,9 @@ import { writeFileSync, mkdirSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CodexDriver } from "./codex-driver.ts";
+import { resolveCodexExecutable } from "./codex-discovery.mjs";
 
-const CODEX_EXE = "F:\\Tools\\node\\node-v26.13.1-win-x64\\node_modules\\@openai\\codex\\node_modules\\@openai\\codex-win32-x64\\vendor\\x86_64-pc-windows-msvc\\bin\\codex.exe";
+const CODEX_EXE = await resolveCodexExecutable();
 const ENV = "env-codex-d1";
 const LOCAL_THREAD = "thread-live-d1";
 // Repo-root-relative: this file lives at <root>/integrations/t3/drivers/codex/.

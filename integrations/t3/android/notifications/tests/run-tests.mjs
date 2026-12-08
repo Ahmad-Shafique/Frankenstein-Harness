@@ -1,9 +1,8 @@
 /**
  * P1 qualification harness — plain node, no framework, no install.
  *
- * Run (from the repo root; Node >= 22.18 with native TS stripping; this host
- * has F:\Tools\node v26.13.1):
- *   set PATH=F:\Tools\node;%PATH%
+ * Run from the repo root with Node >= 22.18 and native TS stripping. Make Node
+ * available on PATH or set NODE to its executable:
  *   node integrations\t3\android\notifications\tests\run-tests.mjs
  *
  * Exits 0 when every check passes; 1 with the failure summary otherwise.

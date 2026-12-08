@@ -3,7 +3,6 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { createServer as createNetServer } from "node:net";
-import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -17,13 +16,14 @@ import {
   unusedPort,
   waitFor,
 } from "./harness/cdp-harness.mjs";
+import { createCaptureContext, resolveBrowserExecutable, saveCapture } from "./browser-test-support.mjs";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const desktopUiRoot = path.resolve(testDir, "..");
-const repoRoot = path.resolve(desktopUiRoot, "../../..");
-const captureDir = process.env.C1_CAPTURE_DIR || path.join(repoRoot, "docs", "evidence", "milestone-4", "C1", "02", "captures");
-const artifactsRoot = path.join(repoRoot, "artifacts", "m4-c1-02-viewport");
-const edgeExe = process.env.C1_BROWSER_PATH || "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
+const captureContext = await createCaptureContext("viewport-smoke");
+const captureDir = captureContext.directory;
+const artifactsRoot = path.join(tmpdir(), "m4-c1-02-viewport");
+const browserExe = await resolveBrowserExecutable();
 // Some Linux CI/containers run a browser without a usable sandbox; opt in explicitly.
 const extraBrowserArgs = process.env.C1_BROWSER_NO_SANDBOX === "1" ? ["--no-sandbox"] : [];
 const captureStage = process.env.C1_CAPTURE_STAGE === "before" ? "before" : "after";
@@ -34,7 +34,7 @@ async function startStaticServer(transform = (_relative, body) => body) {
 }
 
 function launchBrowser(debugPort, profileDir, startUrl) {
-  return startSharedBrowser(edgeExe, debugPort, profileDir, startUrl, extraBrowserArgs);
+  return startSharedBrowser(browserExe, debugPort, profileDir, startUrl, extraBrowserArgs);
 }
 
 async function evaluate(cdp, expression) {
@@ -118,8 +118,7 @@ async function measure(cdp) {
 }
 
 async function capture(cdp, filePath) {
-  const result = await cdp.send("Page.captureScreenshot", { format: "png", fromSurface: true, captureBeyondViewport: false });
-  await writeFile(filePath, Buffer.from(result.data, "base64"));
+  return saveCapture(cdp, captureContext, path.basename(filePath));
 }
 
 test("desktop UI keeps untrusted strings out of innerHTML and removes dead attachment affordance", async () => {
@@ -138,7 +137,7 @@ test("desktop UI keeps untrusted strings out of innerHTML and removes dead attac
 });
 
 test("system theme starts with light tokens before application JavaScript", async () => {
-  if (!existsSync(edgeExe)) assert.fail(`Edge executable not found: ${edgeExe}`);
+  if (!browserExe) assert.fail("Chromium, Chrome, or Edge was not found on PATH; set C1_BROWSER_PATH to the browser executable.");
   const { server, port } = await startStaticServer((relative, body) =>
     relative === "index.html" ? body.toString().replace(/<script\b[\s\S]*?<\/script>/gi, "") : body);
   let browserProcess;
@@ -167,7 +166,7 @@ test("system theme starts with light tokens before application JavaScript", asyn
 });
 
 test("New Thread sends its first draft and keeps transcript, progress and composer aligned", async () => {
-  if (!existsSync(edgeExe)) assert.fail(`Edge executable not found: ${edgeExe}`);
+  if (!browserExe) assert.fail("Chromium, Chrome, or Edge was not found on PATH; set C1_BROWSER_PATH to the browser executable.");
   const { server, port } = await startStaticServer();
   let browserProcess;
   let cdp;
@@ -259,10 +258,9 @@ test("New Thread sends its first draft and keeps transcript, progress and compos
 });
 
 test("C1 narrow composer preserves recipient, offline status, draft, retry, and send target", async () => {
-  if (!existsSync(edgeExe)) assert.fail(`Edge executable not found: ${edgeExe}`);
+  if (!browserExe) assert.fail("Chromium, Chrome, or Edge was not found on PATH; set C1_BROWSER_PATH to the browser executable.");
   const { server, port } = await startStaticServer();
   await mkdir(artifactsRoot, { recursive: true });
-  await mkdir(captureDir, { recursive: true });
   const profileDir = await mkdtemp(path.join(artifactsRoot, "edge-"));
   const profileRoot = path.resolve(artifactsRoot);
   const debugPort = await unusedPort();
@@ -496,10 +494,7 @@ test("M4-14 sidebar execution details", async () => {
   const dismissed = () => waitFor(() => run("!document.querySelector('.hover-card.show')"), "details dismissal");
   const movePointer = (position) => cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...position });
   const captureEvidence = async (filename) => {
-    const dir = process.env.M4_14_EVIDENCE_DIR;
-    if (!dir) return;
-    await mkdir(dir, { recursive: true });
-    await capture(cdp, path.join(dir, filename));
+    await capture(cdp, path.join(captureDir, filename));
   };
 
   try {
@@ -1079,7 +1074,7 @@ test("M4 large-text question and picker", async () => {
   const reviewKey = "env-studio-7f3a/thread-0101";
   const identifier = "billingRegionalCurrencyReconciliation".repeat(4);
   const question = `The billing report contains a new reconciliation rule. May I apply \`${identifier}\` to every region before writing the final report for review?`;
-  const captures = path.join(repoRoot, "artifacts", "m4-attempt-8", "e", "captures");
+  const captures = captureDir;
   const { server, port } = await startStaticServer();
   let browserProcess;
   let cdp;
@@ -1105,7 +1100,6 @@ test("M4 large-text question and picker", async () => {
   }
 
   try {
-    await mkdir(captures, { recursive: true });
     profileDir = await mkdtemp(path.join(tmpdir(), "m4-large-text-"));
     const debugPort = await unusedPort();
     browserProcess = launchBrowser(debugPort, profileDir, "about:blank");

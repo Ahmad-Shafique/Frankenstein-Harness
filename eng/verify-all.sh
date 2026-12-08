@@ -25,11 +25,14 @@ trap finish EXIT
 
 CURRENT_SUITE='dotnet-discovery'
 if [[ -n "${DOTNET:-}" ]]; then
-  DOTNET_BIN=$DOTNET
-elif [[ -x "$ROOT/.dotnet/dotnet" ]]; then
-  DOTNET_BIN="$ROOT/.dotnet/dotnet"
-elif [[ -n "${HOME:-}" && -x "$HOME/.dotnet/dotnet" ]]; then
-  DOTNET_BIN="$HOME/.dotnet/dotnet"
+  if [[ -f "$DOTNET" && -x "$DOTNET" ]]; then
+    DOTNET_BIN=$DOTNET
+  elif command -v "$DOTNET" >/dev/null 2>&1; then
+    DOTNET_BIN=$(command -v "$DOTNET")
+  else
+    echo "FAIL DOTNET override is not executable or on PATH: $DOTNET" >&2
+    exit 127
+  fi
 elif command -v dotnet >/dev/null 2>&1; then
   DOTNET_BIN=$(command -v dotnet)
 else
@@ -53,13 +56,14 @@ else
 fi
 
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 MSBUILDDISABLENODEREUSE=1
-export DOTNET_CLI_HOME=${DOTNET_CLI_HOME:-"$ROOT/artifacts/dotnet"}
 export TMPDIR=${TMPDIR:-/tmp}
 CURRENT_SUITE='temporary-fixture'
 TEMP_BASE=$TMPDIR
 mkdir -p "$TEMP_BASE"
 VERIFY_TEMP_DIR=$(mktemp -d "$TEMP_BASE/frankenstein-harness-verify.XXXXXX")
 CAPTURE_DIR="$VERIFY_TEMP_DIR/browser-captures"
+BUILD_ROOT="$VERIFY_TEMP_DIR/dotnet"
+export DOTNET_CLI_HOME=${DOTNET_CLI_HOME:-"$VERIFY_TEMP_DIR/dotnet-home"}
 mkdir -p "$CAPTURE_DIR"
 export C1_CAPTURE_DIR=$CAPTURE_DIR
 if command -v cygpath >/dev/null 2>&1; then
@@ -67,21 +71,13 @@ if command -v cygpath >/dev/null 2>&1; then
 fi
 
 CURRENT_SUITE='browser-discovery'
-if [[ -z "${C1_BROWSER_PATH:-}" ]]; then
-  if [[ "$(uname -s)" == MINGW* || "$(uname -s)" == MSYS* || "$(uname -s)" == CYGWIN* ]]; then
-    : # The browser tests' Windows default is the installed Microsoft Edge path.
-  else
-    for candidate in chromium chromium-browser google-chrome google-chrome-stable microsoft-edge; do
-      if command -v "$candidate" >/dev/null 2>&1; then
-        export C1_BROWSER_PATH=$(command -v "$candidate")
-        break
-      fi
-    done
-    export C1_BROWSER_NO_SANDBOX=${C1_BROWSER_NO_SANDBOX:-1}
-  fi
+if [[ "$(uname -s)" != MINGW* && "$(uname -s)" != MSYS* && "$(uname -s)" != CYGWIN* ]]; then
+  export C1_BROWSER_NO_SANDBOX=${C1_BROWSER_NO_SANDBOX:-1}
 fi
-if [[ -z "${C1_BROWSER_PATH:-}" ]] && [[ "$(uname -s)" != MINGW* && "$(uname -s)" != MSYS* && "$(uname -s)" != CYGWIN* ]]; then
-  echo 'FAIL browser not found; set C1_BROWSER_PATH to Chromium, Chrome or Edge.' >&2
+if browser_path=$(node integrations/t3/desktop-ui/tests/browser-test-support.mjs --resolve-browser 2>&1); then
+  export C1_BROWSER_PATH=$browser_path
+else
+  printf '%s\n' "$browser_path" >&2
   exit 127
 fi
 CURRENT_SUITE='ready'
@@ -123,7 +119,8 @@ run_contract() {
 
 CURRENT_SUITE='solution-build'
 if build_out=$("$DOTNET_BIN" build Harness.sln -v q -m:1 \
-    -p:EnableWindowsTargeting=true -p:RestoreLockedMode=true -p:UseSharedCompilation=false 2>&1); then
+    -p:RestoreLockedMode=true -p:RestoreUseSkipNonexistentTargets=false -p:UseSharedCompilation=false \
+    "-p:FH_BUILD_ROOT=$BUILD_ROOT" 2>&1); then
   warnings=$(grep -E '^[[:space:]]*[0-9]+ Warning\(s\)' <<<"$build_out" | grep -oE '[0-9]+' | head -1 || true)
   errors=$(grep -E '^[[:space:]]*[0-9]+ Error\(s\)' <<<"$build_out" | grep -oE '[0-9]+' | head -1 || true)
   if [[ "$warnings" != 0 || "$errors" != 0 ]]; then
@@ -140,8 +137,8 @@ else
   exit "$build_rc"
 fi
 
-CONTRACT_DLL="$ROOT/tests/ContractTests/bin/Debug/net9.0/ContractTests.dll"
-run_contract default 220 "$DOTNET_BIN" "$CONTRACT_DLL"
+CONTRACT_DLL="$BUILD_ROOT/bin/ContractTests/Debug/net9.0/ContractTests.dll"
+run_contract default 243 "$DOTNET_BIN" "$CONTRACT_DLL"
 run_contract m4-contracts 502 "$DOTNET_BIN" "$CONTRACT_DLL" --m4-contracts
 run_contract m4-threads 57 "$DOTNET_BIN" "$CONTRACT_DLL" --m4-threads
 run_contract m4-reading 34 "$DOTNET_BIN" "$CONTRACT_DLL" --m4-reading
@@ -175,7 +172,7 @@ case "$(uname -s)" in
     ;;
 esac
 
-run_capture desktop-ui-browser-tests node --test integrations/t3/desktop-ui/tests/*.test.mjs
+run_capture desktop-ui-browser-tests node --test --test-isolation=none integrations/t3/desktop-ui/tests/*.test.mjs
 run_capture accessibility-tests node integrations/t3/accessibility/tests/run-tests.mjs
 run_capture software-build-python-tests "$PYTHON_BIN" "${PYTHON_PREFIX[@]}" -B -m unittest discover -s eng/software-build/tests
 

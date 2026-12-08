@@ -1,8 +1,7 @@
 /**
  * P1 relay-stub simulator — end-to-end fake push, no network.
  *
- * Run (from the repo root):
- *   set PATH=F:\Tools\node;%PATH%
+ * Run from the repo root with Node on PATH (or set NODE to its executable):
  *   node integrations\t3\android\notifications\relay-stub\relay-stub-sim.mjs
  *
  * Simulates the four FCM data messages the relay would send for one thread:

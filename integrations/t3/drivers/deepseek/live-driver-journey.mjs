@@ -16,7 +16,10 @@
 import assert from "node:assert";
 import { spawn } from "node:child_process";
 import { writeFileSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join, resolve, basename } from "node:path";
+import { access, realpath, stat } from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
+import { delimiter, dirname, isAbsolute, join, resolve, basename } from "node:path";
+import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import {
   makeDeepSeekAcpSettings,
@@ -27,9 +30,37 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, "..", "..", "..", "..");
 const OUT_DIR = join(REPO_ROOT, "docs", "evidence", "milestone-4", "D3", "02", "live");
 
-const settings = makeDeepSeekAcpSettings(
-  "C:\\Users\\Daemon\\AppData\\Local\\Programs\\DeepSeek Harness\\resources\\runtime\\cli\\bin\\dsh.cmd",
-);
+async function executable(pathValue) {
+  try {
+    const info = await stat(pathValue);
+    if (!info.isFile()) return null;
+    await access(pathValue, process.platform === "win32" ? fsConstants.F_OK : fsConstants.X_OK);
+    return await realpath(pathValue);
+  } catch { return null; }
+}
+
+async function resolveDshExecutable() {
+  const configured = process.env.DSH_EXE?.trim();
+  const requested = configured || "dsh";
+  const extensions = process.platform === "win32"
+    ? [...new Set(["", ...(process.env.PATHEXT ?? ".EXE;.CMD;.BAT").split(";")])]
+    : [""];
+  const hasDirectory = isAbsolute(requested) || requested.includes("/") || requested.includes("\\");
+  const candidates = hasDirectory
+    ? [requested, ...(process.platform === "win32" && !/\.[^\\/]+$/.test(requested)
+      ? extensions.map((extension) => `${requested}${extension}`) : [])]
+    : (process.env.PATH ?? "").split(process.platform === "win32" ? ";" : delimiter)
+      .filter(Boolean).flatMap((directory) => extensions.map((extension) => join(directory, requested + extension)));
+  for (const candidate of candidates) {
+    const found = await executable(resolve(candidate));
+    if (found) return found;
+  }
+  throw new Error(`DeepSeek Harness CLI not found (${configured ? "DSH_EXE" : "PATH"} lookup). Set DSH_EXE or add dsh to PATH.`);
+}
+
+const DSH_EXE = await resolveDshExecutable();
+const DSH_HOME = process.env.DSH_HOME || join(homedir(), ".dsh");
+const settings = makeDeepSeekAcpSettings(DSH_EXE);
 assert.equal(settings.commandArgs.join(" "), "--profile acp", "binding argv is the pinned ACP profile");
 
 /**
@@ -59,7 +90,7 @@ const child = spawn(spawnTarget.exe, [...spawnTarget.prefixArgs, ...settings.com
   env: {
     ...process.env,
     ELECTRON_RUN_AS_NODE: "1",
-    DSH_HOME: process.env.DSH_HOME ?? "C:\\Users\\Daemon\\.dsh",
+    DSH_HOME,
   },
   stdio: ["pipe", "pipe", "pipe"],
   windowsHide: true,
@@ -200,7 +231,7 @@ try {
     env: {
       ...process.env,
       ELECTRON_RUN_AS_NODE: "1",
-      DSH_HOME: process.env.DSH_HOME ?? "C:\\Users\\Daemon\\.dsh",
+      DSH_HOME,
     },
     stdio: ["pipe", "pipe", "pipe"],
     windowsHide: true,

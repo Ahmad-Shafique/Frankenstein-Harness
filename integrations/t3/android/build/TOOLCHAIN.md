@@ -4,9 +4,10 @@ Card **N0 / Runbook N**: "Record the lockfile, supported Node/Android SDK/JDK an
 command from the pin." This file records what was **actually installed on this host during this
 attempt** and the exact commands for the remaining pending steps.
 
-**Drive-F rule:** every tool, SDK package, cache and download lives under `F:\Tools\` — nothing
-on `C:` (outside the user profile's unavoidable app data). Gradle caches must also be redirected
-(`GRADLE_USER_HOME`) because the first Gradle build would otherwise write GBs to `C:`.
+The exact `F:\Tools\...` locations below are observations from the original N0 host, not
+required defaults. For a new host, set `FH_ANDROID_TOOL_ROOT` to a private, untracked directory
+outside product worktrees; keep SDKs, downloads and Gradle caches there. Gradle caches must be
+redirected with `GRADLE_USER_HOME` because the first Gradle build can write GBs of data.
 
 ## 1. Installed in this attempt (verified)
 
@@ -26,12 +27,12 @@ on `C:` (outside the user profile's unavoidable app data). Gradle caches must al
 - **Verified working:** `java -version` → `openjdk version "17.0.21.1" 2026-11-17,
   Temurin-17.0.21.1+2`.
 
-Install command (reproducible):
+Install command (choose `FH_ANDROID_TOOL_ROOT` outside the worktree first):
 
 ```bat
-curl.exe -sL -o F:\Tools\downloads\N0-01\temurin17-win-x64.zip "https://api.adoptium.net/v3/binary/latest/17/ga/windows/x64/jdk/hotspot/normal/eclipse"
-certutil -hashfile F:\Tools\downloads\N0-01\temurin17-win-x64.zip SHA256   &rem must equal eafba094...c87 (re-check Adoptium metadata if the GA moves)
-powershell -NoProfile -Command "Expand-Archive F:\Tools\downloads\N0-01\temurin17-win-x64.zip -DestinationPath F:\Tools\jdk"
+curl.exe -sL -o "%FH_ANDROID_TOOL_ROOT%\downloads\N0-01\temurin17-win-x64.zip" "https://api.adoptium.net/v3/binary/latest/17/ga/windows/x64/jdk/hotspot/normal/eclipse"
+certutil -hashfile "%FH_ANDROID_TOOL_ROOT%\downloads\N0-01\temurin17-win-x64.zip" SHA256   &rem must equal eafba094...c87 (re-check Adoptium metadata if the GA moves)
+powershell -NoProfile -Command "Expand-Archive '%FH_ANDROID_TOOL_ROOT%\downloads\N0-01\temurin17-win-x64.zip' -DestinationPath '%FH_ANDROID_TOOL_ROOT%\jdk'"
 ```
 
 ### 1.2 Android SDK commandline-tools 19.0
@@ -56,12 +57,13 @@ platform-tools       | 37.0.3  | platform-tools            (adb 1.0.41 / 37.0.3-
 platforms;android-36 | 2       | platforms\android-36
 ```
 
-Commands (reproducible):
+Commands (set `FH_ANDROID_TOOL_ROOT` to a private tool directory first):
 
 ```bat
-set "JAVA_HOME=F:\Tools\jdk\jdk-17.0.21.1+2"
-set "PATH=%JAVA_HOME%\bin;F:\Tools\android-sdk\cmdline-tools\latest\bin;%PATH%"
-powershell -NoProfile -Command "('y' + \"`r`n\") * 30 | & 'F:\Tools\android-sdk\cmdline-tools\latest\bin\sdkmanager.bat' --licenses"
+set "JAVA_HOME=%FH_ANDROID_TOOL_ROOT%\jdk\jdk-17.0.21.1+2"
+set "ANDROID_HOME=%FH_ANDROID_TOOL_ROOT%\android-sdk"
+set "PATH=%JAVA_HOME%\bin;%ANDROID_HOME%\cmdline-tools\latest\bin;%PATH%"
+powershell -NoProfile -Command "('y' + \"`r`n\") * 30 | & (Join-Path $env:ANDROID_HOME 'cmdline-tools\latest\bin\sdkmanager.bat') --licenses"
 sdkmanager --install "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 ```
 
@@ -72,13 +74,13 @@ install any different exact version it names).
 ## 2. Environment variables (per shell, or setx for persistence)
 
 ```bat
-setx JAVA_HOME "F:\Tools\jdk\jdk-17.0.21.1+2"
-setx ANDROID_HOME "F:\Tools\android-sdk"
-setx ANDROID_SDK_ROOT "F:\Tools\android-sdk"
-setx GRADLE_USER_HOME "F:\Tools\gradle"          &rem keeps Gradle caches on F:
-setx ANDROID_USER_HOME "F:\Tools\android-sdk\.android"  &rem keeps AVD/adb state on F:
+setx JAVA_HOME "%FH_ANDROID_TOOL_ROOT%\jdk\jdk-17.0.21.1+2"
+setx ANDROID_HOME "%FH_ANDROID_TOOL_ROOT%\android-sdk"
+setx ANDROID_SDK_ROOT "%ANDROID_HOME%"
+setx GRADLE_USER_HOME "%FH_ANDROID_TOOL_ROOT%\gradle"
+setx ANDROID_USER_HOME "%ANDROID_HOME%\.android"
 rem add to PATH: %ANDROID_HOME%\platform-tools;%ANDROID_HOME%\cmdline-tools\latest\bin;%JAVA_HOME%\bin
-rem also point ANDROID_AVD_HOME (default under %USERPROFILE%\.android\avd) to F: if AVD disk use matters
+rem set ANDROID_AVD_HOME to an external directory if AVD disk usage should stay outside the user profile
 ```
 
 `ANDROID_HOME`/`JAVA_HOME` are the two variables Expo/Gradle actually require; the rest keep
@@ -92,10 +94,10 @@ versions it requests (see README.md §4) — Gradle installs the NDK on demand i
 |---|---|---|
 | NDK + CMake | `sdkmanager --install "ndk;<version-from-first-prebuild>" "cmake;<version-from-first-prebuild>"` — read the versions from the generated `android/build.gradle` / `android/app/build.gradle` after the first `expo prebuild --clean --platform android` | The versions materialize only at prebuild; upstream CI lets Gradle install the NDK on demand (~2+ GB) |
 | Emulator + system image | `sdkmanager --install "emulator" "system-images;android-36;google_apis;x86_64"` (~1.6 GB) — commands and unblock criteria in [COLD-LAUNCH.md](COLD-LAUNCH.md) §1/§5 | Time-boxed out; also needs WHPX/Hyper-V acceleration check (`emulator -accel-check`) |
-| Node 26.13.1 runtime | Download the official win-x64 zip (`https://nodejs.org/dist/v26.13.1/node-v26.13.1-win-x64.zip`) to `F:\Tools\node`, verify SHA-256 against `https://nodejs.org/dist/v26.13.1/SHASUMS256.txt`, then `pnpm@12.14.0` via `corepack`/`npm i -g pnpm@12.14.0` | The first Gradle build only needs JDK/SDK; the pnpm install of the mobile workspace (GBs, `patches/`, tarballs) belongs to the first build attempt (N1/F1), and this card's downloads were time-boxed |
+| Node 26.13.1 runtime | Download the official win-x64 zip (`https://nodejs.org/dist/v26.13.1/node-v26.13.1-win-x64.zip`) to a directory outside the worktree, verify SHA-256 against `https://nodejs.org/dist/v26.13.1/SHASUMS256.txt`, then `pnpm@12.14.0` via `corepack`/`npm i -g pnpm@12.14.0` | The first Gradle build only needs JDK/SDK; the pnpm install of the mobile workspace (GBs, `patches/`, tarballs) belongs to the first build attempt (N1/F1), and this card's downloads were time-boxed |
 | First Gradle build smoke | `set APP_VARIANT=production&& npx expo prebuild --clean --platform android && cd android && gradlew.bat assembleRelease` with the env from §2 | Requires the project overlay workspace (APP-IDENTITY.md §5) to exist; N0 is inventory/specification only per the card |
 
-## 4. Verification snapshot (this host, this attempt)
+## 4. Historical verification snapshot (original host, this attempt)
 
 ```
 java -version            -> openjdk 17.0.21.1, Temurin-17.0.21.1+2, mixed mode (F:\Tools\jdk\jdk-17.0.21.1+2)

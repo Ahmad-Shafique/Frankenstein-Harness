@@ -1,8 +1,9 @@
 /**
  * U1 helper test suite — plain node, no framework, no install.
  *
- * Run (from the repo root, Node >= 22.18 recommended; this host: F:\Tools\node):
- *   set PATH=F:\Tools\node;%PATH%
+ * Run from the repo root with Node >= 22.18 on PATH. Set NODE to the executable
+ * path when the shell does not expose it under the `node` command:
+ *   node integrations/t3/accessibility/tests/run-tests.mjs
  *   node integrations\t3\accessibility\tests\run-tests.mjs
  *
  * Node >= 22.18 / 23.6+ strips the (erasable-only) TypeScript annotations in

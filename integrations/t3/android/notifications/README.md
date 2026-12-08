@@ -47,7 +47,7 @@ DELIVERY.md                       FCM/relay prerequisites, permission matrix, BL
 ## Tests (this host)
 
 ```bat
-set PATH=F:\Tools\node;%PATH%
+where node
 node integrations\t3\android\notifications\tests\run-tests.mjs
 :: expected: 32 passed, 0 failed (exit 0)
 node integrations\t3\android\notifications\relay-stub\relay-stub-sim.mjs

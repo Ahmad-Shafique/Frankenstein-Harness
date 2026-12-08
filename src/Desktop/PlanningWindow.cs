@@ -8,6 +8,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using Harness.Core;
+using Harness.Desktop;
 using Harness.Infrastructure;
 using Microsoft.Win32;
 
@@ -197,6 +198,7 @@ internal sealed class PlanningWindow : Window
     {
         var preview = new Window { Owner = this, Title = $"Preview {skill.Name}", Width = 510, Height = 430,
             WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        M4NativeTheme.Apply(preview);
         var content = new DockPanel { Margin = new Thickness(16) };
         var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(skill.Markdown)));
         var label = new TextBlock { Text = $"SHA-256 {digest}", TextWrapping = TextWrapping.Wrap };

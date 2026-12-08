@@ -12,33 +12,71 @@ using Harness.Infrastructure;
 
 namespace Harness.Desktop.M4Host;
 
-/// <summary>WebView2 bridge for the existing C1 workspace and the A0 spike messages.</summary>
+/// <summary>
+/// One binding recorded per bridge command, echoed through the coordinator when
+/// it is reachable and kept as a local binding record otherwise.
+/// </summary>
+internal sealed record M4BindingRecord(
+    Guid CommandId,
+    string Kind,
+    string ThreadKey,
+    string Payload,
+    DateTimeOffset RecordedAt,
+    string EchoMode,
+    string? CoordinatorMessage,
+    Guid? CoordinatorRunId);
+
+internal sealed record M4Appearance(
+    string Appearance,
+    string EffectiveTheme,
+    string Canvas,
+    string Surface,
+    string Text,
+    string SecondaryText,
+    string Border,
+    string Accent)
+{
+    public static M4Appearance Default { get; } = new(
+        "system", "light", "#FAF8F4", "#FFFFFF", "#22211F", "#6E6B65", "#E5E1D8", "#C15F3C");
+}
+
+/// <summary>
+/// Shared M4 bridge: routes typed messages from the WebView2 desktop content
+/// to a binding register and an echo (coordinator <c>/status</c> when reachable,
+/// a local binding record when it is not), then acknowledges the page.
+/// <see cref="Restart"/> clears the register, mints a new session id, and
+/// reloads the view to prove recovery.
+/// </summary>
 internal sealed class M4Bridge : IDisposable
 {
+    /// <summary>Local-only virtual host used for mapped desktop UI content.</summary>
     public const string VirtualHostName = "m4host.local";
     public const string OriginPrefix = "https://" + VirtualHostName + "/";
 
     private static readonly JsonSerializerOptions WebViewJson = CreateWebViewJson();
     private readonly string _pipeName;
     private readonly Action<string> _reportStatus;
+    private readonly Action<M4Appearance>? _applyAppearance;
     private readonly ConcurrentDictionary<string, M4BindingRecord> _bindings = new(StringComparer.Ordinal);
     private CoreWebView2? _webview;
     private CancellationTokenSource _sessionLifetime = new();
     private bool _attached;
 
-    private sealed record M4BindingRecord(Guid CommandId, string Kind, string ThreadKey, string Payload,
-        DateTimeOffset RecordedAt, string EchoMode, string? CoordinatorMessage, Guid? CoordinatorRunId);
-
-    public M4Bridge(string pipeName, Action<string> reportStatus)
+    public M4Bridge(string pipeName, Action<string> reportStatus, Action<M4Appearance>? applyAppearance = null)
     {
         _pipeName = pipeName;
         _reportStatus = reportStatus;
+        _applyAppearance = applyAppearance;
     }
 
     public Guid SessionId { get; private set; } = Guid.NewGuid();
     public int RestartCount { get; private set; }
     public int BindingCount => _bindings.Count;
     public string LastEchoMode { get; private set; } = "not exercised";
+
+    public Guid? LastCoordinatorRunId { get; private set; }
+
+    public event EventHandler? HandshakeCompleted;
 
     public void Attach(CoreWebView2 webview)
     {
@@ -68,6 +106,7 @@ internal sealed class M4Bridge : IDisposable
         SessionId = Guid.NewGuid();
         RestartCount++;
         LastEchoMode = "not exercised";
+        LastCoordinatorRunId = null;
         Attach(webview);
         ReportStatus();
         webview.Reload();
@@ -130,6 +169,7 @@ internal sealed class M4Bridge : IDisposable
                             sentAt = ReadSentAt(payload, sentAt),
                         }, session);
                         ReportStatus();
+                        HandshakeCompleted?.Invoke(this, EventArgs.Empty);
                         break;
                     }
                 case "send":
@@ -139,15 +179,20 @@ internal sealed class M4Bridge : IDisposable
                     await HandleSettleAsync(payload, sentAt, session, cancellationToken);
                     break;
                 case "theme":
-                    if (IsCurrent(session, cancellationToken))
+                    {
+                        var appearance = ReadAppearance(payload);
+                        _applyAppearance?.Invoke(appearance);
                         Ack(new
                         {
                             type = "theme-ack",
-                            theme = TryGetString(payload, "theme") ?? "light",
+                            appearance = appearance.Appearance,
+                            effectiveTheme = appearance.EffectiveTheme,
                             bridgeSession = SessionId,
                             sentAt = ReadSentAt(payload, sentAt),
                         }, session);
-                    break;
+                        break;
+                    }
+
                 default:
                     if (TryGetOperation(type) is { } operation)
                         await HandleM4Async(payload, operation, sentAt, session, cancellationToken);
@@ -303,7 +348,9 @@ internal sealed class M4Bridge : IDisposable
         timeout.CancelAfter(TimeSpan.FromSeconds(3));
         try
         {
-            var reply = await FixtureClient.SendAsync(_pipeName, new Command(commandId, "/status"), timeout.Token);
+            var reply = await FixtureClient.SendAsync(
+                _pipeName, new Command(commandId, "/status"), timeout.Token);
+            LastCoordinatorRunId = reply.Run?.Id;
             return ("coordinator", reply.Message, reply.Run?.Id);
         }
         catch (Exception error) when (error is IOException or OperationCanceledException or UnauthorizedAccessException)
@@ -361,8 +408,39 @@ internal sealed class M4Bridge : IDisposable
         payload.TryGetProperty(name, out var element) && element.ValueKind == JsonValueKind.String
             ? element.GetString() : null;
 
-    private static Guid? TryGetGuid(JsonElement payload, string name) =>
-        Guid.TryParse(TryGetString(payload, name), out var parsed) ? parsed : null;
+    private static M4Appearance ReadAppearance(JsonElement payload)
+    {
+        var appearance = TryGetString(payload, "appearance");
+        var effectiveTheme = TryGetString(payload, "effectiveTheme");
+        if (appearance is not ("system" or "light" or "dark") || effectiveTheme is not ("light" or "dark"))
+            throw new InvalidDataException("Appearance must be system/light/dark with an effective light/dark theme.");
+        if (!payload.TryGetProperty("colors", out var colors) || colors.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException("Appearance roles are missing.");
+
+        string Role(string key)
+        {
+            if (!colors.TryGetProperty(key, out var element) || element.ValueKind != JsonValueKind.String ||
+                element.GetString() is not { } value || value.Length != 7 || value[0] != '#')
+            {
+                throw new InvalidDataException($"Appearance role '{key}' must be a six-digit hex color.");
+            }
+            foreach (var digit in value.AsSpan(1))
+            {
+                if (!Uri.IsHexDigit(digit))
+                    throw new InvalidDataException($"Appearance role '{key}' must be a six-digit hex color.");
+            }
+            return value.ToUpperInvariant();
+        }
+
+        return new M4Appearance(appearance, effectiveTheme, Role("canvas"), Role("surface"),
+            Role("text"), Role("secondaryText"), Role("border"), Role("accent"));
+    }
+
+    private static Guid? TryGetGuid(JsonElement payload, string name)
+    {
+        var value = TryGetString(payload, name);
+        return Guid.TryParse(value, out var parsed) ? parsed : null;
+    }
 
     private void ReportStatus() => _reportStatus(
         $"bridge #{RestartCount + 1} · session {SessionId.ToString("N")[..8]} · bindings {BindingCount} · last echo: {LastEchoMode}");

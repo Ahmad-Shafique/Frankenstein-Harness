@@ -1,1 +1,20 @@
-<Project><PropertyGroup><Version>0.1.0-preview.1</Version><RestorePackagesWithLockFile>true</RestorePackagesWithLockFile><NuGetAudit>false</NuGetAudit><TreatWarningsAsErrors>true</TreatWarningsAsErrors><!-- Allows restoring/building src/Desktop (net9.0-windows) on non-Windows hosts. Compiling proves nothing about the WPF UI: all desktop run/visual verification stays PENDING-WINDOWS. --><EnableWindowsTargeting>true</EnableWindowsTargeting></PropertyGroup></Project>
+<Project>
+  <PropertyGroup>
+    <Version>0.1.0-preview.1</Version>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <RestoreLockedMode>true</RestoreLockedMode>
+    <NuGetAudit>true</NuGetAudit>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj/**;bin/**</DefaultItemExcludes>
+    <!-- Only the WPF desktop project needs this on Linux. Setting it globally
+         causes unrelated net9.0 projects to restore the Windows Desktop pack. -->
+    <EnableWindowsTargeting Condition="'$(MSBuildProjectName)' == 'Desktop'">true</EnableWindowsTargeting>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(FH_BUILD_ROOT)' != ''">
+    <BaseOutputPath>$(FH_BUILD_ROOT)/bin/$(MSBuildProjectName)/</BaseOutputPath>
+    <BaseIntermediateOutputPath>$(FH_BUILD_ROOT)/obj/$(MSBuildProjectName)/</BaseIntermediateOutputPath>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and Exists('$(MSBuildProjectDirectory)/packages.win-x64.lock.json')">
+    <NuGetLockFilePath>$(MSBuildProjectDirectory)/packages.win-x64.lock.json</NuGetLockFilePath>
+  </PropertyGroup>
+</Project>

@@ -3,9 +3,9 @@
 Card **N0** inventory of the pinned upstream T3 mobile workspace. All facts below were read
 from the vendor checkout at the verified pin; nothing in the vendor tree was modified.
 
-- **Vendor checkout (READ-ONLY):** `F:\Harnesses\vendor\t3code`
+- **Vendor checkout (READ-ONLY):** `$T3_VENDOR_ROOT`
 - **Verified pin SHA:** `9b6695525cfd2e4a44b29ac9d91ebf2dc7e9d0cb` (matches
-  `docs/MILESTONE-4.md` "T3 Code to use"; verified with `git -C F:\Harnesses\vendor\t3code rev-parse HEAD`)
+  `docs/MILESTONE-4.md` "T3 Code to use"; verified with `git -C "$T3_VENDOR_ROOT" rev-parse HEAD`)
 - **Upstream repo / license:** <https://github.com/pingdotgg/t3code> · MIT
   (`LICENSE` at the pin)
 - **Companion documents:** [APP-IDENTITY.md](APP-IDENTITY.md) · [SIGNING.md](SIGNING.md) ·

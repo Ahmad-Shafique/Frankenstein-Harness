@@ -3,7 +3,6 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { createServer as createNetServer } from "node:net";
-import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -17,19 +16,19 @@ import {
   unusedPort,
   waitFor,
 } from "./harness/cdp-harness.mjs";
+import { createCaptureContext, resolveBrowserExecutable, saveCapture } from "./browser-test-support.mjs";
 
 // M4-05 theme contract: each theme must repaint the thread surface with its own
 // palette, keep the transcript/composer readable (WCAG AA contrast on body text)
 // and preserve the selection and the theme choice across a reload.
 //
-// Browser: Edge by default (Windows); set C1_BROWSER_PATH to run on Linux CI, and
-// C1_BROWSER_NO_SANDBOX=1 where the container cannot use the browser sandbox.
+// Set C1_BROWSER_PATH to select a browser explicitly, and C1_BROWSER_NO_SANDBOX=1
+// where the container cannot use the browser sandbox.
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const uiRoot = path.resolve(testDir, "..");
-const repoRoot = path.resolve(uiRoot, "../../..");
-const captureDir = process.env.C1_CAPTURE_DIR || path.join(repoRoot, "docs", "evidence", "milestone-4", "C1", "06", "captures");
-const browserExe = process.env.C1_BROWSER_PATH || "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
+const captureContext = await createCaptureContext("theme-contract");
+const browserExe = await resolveBrowserExecutable();
 const extraBrowserArgs = process.env.C1_BROWSER_NO_SANDBOX === "1" ? ["--no-sandbox"] : [];
 const captureStage = process.env.C1_CAPTURE_STAGE === "before" ? "before" : "after";
 
@@ -52,10 +51,7 @@ async function evaluate(cdp, expression) {
 }
 
 async function capture(cdp, filePath) {
-  const result = await cdp.send("Page.captureScreenshot", { format: "png", fromSurface: true, captureBeyondViewport: false });
-  const { writeFile, mkdir } = await import("node:fs/promises");
-  await mkdir(path.dirname(filePath), { recursive: true });
-  await writeFile(filePath, Buffer.from(result.data, "base64"));
+  return saveCapture(cdp, captureContext, path.basename(filePath));
 }
 
 // Applies a theme the way the app does and samples the painted surface plus the
@@ -199,7 +195,6 @@ const PAINT_PROBE = [
 ].join("\n");
 
 test("C1 themes repaint independently and keep body text readable", async () => {
-  if (!existsSync(browserExe)) assert.fail(`browser executable not found: ${browserExe}`);
   const profileRoot = path.resolve(tmpdir());
   const profileDir = await mkdtemp(path.join(profileRoot, "c1-theme-"));
   const { server, port } = await startStaticServer();
@@ -217,7 +212,7 @@ test("C1 themes repaint independently and keep body text readable", async () => 
     await waitFor(async () => evaluate(cdp, PAINT_PROBE), "light theme paint");
     await new Promise((resolve) => setTimeout(resolve, 150));
     const lightPaint = await evaluate(cdp, `document.body.getBoundingClientRect().width > 0 && getComputedStyle(document.body).backgroundColor`);
-    await capture(cdp, path.join(captureDir, `theme-light-1240x860-${captureStage}.png`));
+    await capture(cdp, `theme-light-1240x860-${captureStage}.png`);
 
     const dark = await applyTheme(cdp, "dark");
     const darkTypography = await typographyStyles(cdp);
@@ -225,7 +220,7 @@ test("C1 themes repaint independently and keep body text readable", async () => 
     await waitFor(async () => evaluate(cdp, PAINT_PROBE), "dark theme paint");
     await new Promise((resolve) => setTimeout(resolve, 150));
     const darkPaint = await evaluate(cdp, `document.body.getBoundingClientRect().width > 0 && getComputedStyle(document.body).backgroundColor`);
-    await capture(cdp, path.join(captureDir, `theme-dark-1240x860-${captureStage}.png`));
+    await capture(cdp, `theme-dark-1240x860-${captureStage}.png`);
 
     const failures = [];
     if (light.theme !== "light" || dark.theme !== "dark") failures.push("theme switch did not set the root data-theme");
@@ -316,7 +311,7 @@ test("C1 themes repaint independently and keep body text readable", async () => 
     if (!reloadedThread) failures.push("could not select a second thread after reload for the capture");
     else if (reloadedThread.theme !== "dark") failures.push("theme changed when selecting a thread after reload");
     await new Promise((resolve) => setTimeout(resolve, 150));
-    await capture(cdp, path.join(captureDir, `theme-dark-after-reload-1240x860-${captureStage}.png`));
+    await capture(cdp, `theme-dark-after-reload-1240x860-${captureStage}.png`);
 
     assert.deepEqual(failures, [], `theme contract failures:\n- ${failures.join("\n- ")}`);
   } finally {
