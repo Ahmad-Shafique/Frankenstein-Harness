@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using Harness.Core;
@@ -32,6 +33,10 @@ internal static class RemoteAdapterContracts
         VerifyAdapterDrill(Path.Combine(directory, "ssh-drill"), new DeterministicRemoteAdapter("ssh"),
             new RemoteHostTarget("ssh", "ssh:builder@127.0.0.1", "cred:ssh-disposable-ed25519", "/srv/harness-test"), check);
 
+        VerifySshPolicyAndQuoting(Path.Combine(directory, "ssh-arguments"), check);
+        VerifyProcessExecution(Path.Combine(directory, "process-execution"), check);
+        VerifyModelComparisonGitDrain(Path.Combine(directory, "comparison-git-process"), check);
+
         // 2. Real host probes for WSL and SSH fail cleanly with explicit unblock instructions when hosts are absent.
         var wslReal = new WslExecutionAdapter();
         var wslProbe = wslReal.Probe(new RemoteHostTarget("wsl", "wsl:Ubuntu", "cred:wsl-test", "/tmp"));
@@ -54,6 +59,169 @@ internal static class RemoteAdapterContracts
         check(probe.Available, $"live SSH host {endpoint}:{port} is reachable");
         VerifyAdapterDrill(Path.Combine(directory, "live-ssh-journal"), adapter, target, check,
             buildCommand: "F:\\Tools\\dotnet\\dotnet.exe build src\\Core\\Core.csproj --no-restore -m:1 -p:UseSharedCompilation=false");
+    }
+
+    public static async Task RunProcessFixtureAsync(string mode, string pidPath)
+    {
+        await File.WriteAllTextAsync(pidPath, Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        if (mode == "flood")
+        {
+            Console.Error.Write(new string('e', 128 * 1024));
+            Console.Out.Write("stdout-finished");
+            return;
+        }
+        if (mode == "hang")
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan);
+            return;
+        }
+        throw new ArgumentOutOfRangeException(nameof(mode), mode, "Unknown process fixture mode.");
+    }
+
+    private static void VerifyProcessExecution(string directory, Action<bool, string> check)
+    {
+        Directory.CreateDirectory(directory);
+        var executable = Environment.ProcessPath ?? throw new IOException("No current process executable.");
+        var hostedByDotnet = Path.GetFileNameWithoutExtension(executable)
+            .Equals("dotnet", StringComparison.OrdinalIgnoreCase);
+        string[] Arguments(string mode, string pidPath) => hostedByDotnet
+            ? [typeof(RemoteAdapterContracts).Assembly.Location, "--process-fixture", mode, pidPath]
+            : ["--process-fixture", mode, pidPath];
+
+        var floodPidPath = Path.Combine(directory, "flood.pid");
+        (int ExitCode, string Stdout, string Stderr)? floodResult = null;
+        Exception? floodError = null;
+        var floodTask = Task.Run(() => WslExecutionAdapter.RunProcess(executable,
+            Arguments("flood", floodPidPath), TimeSpan.FromSeconds(2)));
+        var floodCompleted = false;
+        try { floodCompleted = floodTask.Wait(TimeSpan.FromSeconds(4)); }
+        catch (AggregateException error) { floodError = error.GetBaseException(); }
+        if (!floodCompleted)
+        {
+            StopChild(floodPidPath);
+            try { floodTask.Wait(TimeSpan.FromSeconds(2)); }
+            catch (AggregateException error) { floodError = error.GetBaseException(); }
+        }
+        else if (floodTask.IsCompletedSuccessfully) floodResult = floodTask.Result;
+        else if (floodTask.Exception != null) floodError = floodTask.Exception.GetBaseException();
+        StopChild(floodPidPath);
+
+        var hangPidPath = Path.Combine(directory, "hang.pid");
+        Exception? timeoutError = null;
+        var timeoutTask = Task.Run(() => WslExecutionAdapter.RunProcess(executable,
+            Arguments("hang", hangPidPath), TimeSpan.FromMilliseconds(400)));
+        var timeoutCompleted = false;
+        try { timeoutCompleted = timeoutTask.Wait(TimeSpan.FromSeconds(4)); }
+        catch (AggregateException error)
+        {
+            timeoutCompleted = timeoutTask.IsCompleted;
+            timeoutError = error.GetBaseException();
+        }
+        if (!timeoutCompleted)
+        {
+            StopChild(hangPidPath);
+            try { timeoutTask.Wait(TimeSpan.FromSeconds(2)); }
+            catch (AggregateException error) { timeoutError = error.GetBaseException(); }
+        }
+        else if (timeoutTask.IsFaulted) timeoutError = timeoutTask.Exception?.GetBaseException();
+        var timedOutChildExited = HasExited(hangPidPath);
+        StopChild(hangPidPath);
+
+        check(floodCompleted && floodError == null && floodResult is { ExitCode: 0 } output &&
+              output.Stdout == "stdout-finished" && output.Stderr.Length > 64 * 1024,
+            "remote process execution drains stdout and stderr concurrently beyond pipe capacity");
+        check(timeoutCompleted && timeoutError is TimeoutException && timedOutChildExited,
+            $"remote process timeout kills the child and reports TimeoutException (completed={timeoutCompleted}, error={timeoutError?.GetType().Name ?? "none"}, exited={timedOutChildExited})");
+    }
+
+    private static void VerifySshPolicyAndQuoting(string directory, Action<bool, string> check)
+    {
+        Directory.CreateDirectory(directory);
+        var knownHostsPath = Path.Combine(directory, "known hosts");
+        File.WriteAllText(knownHostsPath, "");
+        var priorKnownHosts = Environment.GetEnvironmentVariable("HARNESS_SSH_KNOWN_HOSTS");
+        try
+        {
+            Environment.SetEnvironmentVariable("HARNESS_SSH_KNOWN_HOSTS", null);
+            var defaultArguments = new SshExecutionAdapter("ssh").BuildSshArguments(
+                new RemoteHostTarget("ssh", "ssh:builder@example.invalid", "cred:test", "/srv/build"), "echo ok");
+            var defaultIsStrict = defaultArguments.Contains("StrictHostKeyChecking=yes", StringComparer.Ordinal) &&
+                !defaultArguments.Contains("StrictHostKeyChecking=no", StringComparer.Ordinal) &&
+                !defaultArguments.Contains("UserKnownHostsFile=NUL", StringComparer.Ordinal) &&
+                !defaultArguments.Any(argument => argument.StartsWith("UserKnownHostsFile=", StringComparison.Ordinal));
+
+            Environment.SetEnvironmentVariable("HARNESS_SSH_KNOWN_HOSTS", knownHostsPath);
+            var target = new RemoteHostTarget("ssh", "ssh:builder@example.invalid", "cred:test",
+                "/srv/build dir's", Port: 2222, IdentityFile: "/keys/id test");
+            var command = "dotnet build && echo \"$HOME\"";
+            var remote = SshExecutionAdapter.BuildRemoteCommand(command, target.WorkingDirectory);
+            var arguments = new SshExecutionAdapter("ssh").BuildSshArguments(target, remote);
+            var endpointIndex = Array.IndexOf(arguments, "builder@example.invalid");
+            check(defaultIsStrict &&
+                  arguments.Contains("StrictHostKeyChecking=yes", StringComparer.Ordinal) &&
+                  arguments.Contains($"UserKnownHostsFile={knownHostsPath}", StringComparer.Ordinal) &&
+                  endpointIndex > 0 && arguments[endpointIndex - 1] == "--" &&
+                  endpointIndex == arguments.Length - 2 && arguments[^1] == remote &&
+                  remote == "cd -- '/srv/build dir'\\''s' && exec sh -lc 'eval \"$1\"' harness-remote-build 'dotnet build && echo \"$HOME\"'" &&
+                  !remote.Contains("cd /d", StringComparison.Ordinal),
+                "SSH uses strict known-host verification and safely quotes POSIX paths and command arguments");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("HARNESS_SSH_KNOWN_HOSTS", priorKnownHosts);
+        }
+    }
+
+    private static void VerifyModelComparisonGitDrain(string directory, Action<bool, string> check)
+    {
+        Directory.CreateDirectory(directory);
+        var executable = Environment.ProcessPath ?? throw new IOException("No current process executable.");
+        var hostedByDotnet = Path.GetFileNameWithoutExtension(executable)
+            .Equals("dotnet", StringComparison.OrdinalIgnoreCase);
+        var pidPath = Path.Combine(directory, "comparison-git.pid");
+        var arguments = hostedByDotnet
+            ? new[] { typeof(RemoteAdapterContracts).Assembly.Location, "--process-fixture", "flood", pidPath }
+            : new[] { "--process-fixture", "flood", pidPath };
+        Exception? error = null;
+        var task = Task.Run(() => ModelComparisonRunner.RunGitProcess(executable, directory, arguments));
+        var completed = false;
+        try { completed = task.Wait(TimeSpan.FromSeconds(4)); }
+        catch (AggregateException failure) { error = failure.GetBaseException(); }
+        if (!completed)
+        {
+            StopChild(pidPath);
+            try { task.Wait(TimeSpan.FromSeconds(2)); }
+            catch (AggregateException failure) { error = failure.GetBaseException(); }
+        }
+        else if (task.IsFaulted) error = task.Exception?.GetBaseException();
+        StopChild(pidPath);
+        check(completed && error == null,
+            "model-comparison Git execution drains stderr and stdout concurrently beyond pipe capacity");
+    }
+
+    private static bool HasExited(string pidPath)
+    {
+        if (!File.Exists(pidPath)) return false;
+        if (!int.TryParse(File.ReadAllText(pidPath), out var pid)) return false;
+        try
+        {
+            using var child = Process.GetProcessById(pid);
+            return child.HasExited;
+        }
+        catch (ArgumentException) { return true; }
+    }
+
+    private static void StopChild(string pidPath)
+    {
+        if (!File.Exists(pidPath) || !int.TryParse(File.ReadAllText(pidPath), out var pid)) return;
+        try
+        {
+            using var child = Process.GetProcessById(pid);
+            if (!child.HasExited) child.Kill(entireProcessTree: true);
+            child.WaitForExit(2000);
+        }
+        catch (ArgumentException) { }
+        catch (InvalidOperationException) { }
     }
 
     private static void VerifyAdapterDrill(

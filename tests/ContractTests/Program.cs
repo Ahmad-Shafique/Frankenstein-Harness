@@ -11,6 +11,18 @@ try
         return;
     }
 
+    if (args is ["--process-fixture", var processFixtureMode, var processFixturePidPath])
+    {
+        await RemoteAdapterContracts.RunProcessFixtureAsync(processFixtureMode, processFixturePidPath);
+        return;
+    }
+
+    if (args is ["--audit-static"])
+    {
+        AuditStaticContracts.Run(Check);
+        return;
+    }
+
     if (args is ["--extension-host", var extensionDirectory])
     {
         await ExtensionHostContracts.RunAsync(extensionDirectory, Check);
@@ -361,6 +373,8 @@ try
         await ProjectRecoveryContracts.VerifyPublicationInterruptionAsync(repository, directory, Check);
         return;
     }
+
+    AuditStaticContracts.Run(Check);
 
     var catalog = new ModelCatalog();
     var left = new FixtureConnection("left");

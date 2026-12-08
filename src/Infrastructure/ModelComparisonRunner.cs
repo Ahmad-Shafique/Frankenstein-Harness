@@ -102,8 +102,11 @@ public static class ModelComparisonRunner
     }
 
     private static void RunGit(string repository, params string[] arguments)
+        => RunGitProcess("git", repository, arguments);
+
+    internal static void RunGitProcess(string executable, string repository, params string[] arguments)
     {
-        var info = new ProcessStartInfo("git")
+        var info = new ProcessStartInfo(executable)
         {
             WorkingDirectory = repository,
             RedirectStandardOutput = true,
@@ -112,11 +115,12 @@ public static class ModelComparisonRunner
             CreateNoWindow = true
         };
         foreach (var arg in arguments) info.ArgumentList.Add(arg);
-        using var process = Process.Start(info) ?? throw new IOException("Could not start git.");
-        var stdout = process.StandardOutput.ReadToEnd();
-        var stderr = process.StandardError.ReadToEnd();
+        using var process = Process.Start(info) ?? throw new IOException($"Could not start {executable}.");
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
         process.WaitForExit();
+        Task.WhenAll(stdout, stderr).GetAwaiter().GetResult();
         if (process.ExitCode != 0)
-            throw new IOException($"git {string.Join(' ', arguments)} failed: {stderr.Trim()} {stdout.Trim()}");
+            throw new IOException($"git {string.Join(' ', arguments)} failed: {stderr.Result.Trim()} {stdout.Result.Trim()}");
     }
 }

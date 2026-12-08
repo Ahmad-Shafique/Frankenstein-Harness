@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Harness.Core;
 
 public sealed record Command(Guid Id, string Text, ProjectSelection? SelectProject = null, ProjectTextEdit? EditProject = null,
@@ -95,7 +97,11 @@ public sealed record AssistanceSession(Guid Id, Guid RunId, string Tool, string 
     string? TransferRoot = null, string[]? AllowedSendOrigins = null, string? ArtifactDirectory = null,
     string[]? ReferenceLabels = null, int? UiActionCount = null);
 
-public sealed record ClientSession(Guid Id, string Device, string Token, bool Revoked, DateTimeOffset RegisteredAt);
+public sealed record ClientSession(Guid Id, string Device, string TokenHash, bool Revoked, DateTimeOffset RegisteredAt)
+{
+    [JsonIgnore]
+    public string Token { get; init; } = "";
+}
 
 public sealed record ClientEventPage(RunEvent[] Events, int Cursor);
 

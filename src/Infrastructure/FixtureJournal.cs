@@ -1,11 +1,14 @@
 ﻿using System.Text.Json;
 using System.Text;
+using System.Security.Cryptography;
+using System.Text.Json.Nodes;
 using Harness.Core;
 
 namespace Harness.Infrastructure;
 
 public sealed class FixtureJournal
 {
+    private const string SimulatedComparisonMarker = "SIMULATED — fixture-only data; no model calls were made.";
     public sealed record State(FixtureRun? Run, Dictionary<Guid, Reply> Receipts, ModelAttempt[]? Attempts = null,
         Dictionary<string, ModelBinding>? Bindings = null, ToolAction[]? Actions = null, PlannedTask[]? Plan = null, VerifiedIntegration? FinalIntegration = null, bool FinalPublished = false, TokenBudget? TokenBudget = null, int WorkerLimit = 2, ProjectContext? Project = null,
         Dictionary<string, ProjectModelProfile>? Profiles = null, ProviderConnection[]? Providers = null,
@@ -88,10 +91,23 @@ public sealed class FixtureJournal
         this.coding = coding;
         Directory.CreateDirectory(directory);
         path = Path.Combine(directory, "fixture.json");
-        state = File.Exists(path)
-            ? JsonSerializer.Deserialize<State>(File.ReadAllBytes(path))
-                ?? throw new InvalidDataException("Empty fixture journal.")
-            : new(null, []);
+        if (File.Exists(path))
+        {
+            var raw = File.ReadAllBytes(path);
+            var migrated = MigrateLegacyClientTokens(raw);
+            if (!raw.AsSpan().SequenceEqual(migrated))
+            {
+                // Remove legacy plaintext bearer tokens from disk immediately, not only
+                // on the next mutation.
+                AtomicJsonFile.Write(path, migrated);
+            }
+            state = JsonSerializer.Deserialize<State>(migrated)
+                ?? throw new InvalidDataException("Empty fixture journal.");
+        }
+        else
+        {
+            state = new(null, []);
+        }
     }
 
     public Reply? FindReceipt(Guid id)
@@ -423,6 +439,8 @@ public sealed class FixtureJournal
                 return InspectDecisions(text, run);
             if (text == "/activity")
                 return InspectDesktopActivity(run);
+            if (text == "/compare-fixture" || text.StartsWith("/compare-fixture ", StringComparison.Ordinal))
+                return CompareFixtureCommand(command.Id, text, run);
             if (text == "/compare" || text.StartsWith("/compare ", StringComparison.Ordinal))
                 return CompareCommand(command.Id, text, run);
             if (text == "/workflows")
@@ -3939,8 +3957,8 @@ public sealed class FixtureJournal
         {
             if ((state.Clients ?? []).Any(client => client.Device == device && !client.Revoked))
                 throw new InvalidOperationException($"Client '{device}' is already registered.");
-            var session = new ClientSession(Guid.NewGuid(), device,
-                Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)),
+            var rawToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+            var session = new ClientSession(Guid.NewGuid(), device, HashClientToken(rawToken),
                 false, DateTimeOffset.UtcNow);
             Save(state with
             {
@@ -3948,7 +3966,7 @@ public sealed class FixtureJournal
                 Run = state.Run == null ? null : Append(state.Run, "Client registered",
                     $"{session.Device} on {FixtureProtocol.ClientProtocol}", messageId: session.Id)
             });
-            return session;
+            return session with { Token = rawToken };
         }
     }
 
@@ -3972,10 +3990,42 @@ public sealed class FixtureJournal
 
     private ClientSession ClientForToken(string token)
     {
-        var session = (state.Clients ?? []).SingleOrDefault(client => client.Token == token)
+        var presentedHash = SHA256.HashData(Encoding.UTF8.GetBytes(token));
+        var session = (state.Clients ?? []).SingleOrDefault(client => FixedTimeTokenHashEquals(client.TokenHash, presentedHash))
             ?? throw new InvalidOperationException("Unknown client token.");
         if (session.Revoked) throw new InvalidOperationException("This device's access was revoked.");
         return session;
+    }
+
+    private static bool FixedTimeTokenHashEquals(string storedHash, byte[] presentedHash)
+    {
+        try
+        {
+            var storedBytes = Convert.FromHexString(storedHash);
+            return storedBytes.Length == presentedHash.Length &&
+                   CryptographicOperations.FixedTimeEquals(storedBytes, presentedHash);
+        }
+        catch (FormatException) { return false; }
+    }
+
+    private static string HashClientToken(string token) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
+
+    private static byte[] MigrateLegacyClientTokens(byte[] json)
+    {
+        var root = JsonNode.Parse(json);
+        if (root?["Clients"] is not JsonArray clients) return json;
+        var changed = false;
+        foreach (var client in clients.OfType<JsonObject>())
+        {
+            if (client["Token"] is not JsonValue tokenValue || !tokenValue.TryGetValue<string>(out var rawToken) ||
+                string.IsNullOrEmpty(rawToken))
+                continue;
+            client["TokenHash"] = HashClientToken(rawToken);
+            client.Remove("Token");
+            changed = true;
+        }
+        return changed ? Encoding.UTF8.GetBytes(root.ToJsonString()) : json;
     }
 
     /// <summary>Replays run events after a client's saved cursor; the new cursor is the run's event count.</summary>
@@ -4397,19 +4447,48 @@ public sealed class FixtureJournal
         {
             var latest = (state.Comparisons ?? []).LastOrDefault();
             return latest == null
-                ? new("No model comparison recorded. Use /compare <connectionA>/<modelA> <connectionB>/<modelB> [trials] [token-cap].", run)
-                : new(latest.FormatText(), run, Comparison: latest);
+                ? new("No model comparison recorded. A live comparison is unavailable.", run)
+                : FormatSimulatedComparison(latest, run);
         }
+
+        return new("A live comparison is unavailable. This command does not run fixture simulations.", run);
+    }
+
+    private Reply CompareFixtureCommand(Guid commandId, string text, FixtureRun? run)
+    {
+        if (!string.Equals(Environment.GetEnvironmentVariable("HARNESS_FIXTURE_COMPARE"), "1", StringComparison.Ordinal))
+            return new("SIMULATED fixture-only comparison is disabled; set HARNESS_FIXTURE_COMPARE=1 to enable this test path.", run);
+        return RunFixtureComparison(commandId, text, run);
+    }
+
+    private static ComparisonReport MarkComparisonSimulated(ComparisonReport report)
+    {
+        const string prefix = "SIMULATED fixture-only";
+        var name = report.Spec.Name.StartsWith(prefix, StringComparison.Ordinal)
+            ? report.Spec.Name
+            : $"{prefix} · {report.Spec.Name}";
+        return report with { Spec = report.Spec with { Name = name } };
+    }
+
+    private static Reply FormatSimulatedComparison(ComparisonReport report, FixtureRun? run)
+    {
+        var simulated = MarkComparisonSimulated(report);
+        return new($"{SimulatedComparisonMarker}{Environment.NewLine}{simulated.FormatText()}", run,
+            Comparison: simulated);
+    }
+
+    private Reply RunFixtureComparison(Guid commandId, string text, FixtureRun? run)
+    {
 
         var parts = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length is < 3 or > 5)
-            return new("Use /compare <connectionA>/<modelA> <connectionB>/<modelB> [trials] [token-cap].", run);
+            return new("Use /compare-fixture <connectionA>/<modelA> <connectionB>/<modelB> [trials] [token-cap].", run);
 
         var available = Routes();
         var routeA = available.FirstOrDefault(r => $"{r.ConnectionId}/{r.ModelId}" == parts[1]);
         var routeB = available.FirstOrDefault(r => $"{r.ConnectionId}/{r.ModelId}" == parts[2]);
         if (routeA == null || routeB == null || routeA == routeB)
-            return new("Choose two distinct configured model routes from /models for /compare.", run);
+            return new("Choose two distinct configured model routes from /models for /compare-fixture.", run);
 
         var trialsPerRoute = 2;
         if (parts.Length >= 4 && (!int.TryParse(parts[3], System.Globalization.NumberStyles.None,
@@ -4423,7 +4502,7 @@ public sealed class FixtureJournal
 
         var project = state.Project;
         if (project == null)
-            return new("Select a Git project first before running /compare.", run);
+            return new("Select a Git project first before running /compare-fixture.", run);
 
         var spec = new ComparisonSpec(
             Name: $"compare-{routeA.ConnectionId}-vs-{routeB.ConnectionId}",
@@ -4439,7 +4518,8 @@ public sealed class FixtureJournal
         ComparisonReport report;
         try
         {
-            report = ModelComparisonRunner.Run(spec, scratch, reserveTokensPerTrial: 500, (route, trialIndex, worktree) =>
+            report = MarkComparisonSimulated(ModelComparisonRunner.Run(spec, scratch, reserveTokensPerTrial: 500,
+                (route, trialIndex, worktree) =>
             {
                 var price = CurrentPrice(route);
                 var hasFixture = File.Exists(Path.Combine(worktree, "people.csv")) || Directory.Exists(worktree);
@@ -4457,7 +4537,7 @@ public sealed class FixtureJournal
                     Currency: price?.Currency ?? "USD",
                     PricingProvenance: provenance,
                     FailureReason: accepted ? null : "simulated trial rejection");
-            });
+            }));
         }
         finally
         {
@@ -4467,7 +4547,8 @@ public sealed class FixtureJournal
         var updatedRun = run == null
             ? null
             : Append(run, "Model comparison recorded", $"{report.Spec.Name} · {report.Trials.Length} trials · leader {report.Leader}");
-        var reply = new Reply(report.FormatText(), updatedRun, Comparison: report);
+        var reply = new Reply($"{SimulatedComparisonMarker}{Environment.NewLine}{report.FormatText()}", updatedRun,
+            Comparison: report);
         Save(state with
         {
             Run = updatedRun,

@@ -24,6 +24,7 @@ internal static class ExtensionHostContracts
             if (mode == "crash") Environment.Exit(7);
             var text = request.Arguments?["text"]?.GetValue<string>() ?? "";
             var contributionId = request.Arguments?["contributionId"]?.GetValue<string>() ?? "";
+            var maxOutputTokens = request.Arguments?["maxOutputTokens"]?.GetValue<int>() ?? 0;
             if (request.Method == "initialize")
                 return new { protocol = mode == "badprotocol" ? "HarnessExtension/2" : ExtensionWire.Protocol,
                     apiVersion = mode == "badversion" ? "2.0" : "1.0" };
@@ -39,8 +40,15 @@ internal static class ExtensionHostContracts
             {
                 "command.execute" => new { message = $"echo: {text}" },
                 "provider.list" => new { models = new[] { new { id = "echo-model", displayName = "Echo model",
-                    contextWindow = 8192, maxOutputTokens = 1024 } } },
-                "provider.turn" => new { text = "echo reply", requestId = Guid.NewGuid().ToString("N") },
+                    contextWindow = 8192, maxOutputTokens = 23 } } },
+                "provider.turn" => new { text = maxOutputTokens switch
+                    {
+                        1 => "x",
+                        16 => "echo reply",
+                        23 => "extension answer uses multiple tokens",
+                        4096 => "fallback answer",
+                        _ => $"unexpected output cap {maxOutputTokens}"
+                    }, requestId = Guid.NewGuid().ToString("N") },
                 "skill.list" => new[] { new { id = "planning-tools.plan", name = "CSV planning",
                     description = "Choose bounded, verifiable tasks." } },
                 "skill.read" => new { markdown = contributionId == "planning-tools.plan" ? ExtensionSkillMarkdown : "" },
@@ -296,9 +304,19 @@ internal static class ExtensionHostContracts
         var provider = factories.Create(connection, new ProviderFactoryContext(new HttpClient(), _ => throw new InvalidOperationException("No credential expected.")));
         var listed = await provider.ListAsync(null, default);
         var turn = await ((IBoundedModelConnection)provider).TurnBoundedAsync("echo-model", "hi", 16, default);
+        var standardTurn = await provider.TurnAsync("echo-model", "multi-token", default);
         check(listed.Models.Single().Route == new ModelRoute("echo-connection", "echo-model") &&
-            listed.Models.Single().MaxOutputTokens == 1024 && turn.Text == "echo reply",
-            "an extension provider serves model discovery and bounded turns through the shared model contract");
+            listed.Models.Single().MaxOutputTokens == 23 && turn.Text == "echo reply" &&
+            standardTurn.Text == "extension answer uses multiple tokens",
+            "an extension provider honors advertised output limits and returns a multi-token TurnAsync answer");
+
+        using (var fallbackProcess = new ExtensionProcess("echo", ProcessPath, Endpoint("echo", log), null, short_))
+        {
+            var fallbackConnection = new ExtensionModelConnection("echo-fallback", fallbackProcess);
+            var fallbackTurn = await fallbackConnection.TurnAsync("echo-model", "default-cap", default);
+            check(fallbackTurn.Text == "fallback answer",
+                "an extension provider uses the named default output limit before model capabilities are listed");
+        }
 
         var providerSetup = await providerCommands.ExecuteAsync(new(Guid.NewGuid(), "/provider add echo echo-route unused"), default);
         var configuredModels = journal.Execute(new(Guid.NewGuid(), "/models")).Models ?? [];

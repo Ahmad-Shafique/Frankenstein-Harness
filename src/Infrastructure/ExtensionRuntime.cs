@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -9,7 +10,9 @@ namespace Harness.Infrastructure;
 /// <summary>A provider connection served by an extension process. It never holds a credential.</summary>
 public sealed class ExtensionModelConnection(string id, ExtensionProcess process) : IBoundedModelConnection
 {
+    private const int DefaultMaxOutputTokens = 4096;
     private sealed record ListedModel(string Id, string DisplayName, long? ContextWindow, long? MaxOutputTokens);
+    private readonly ConcurrentDictionary<string, int> advertisedOutputLimits = new(StringComparer.Ordinal);
 
     public string Id => id;
 
@@ -20,12 +23,24 @@ public sealed class ExtensionModelConnection(string id, ExtensionProcess process
         var models = (await process.CallAsync("provider.list", new { connectionId = id }, cancellationToken))["models"]
             ?.Deserialize<List<ListedModel>>(ExtensionWire.Json) ?? [];
         if (models.Count == 0) throw new InvalidDataException($"Extension provider '{id}' advertised no models.");
+        foreach (var model in models)
+        {
+            if (model.MaxOutputTokens is > 0 and <= int.MaxValue)
+                advertisedOutputLimits[model.Id] = (int)model.MaxOutputTokens.Value;
+            else
+                advertisedOutputLimits.TryRemove(model.Id, out _);
+        }
         return new(models.Select(model => new ModelEntry(new ModelRoute(id, model.Id), model.DisplayName,
             model.ContextWindow, model.MaxOutputTokens)).ToArray(), null);
     }
 
-    public Task<ModelTurn> TurnAsync(string modelId, string input, CancellationToken cancellationToken) =>
-        TurnBoundedAsync(modelId, input, 1, cancellationToken);
+    public Task<ModelTurn> TurnAsync(string modelId, string input, CancellationToken cancellationToken)
+    {
+        var maxOutputTokens = advertisedOutputLimits.TryGetValue(modelId, out var advertised)
+            ? advertised
+            : DefaultMaxOutputTokens;
+        return TurnBoundedAsync(modelId, input, maxOutputTokens, cancellationToken);
+    }
 
     public async Task<ModelTurn> TurnBoundedAsync(string modelId, string input, int maxOutputTokens, CancellationToken cancellationToken)
     {

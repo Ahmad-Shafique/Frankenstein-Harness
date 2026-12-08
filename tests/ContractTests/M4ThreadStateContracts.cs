@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Json;
 using Harness.Coordinator.M4.Threads;
 using Harness.Core;
 using Harness.Core.M4.Contracts;
@@ -46,11 +47,13 @@ internal static class M4ThreadStateContracts
 
         try
         {
+            VerifyAtomicJsonFile(Path.Combine(workRoot, "atomic-json"), check);
             VerifyLegacyActiveAndArchiveMigration(Path.Combine(workRoot, "legacy-migration"), check);
             VerifyInterruptedMigrationRetry(Path.Combine(workRoot, "interrupted-migration"), check);
             VerifyConcurrentThreadsAndIsolation(Path.Combine(workRoot, "concurrent-threads"), check);
             VerifyUpstreamAutoSettleHoldAndPersistence(Path.Combine(workRoot, "upstream-hold"), check);
             VerifyApprovalSurvivesSettlingDistinctResult(Path.Combine(workRoot, "approval-survives"), check);
+            VerifyAuthorizationDenialsUndoExpiryAndClientBinding(Path.Combine(workRoot, "authorization-and-undo"), check);
             VerifyK0ReviewVectorsAgainstRealCoordinator(Path.Combine(workRoot, "k0-review"), fixtureRoot, check);
             VerifyK0IdempotencyVectorsAgainstRealCoordinator(Path.Combine(workRoot, "k0-idempotency"), fixtureRoot, check);
             VerifyK0CursorVectorsAgainstRealCoordinator(Path.Combine(workRoot, "k0-cursor"), fixtureRoot, check);
@@ -63,6 +66,18 @@ internal static class M4ThreadStateContracts
                 try { Directory.Delete(workRoot, recursive: true); } catch { }
             }
         }
+    }
+
+    private static void VerifyAtomicJsonFile(string directory, Action<bool, string> check)
+    {
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, "document.json");
+        AtomicJsonFile.WriteText(path, "{\"revision\":7,\"status\":\"saved\"}");
+        using var document = JsonDocument.Parse(File.ReadAllBytes(path));
+        check(document.RootElement.GetProperty("revision").GetInt32() == 7 &&
+              document.RootElement.GetProperty("status").GetString() == "saved" &&
+              Directory.GetFiles(directory).SequenceEqual([path]),
+            "b1 atomic JSON file round-trips valid JSON and leaves no temporary file");
     }
 
     private static void VerifyLegacyActiveAndArchiveMigration(string root, Action<bool, string> check)
@@ -124,7 +139,10 @@ internal static class M4ThreadStateContracts
             var writeRefused = coordinator.SubmitTurn(key, OwnerDesktop, $"cmd-write-{archivedId:N}", "mutate archive");
             check(writeRefused.Receipt.Outcome == M4CommandOutcome.RejectedUnavailable &&
                   writeRefused.Receipt.ReasonCode == "legacy_read_only" &&
-                  !writeRefused.Receipt.EffectApplied,
+                  !writeRefused.Receipt.EffectApplied &&
+                  writeRefused.Projection == null &&
+                  writeRefused.Receipt.ResultingGroup == null &&
+                  writeRefused.Receipt.ResultingCursor == null,
                 $"b1 archived legacy run {archivedId:D} refuses writes with legacy_read_only");
         }
 
@@ -405,6 +423,76 @@ internal static class M4ThreadStateContracts
             "b1 denying a decision keeps the denial visible in needs_attention for review");
     }
 
+    private static void VerifyAuthorizationDenialsUndoExpiryAndClientBinding(string root, Action<bool, string> check)
+    {
+        var t0 = new DateTimeOffset(2026, 12, 4, 18, 30, 0, TimeSpan.Zero);
+        var key = new M4ThreadKey(EnvStudio, "thread-denial-expiry");
+        var store = new M4ThreadStore(root, EnvStudio, OwnerAccount);
+        var coord = new M4ThreadCoordinator(store, () => t0);
+        coord.CreateOrBindThread(key, "F:/work/authorization", "Authorization and undo expiry",
+            new M4ExecutionSegmentBinding("seg-auth", "inst-codex", M4HarnessKind.Codex, "codex-acct",
+                M4SessionOwnership.Managed, "native-auth", "turn-auth-1", "codex-standard", 0, 0),
+            startWorking: true, createdAt: t0);
+
+        var revoked = coord.SubmitTurn(key, RevokedViewer, "cmd-denied-revoked", "should not reveal thread state",
+            timestamp: t0.AddSeconds(1));
+        var foreignActor = new M4ActorContext("acct-foreign", "client-foreign", "Foreign device", null, false);
+        var foreign = coord.SubmitTurn(key, foreignActor, "cmd-denied-account", "should not reveal thread state",
+            timestamp: t0.AddSeconds(2));
+        check(revoked.Receipt is { Outcome: M4CommandOutcome.RejectedDenied, ReasonCode: "viewer_revoked",
+                ResultingGroup: null, ResultingCursor: null } && revoked.Projection == null &&
+              foreign.Receipt is { Outcome: M4CommandOutcome.RejectedDenied, ReasonCode: "account_mismatch",
+                ResultingGroup: null, ResultingCursor: null } && foreign.Projection == null,
+            "b1 revoked-viewer and account-mismatch denials expose no projection, group, or cursor");
+
+        coord.RecordCompletion(key, OwnerDesktop, "cmd-auth-completion",
+            new M4CompletionRecord("comp-auth-expiry", key, "seg-auth", "turn-auth-1", true,
+                M4TerminalStatus.Completed, t0.AddSeconds(5), "Ready for review", 1, 0, 1),
+            timestamp: t0.AddSeconds(5));
+        var settled = coord.MarkReviewedAndSettle(key, OwnerDesktop, "cmd-auth-settle", "comp-auth-expiry",
+            settlementIdOverride: "stl-auth-expiry", timestamp: t0.AddSeconds(10));
+        var cursorAtSettlement = settled.Receipt.ResultingCursor;
+        var expiredUndo = coord.UndoSettlement(key, OwnerDesktop, "cmd-auth-expired-undo", "stl-auth-expiry",
+            targetCompletionId: "comp-auth-expiry", timestamp: t0.AddSeconds(26));
+        var persistedAfterExpiry = store.Find(key);
+        check(expiredUndo.Receipt.Outcome == M4CommandOutcome.RejectedStale &&
+              expiredUndo.Receipt.ReasonCode == "undo_expired" && !expiredUndo.Receipt.EffectApplied &&
+              expiredUndo.Receipt.ResultingCursor == cursorAtSettlement &&
+              persistedAfterExpiry is { CurrentCursor: var currentCursor,
+                  ActiveSettlement: { UndoneAt: null }, ReviewedCompletionId: "comp-auth-expiry" } &&
+              currentCursor == cursorAtSettlement,
+            "b1 undo after its 15-second window is rejected as undo_expired with no state effect");
+
+        var environmentRoot = Path.Combine(root, "environment-client-binding");
+        var environments = new M4EnvironmentRegistry(environmentRoot);
+        environments.EnrollHost(new M4EnrollHostRequest(
+            EnvironmentId: EnvLaptop,
+            FriendlyName: "Client binding host",
+            OwnerAccountId: OwnerAccount,
+            EnrollmentSecret: "client-binding-host-secret",
+            EnrolledAt: t0));
+        var registered = environments.RegisterViewer(new M4ViewerRegistrationRequest(
+            EnvironmentId: EnvLaptop,
+            AccountId: OwnerAccount,
+            ClientId: OwnerDesktop.ClientId,
+            DeviceLabel: OwnerDesktop.DeviceLabel,
+            RequestedAt: t0.AddSeconds(1)));
+        var authorized = environments.AuthorizeActor(EnvLaptop, OwnerAccount, OwnerDesktop.ClientId,
+            OwnerDesktop.DeviceLabel, registered.RawViewerToken);
+        var mismatched = environments.DispatchCommand(new M4CommandEnvelope(
+            ContractVersion: M4ContractVersion.Current,
+            CommandId: "cmd-client-mismatch",
+            ThreadKey: new M4ThreadKey(EnvLaptop, "thread-client-binding"),
+            Actor: authorized.Actor! with { ClientId = "client-spoofed" },
+            Kind: M4CommandKind.SubmitTurn,
+            IssuedAt: t0.AddSeconds(2)), "rcpt-client-mismatch");
+        check(authorized.Allowed &&
+              mismatched.Receipt is { Outcome: M4CommandOutcome.RejectedDenied, ReasonCode: "client_mismatch",
+                  EffectApplied: false, ResultingGroup: null, ResultingCursor: null } &&
+              mismatched.HostLastConfirmedAt is null,
+            "b1 a viewer token cannot dispatch as another ClientId and the denial exposes no environment or thread state");
+    }
+
     private static void VerifyK0ReviewVectorsAgainstRealCoordinator(string root, string fixtureRoot, Action<bool, string> check)
     {
         foreach (var caseName in new[] { "active", "completion", "stale", "duplicate", "denied" })
@@ -450,22 +538,29 @@ internal static class M4ThreadStateContracts
                     _ => throw new InvalidDataException($"Unknown review actionType: {step.ActionType}")
                 };
 
-                var proj = res.Projection!;
-                var actual = new M4ReviewStepExpectation(
-                    StepId: step.StepId,
-                    Outcome: res.Receipt.Outcome,
-                    Deduplicated: res.Receipt.Deduplicated,
-                    EffectApplied: res.Receipt.EffectApplied,
-                    ResultingGroup: proj.Group,
-                    ResultingAttentionReason: proj.AttentionReason,
-                    ResultingPendingReview: proj.PendingReview,
-                    ResultingPendingReviewCount: proj.PendingReviewCount,
-                    ResultingReviewedCompletionId: proj.ReviewedCompletionId,
-                    RestartsNativeWork: res.RestartsNativeWork,
-                    ExpectedReceiptId: res.Receipt.ReceiptId,
-                    ReasonCode: res.Receipt.ReasonCode);
+                var matches = res.Projection == null
+                    ? res.Receipt.Outcome == expected.Outcome &&
+                      res.Receipt.Deduplicated == expected.Deduplicated &&
+                      res.Receipt.EffectApplied == expected.EffectApplied &&
+                      res.RestartsNativeWork == expected.RestartsNativeWork &&
+                      res.Receipt.ReceiptId == expected.ExpectedReceiptId &&
+                      res.Receipt.ReasonCode == expected.ReasonCode &&
+                      res.Receipt.ResultingGroup == null && res.Receipt.ResultingCursor == null
+                    : M4CanonicalJson.Serialize(new M4ReviewStepExpectation(
+                        StepId: step.StepId,
+                        Outcome: res.Receipt.Outcome,
+                        Deduplicated: res.Receipt.Deduplicated,
+                        EffectApplied: res.Receipt.EffectApplied,
+                        ResultingGroup: res.Projection.Group,
+                        ResultingAttentionReason: res.Projection.AttentionReason,
+                        ResultingPendingReview: res.Projection.PendingReview,
+                        ResultingPendingReviewCount: res.Projection.PendingReviewCount,
+                        ResultingReviewedCompletionId: res.Projection.ReviewedCompletionId,
+                        RestartsNativeWork: res.RestartsNativeWork,
+                        ExpectedReceiptId: res.Receipt.ReceiptId,
+                        ReasonCode: res.Receipt.ReasonCode)) == M4CanonicalJson.Serialize(expected);
 
-                check(M4CanonicalJson.Serialize(actual) == M4CanonicalJson.Serialize(expected),
+                check(matches,
                     $"b1 K0 review vector passes on persisted coordinator: review/{caseName}#{step.StepId}");
             }
         }
@@ -522,8 +617,10 @@ internal static class M4ThreadStateContracts
                   res.Receipt.ReceiptId == expected.ExpectedReceiptId &&
                   res.Receipt.Deduplicated == expected.Deduplicated &&
                   res.Receipt.EffectApplied == expected.EffectApplied &&
-                  res.Receipt.ResultingGroup == expected.ResultingGroup &&
-                  res.Receipt.ResultingCursor == expected.ResultingCursor &&
+                  (res.Receipt.Outcome == M4CommandOutcome.RejectedDenied
+                      ? res.Projection == null && res.Receipt.ResultingGroup == null && res.Receipt.ResultingCursor == null
+                      : res.Receipt.ResultingGroup == expected.ResultingGroup &&
+                        res.Receipt.ResultingCursor == expected.ResultingCursor) &&
                   res.Receipt.ReasonCode == expected.ReasonCode,
                 $"b1 K0 idempotency vector passes on persisted coordinator: idempotency/{caseName}");
         }

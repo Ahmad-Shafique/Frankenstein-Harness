@@ -227,18 +227,37 @@ internal static class WorkflowContracts
               zeroReport.Summaries.All(s => s.AcceptedCount == 0 && s.CostPerAcceptedDisplay.Contains("N/A (0 accepted)", StringComparison.Ordinal)),
             "zero accepted trials report N/A cost per accepted and prevent a fast failed run from winning");
 
-        // Persist through /compare command and survive journal reopen!
+        // The fabricated fixture path must be opt-in and visibly labelled as a simulation.
         var journalDir = Path.Combine(directory, "journal");
         var journal = new FixtureJournal(journalDir, coding: true);
         journal.SetCatalog([routeA, routeB]);
         journal.Execute(new(Guid.NewGuid(), "", SelectProject: new(repo, "HEAD")), new ProjectContext(repo, baseCommit, false));
-        var compareReply = journal.Execute(new(Guid.NewGuid(), $"/compare {routeA.ConnectionId}/{routeA.ModelId} {routeB.ConnectionId}/{routeB.ModelId} 2 2500"));
-        var reopened = new FixtureJournal(journalDir, coding: true);
-        var inspectReply = reopened.Execute(new(Guid.NewGuid(), "/compare"));
-        check(compareReply.Comparison != null && inspectReply.Comparison != null &&
-              inspectReply.Comparison.Id == compareReply.Comparison.Id &&
-              inspectReply.Message.Contains("cost/accepted", StringComparison.Ordinal),
-            "/compare runs two configured routes on the selected project and persists across reopen");
+        var priorFixtureCompareFlag = Environment.GetEnvironmentVariable("HARNESS_FIXTURE_COMPARE");
+        try
+        {
+            Environment.SetEnvironmentVariable("HARNESS_FIXTURE_COMPARE", null);
+            var productionCompare = journal.Execute(new(Guid.NewGuid(),
+                $"/compare {routeA.ConnectionId}/{routeA.ModelId} {routeB.ConnectionId}/{routeB.ModelId} 2 2500"));
+            check(productionCompare.Comparison == null &&
+                  productionCompare.Message.Contains("live comparison is unavailable", StringComparison.OrdinalIgnoreCase),
+                "production /compare does not run or expose fabricated fixture metrics");
+
+            Environment.SetEnvironmentVariable("HARNESS_FIXTURE_COMPARE", "1");
+            var compareReply = journal.Execute(new(Guid.NewGuid(),
+                $"/compare-fixture {routeA.ConnectionId}/{routeA.ModelId} {routeB.ConnectionId}/{routeB.ModelId} 2 2500"));
+            var reopened = new FixtureJournal(journalDir, coding: true);
+            var inspectReply = reopened.Execute(new(Guid.NewGuid(), "/compare"));
+            check(compareReply.Comparison != null && inspectReply.Comparison != null &&
+                  inspectReply.Comparison.Id == compareReply.Comparison.Id &&
+                  compareReply.Message.StartsWith("SIMULATED", StringComparison.Ordinal) &&
+                  inspectReply.Message.StartsWith("SIMULATED", StringComparison.Ordinal) &&
+                  inspectReply.Message.Contains("cost/accepted", StringComparison.Ordinal),
+                "/compare-fixture runs only with its test flag and persists an explicitly SIMULATED report across reopen");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("HARNESS_FIXTURE_COMPARE", priorFixtureCompareFlag);
+        }
     }
 
     private static string RunGit(string directory, params string[] args)
