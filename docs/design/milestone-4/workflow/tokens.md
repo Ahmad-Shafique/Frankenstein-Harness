@@ -22,9 +22,12 @@ and diff colors, text labels for status.**
 | `--ch-bubble-user` | `#EFEAE1` | `#3B3C38` | Compact right-aligned user bubble. ChatGPT 043 reference is `#F5F5F5` on `#FFFFFF`; warmed here to sit on the paper canvas. Verify against packaged capture. |
 | `--ch-text` | `#22211F` | `#F0EFED` | Primary text: body, titles, buttons. |
 | `--ch-text-secondary` | `#6E6B65` | `#A9A7A1` | Reason lines, captions, placeholder, route lines, status text labels. |
-| `--ch-text-muted` | `#98948C` | `#7F7D77` | Quietest text: empty-state graphic, disabled labels, timestamps. |
+| `--ch-text-muted` | `#76716A` | `#9A9892` | Quietest text: empty-state graphic, disabled labels, timestamps. Tuned to ≥ 4.5:1 on canvas and surface. |
 | `--ch-text-on-accent` | `#FFFFFF` | `#FFFFFF` | Text/icons on clay fills. |
-| `--ch-accent` | `#C15F3C` | `#D97757` | **Clay. Decision, focus, selection — nothing else.** Primary review button, approval card label/wash, selected checkmark, focus ring, needs-attention dot. |
+| `--ch-accent-ink` | `#994524` | `#E69377` | Clay text/icons on `--ch-accent-soft`; tuned to ≥ 4.5:1. |
+| `--ch-accent-fill` | `#A94F30` | `#A94F30` | Filled primary button background with `--ch-text-on-accent` (5.46:1). |
+| `--ch-accent-fill-pressed` | `#8F4127` | `#8F4127` | Pressed filled button (7.11:1 with white). |
+| `--ch-accent` | `#C15F3C` | `#D97757` | **Clay. Decision, focus, selection — nothing else.** Focus ring, selected checkmark, needs-attention dot, accent wash base. |
 | `--ch-accent-pressed` | `#A94F30` | `#C4683F` | Pressed state of accent fills. |
 | `--ch-accent-soft` | `#F2DDD3` | `#46332B` | Accent wash (~15% accent over canvas): approval card, Undo chip, selected model row tint. |
 | `--ch-hairline` | `#E5E1D8` | `#3B3C37` | 1 px borders: row separators, chip outlines, divider hairlines. |
@@ -60,7 +63,9 @@ Added/deleted lines are always distinguished **by sign and color together** (Cha
 
 - `--ch-text` on `--ch-canvas` and on `--ch-surface` ≥ 7:1 in both themes.
 - `--ch-text-secondary` on both canvases ≥ 4.5:1.
-- `--ch-text-on-accent` on `--ch-accent` ≥ 4.5:1; this is why dark's accent lifts to `#D97757`.
+- `--ch-text-on-accent` on `--ch-accent-fill` ≥ 4.5:1 in both themes (5.46:1 measured with `#A94F30`).
+- `--ch-accent-ink` on `--ch-accent-soft` ≥ 4.5:1 in both themes.
+- `--ch-text-muted` on `--ch-canvas` and `--ch-surface` ≥ 4.5:1 in both themes.
 - Focus ring `--ch-focus` must differ from adjacent surfaces by ≥ 3:1 non-text contrast in both themes.
 - If a packaged combination fails, tune the *value*, keep the *name*, and record it in the M4-05 receipt.
 
@@ -76,12 +81,12 @@ Added/deleted lines are always distinguished **by sign and color together** (Cha
 
 | Scale token | Size/line (web) | Android | Weight | Job |
 |---|---|---|---|---|
-| `--ch-text-caption` | 13/18 px | 12/16 sp | 400 | Reason lines, Since-you-last-looked, timestamps, route lines |
-| `--ch-text-secondary-size` | 14/20 px | 14/20 sp | 400 | Secondary copy, banner text |
-| `--ch-text-body` | 16/24 px | 16/24 sp | 400 | **Transcript body, replies, questions. The default.** |
-| `--ch-text-row-title` | 15/20 px | 16/22 sp | 600 | Thread row titles, button labels |
-| `--ch-text-title` | 20/28 px | 20/28 sp | 600 | Thread title (header) |
-| `--ch-text-display` | 24/32 px serif | 24/30 sp serif | 400 | Completion heading ("The export is ready."), empty-state heading |
+| `--ch-fs-caption` / `--ch-lh-caption` | 13/18 px | 12/16 sp | 400 | Reason lines, Since-you-last-looked, timestamps, route lines |
+| `--ch-fs-secondary` / `--ch-lh-secondary` | 14/20 px | 14/20 sp | 400 | Secondary copy, banner text |
+| `--ch-fs-body` / `--ch-lh-body` | 16/24 px | 16/24 sp | 400 | **Transcript body, replies, questions. The default.** |
+| `--ch-fs-row-title` / `--ch-lh-row-title` | 15/20 px | 16/22 sp | 600 | Thread row titles, button labels |
+| `--ch-fs-title` / `--ch-lh-title` | 20/28 px | 20/28 sp | 600 | Thread title (header) |
+| `--ch-fs-display` / `--ch-lh-display` | 24/32 px serif | 24/30 sp serif | 400 | Completion heading ("The export is ready."), empty-state heading |
 
 Rules: body text is never below 16 px/16 sp in the reading column. Serif is for **short** headings only; long replies,
 code and diffs keep their reading styles. Weight range is 400/600 — no lighter weights on colored surfaces.

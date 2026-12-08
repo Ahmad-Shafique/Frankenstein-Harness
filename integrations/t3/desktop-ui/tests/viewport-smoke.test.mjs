@@ -13,8 +13,8 @@ import test from "node:test";
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const desktopUiRoot = path.resolve(testDir, "..");
 const repoRoot = path.resolve(desktopUiRoot, "../../..");
-const captureDir = path.join(repoRoot, "docs", "evidence", "milestone-4", "C1", "02", "captures");
 const artifactsRoot = path.join(repoRoot, "artifacts", "m4-c1-02-viewport");
+const captureDir = path.join(artifactsRoot, "captures");
 const edgeExe = process.env.C1_BROWSER_PATH || "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
 // Some Linux CI/containers run a browser without a usable sandbox; opt in explicitly.
 const extraBrowserArgs = process.env.C1_BROWSER_NO_SANDBOX === "1" ? ["--no-sandbox"] : [];
@@ -290,6 +290,142 @@ async function capture(cdp, filePath) {
   await writeFile(filePath, Buffer.from(result.data, "base64"));
 }
 
+test("desktop UI keeps untrusted strings out of innerHTML and removes dead attachment affordance", async () => {
+  const [main, html, css] = await Promise.all([
+    readFile(path.join(desktopUiRoot, "js", "main.js"), "utf8"),
+    readFile(path.join(desktopUiRoot, "index.html"), "utf8"),
+    readFile(path.join(desktopUiRoot, "styles", "app.css"), "utf8"),
+  ]);
+  assert.doesNotMatch(main, /\.innerHTML\s*=\s*[^;]*\$\{/s,
+    "dynamic UI strings must be rendered with textContent or DOM builders");
+  assert.doesNotMatch(html, /id="attach-btn"/, "the unsupported attachment control must not be exposed");
+  assert.doesNotMatch(css, /\.composer-plus\b/, "removed attachment control must not leave styling behind");
+  assert.doesNotMatch(html, /document\.title\s*=\s*["']ERR:/, "startup errors must not overwrite the application title");
+  assert.equal((css.match(/\.undo-chip\s*\{/g) ?? []).length, 1,
+    "the pill style must not be clobbered by a duplicate rule");
+});
+
+test("system theme starts with light tokens before application JavaScript", async () => {
+  if (!existsSync(edgeExe)) assert.fail(`Edge executable not found: ${edgeExe}`);
+  const { server, port } = await startStaticServer((relative, body) =>
+    relative === "index.html" ? body.toString().replace(/<script\b[\s\S]*?<\/script>/gi, "") : body);
+  let browserProcess;
+  let cdp;
+  let profileDir;
+  try {
+    profileDir = await mkdtemp(path.join(tmpdir(), "c1-system-light-"));
+    const debugPort = await unusedPort();
+    browserProcess = launchBrowser(debugPort, profileDir, "about:blank");
+    cdp = await connectBrowser(browserProcess, debugPort);
+    await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
+    await cdp.send("Page.navigate", { url: `http://127.0.0.1:${port}/` });
+    const initial = await waitFor(() => evaluate(cdp, `({
+      theme: document.documentElement.dataset.theme,
+      canvas: getComputedStyle(document.documentElement).getPropertyValue("--ch-canvas").trim(),
+      body: getComputedStyle(document.body).backgroundColor,
+      colorScheme: getComputedStyle(document.documentElement).colorScheme,
+      appScript: Boolean(document.querySelector('script[type="module"]')),
+    })`), "pre-JavaScript system theme");
+    assert.deepEqual(initial, {
+      theme: "system", canvas: "#FAF8F4", body: "rgb(250, 248, 244)", colorScheme: "light", appScript: false,
+    });
+  } finally {
+    await cleanupBrowser(browserProcess, cdp, server, profileDir);
+  }
+});
+
+test("New Thread sends its first draft and keeps transcript, progress and composer aligned", async () => {
+  if (!existsSync(edgeExe)) assert.fail(`Edge executable not found: ${edgeExe}`);
+  const { server, port } = await startStaticServer();
+  let browserProcess;
+  let cdp;
+  let profileDir;
+  const run = (expression) => evaluate(cdp, expression);
+  const alignment = () => run(`(() => {
+    const rect = (selector) => {
+      const box = document.querySelector(selector).getBoundingClientRect();
+      return { left: box.left, right: box.right, width: box.width };
+    };
+    return { transcript: rect(".t-column"), progress: rect(".progress-line"), composer: rect(".composer") };
+  })()`);
+  try {
+    profileDir = await mkdtemp(path.join(tmpdir(), "c1-new-thread-"));
+    const debugPort = await unusedPort();
+    browserProcess = launchBrowser(debugPort, profileDir, "about:blank");
+    cdp = await connectBrowser(browserProcess, debugPort);
+    await setViewport(cdp, 1440, 900, 1, false);
+    await cdp.send("Page.navigate", { url: `http://127.0.0.1:${port}/?demo=1` });
+    await waitFor(() => run("Boolean(window.__ch)"), "new-thread fixture UI");
+    const accessibilityModules = await run(`performance.getEntriesByType("resource")
+      .map((entry) => new URL(entry.name).pathname)
+      .filter((pathname) => pathname.includes("/js/accessibility/"))
+      .sort()`);
+    for (const module of [
+      "/js/accessibility/web/announcer.js",
+      "/js/accessibility/web/focus-return.js",
+      "/js/accessibility/web/jump-to-latest.js",
+      "/js/accessibility/web/reduced-motion.js",
+    ]) {
+      assert.ok(accessibilityModules.includes(module), `page loads compiled ${module}`);
+    }
+    await clickVisible(cdp, "#new-thread");
+    const draftText = "Start a fresh audit thread.";
+    await run(`(() => {
+      const input = document.querySelector("#composer-input");
+      input.value = ${JSON.stringify(draftText)};
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      document.querySelector("#composer").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    })()`);
+    const sent = await run(`(() => {
+      const thread = window.__ch.store.threadsById.get(window.__ch.store.selectedKey);
+      return {
+        selected: window.__ch.store.selectedKey,
+        lifecycle: thread?.lifecycle ?? null,
+        message: thread?.messages.find((message) => message.kind === "user")?.text ?? null,
+        draft: document.querySelector("#composer-input").value,
+      };
+    })()`);
+    assert.ok(sent.selected, "sending from New Thread creates and selects a thread");
+    assert.equal(sent.lifecycle, "working");
+    assert.equal(sent.message, draftText);
+    assert.equal(sent.draft, "");
+
+    const desktop = await alignment();
+    for (const [name, box] of Object.entries(desktop)) assert.ok(box.width > 0, `${name} has rendered geometry`);
+    assert.ok(Math.abs(desktop.transcript.left - desktop.composer.left) <= 1, "1440 px transcript and composer left edges align");
+    assert.ok(Math.abs(desktop.progress.left - desktop.composer.left) <= 1, "1440 px progress and composer left edges align");
+    assert.ok(Math.abs(desktop.transcript.right - desktop.composer.right) <= 1, "1440 px transcript and composer right edges align");
+
+    await setViewport(cdp, 420, 800, 1, true);
+    const narrow = await run(`(() => {
+      const chips = document.querySelector(".header-chips");
+      const picker = document.querySelector("#model-picker");
+      picker.scrollIntoView({ block: "nearest", inline: "nearest" });
+      const box = picker.getBoundingClientRect();
+      const style = getComputedStyle(picker);
+      return {
+        display: style.display,
+        width: box.width,
+        inViewport: box.right > 0 && box.left < innerWidth,
+        scrollable: chips.scrollWidth > chips.clientWidth,
+      };
+    })()`);
+    assert.notEqual(narrow.display, "none", "narrow viewport keeps the model picker available");
+    assert.ok(narrow.width > 0 && narrow.inViewport, "model picker can be scrolled into the visible viewport");
+    assert.ok(narrow.scrollable, "header controls expose horizontal overflow instead of disappearing");
+    await clickVisible(cdp, "#model-picker");
+    assert.equal(await run("Boolean(document.querySelector('.popover[role=dialog]'))"), true,
+      "the narrow model picker opens after bringing it into view");
+
+    const mobile = await alignment();
+    assert.ok(Math.abs(mobile.transcript.left - mobile.composer.left) <= 1, "narrow transcript and composer left edges align");
+    assert.ok(Math.abs(mobile.progress.left - mobile.composer.left) <= 1, "narrow progress and composer left edges align");
+    assert.ok(Math.abs(mobile.transcript.right - mobile.composer.right) <= 1, "narrow transcript and composer right edges align");
+  } finally {
+    await cleanupBrowser(browserProcess, cdp, server, profileDir);
+  }
+});
+
 test("C1 narrow composer preserves recipient, offline status, draft, retry, and send target", async () => {
   if (!existsSync(edgeExe)) assert.fail(`Edge executable not found: ${edgeExe}`);
   const { server, port } = await startStaticServer();
@@ -333,12 +469,18 @@ test("C1 narrow composer preserves recipient, offline status, draft, retry, and 
     await setViewport(cdp, 420, 640, 1, true);
     await evaluate(cdp, `(() => {
       const root = document.documentElement.style;
-      root.setProperty("--ch-text-caption", "26px/36px");
-      root.setProperty("--ch-text-secondary-size", "28px/40px");
-      root.setProperty("--ch-text-body", "32px/48px");
-      root.setProperty("--ch-text-row-title", "30px/40px");
-      root.setProperty("--ch-text-title", "40px/56px");
-      root.setProperty("--ch-text-display", "48px/64px");
+      root.setProperty("--ch-fs-caption", "26px");
+      root.setProperty("--ch-lh-caption", "36px");
+      root.setProperty("--ch-fs-secondary", "28px");
+      root.setProperty("--ch-lh-secondary", "40px");
+      root.setProperty("--ch-fs-body", "32px");
+      root.setProperty("--ch-lh-body", "48px");
+      root.setProperty("--ch-fs-row-title", "30px");
+      root.setProperty("--ch-lh-row-title", "40px");
+      root.setProperty("--ch-fs-title", "40px");
+      root.setProperty("--ch-lh-title", "56px");
+      root.setProperty("--ch-fs-display", "48px");
+      root.setProperty("--ch-lh-display", "64px");
       const input = document.querySelector("#composer-input");
       input.style.height = "auto";
       input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -383,8 +525,8 @@ test("C1 narrow composer preserves recipient, offline status, draft, retry, and 
     const restartDraft = "Keep this unsent note with the selected review.";
     await setViewport(cdp, 420, 320, 1, true);
     await evaluate(cdp, `(() => {
-      for (const token of ["caption", "secondary-size", "body", "row-title", "title", "display"]) {
-        document.documentElement.style.removeProperty("--ch-text-" + token);
+      for (const token of ["fs-caption", "lh-caption", "fs-secondary", "lh-secondary", "fs-body", "lh-body", "fs-row-title", "lh-row-title", "fs-title", "lh-title", "fs-display", "lh-display"]) {
+        document.documentElement.style.removeProperty("--ch-" + token);
       }
     })()`);
     const beforeReload = await evaluate(cdp, `(() => {
@@ -962,8 +1104,9 @@ test("M4 streaming reading position", async () => {
   const scenario = (name) => click(`#demo-strip [data-scenario="${name}"]`);
 
   async function observe(stage) {
-    // Let the announcer's 30 ms deferred write and the browser scroll event run.
-    await run("new Promise(resolve => setTimeout(resolve, 80))");
+    // Let the announcer's animation-frame write and its 300 ms queue gap run.
+    const delay = stage === "Retry" ? 380 : 80;
+    await run(`new Promise(resolve => setTimeout(resolve, ${delay}))`);
     const view = await run(`(() => {
       const transcript = document.querySelector("#transcript");
       const items = [...transcript.querySelector(".t-column").children];
@@ -1015,7 +1158,7 @@ test("M4 streaming reading position", async () => {
             if (node.textContent) window.__m4Announcements.push(node.textContent);
           }
         }
-      }).observe(document.querySelector("#live-region"), { childList: true, subtree: true, characterData: true });
+      }).observe(document.querySelector("#ch-announcer-live"), { childList: true, subtree: true, characterData: true });
     })()`);
     if (await run('document.querySelector("#head-working").getAttribute("aria-expanded") === "false"')) {
       await click("#head-working");
@@ -1055,15 +1198,27 @@ test("M4 streaming reading position", async () => {
     assert.equal(online.items, child.items);
     assert.equal(online.last, childNote);
     for (const announcement of online.announcements.slice(offline.announcements.length)) {
-      assert.equal(announcement, "Connected to Studio PC.", "Retry only announces a new connection transition");
+      assert.equal(announcement, "Connected to Studio PC (7f3a).", "Retry announces a new connection transition with the full host label");
     }
     await waitFor(() => run(`(() => {
       const saved = JSON.parse(localStorage.getItem("ch.workspace-state.v1"))?.scrollTops;
       return saved?.[${JSON.stringify(working)}] === ${held.top} && saved?.[${JSON.stringify(peer)}] === ${peerBefore.top};
     })()`), "separate saved offsets matching both scrolled transcripts");
 
+    await cdp.send("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-reduced-motion", value: "reduce" }],
+    });
+    await run(`(() => {
+      const transcript = document.querySelector("#transcript");
+      window.__m4ScrollBehavior = null;
+      transcript.scrollTo = (options) => {
+        window.__m4ScrollBehavior = options.behavior;
+        transcript.scrollTop = options.top;
+      };
+    })()`);
     await click("#jump-latest");
     const jumped = await observe("Jump to latest");
+    assert.equal(await run("window.__m4ScrollBehavior"), "instant", "compiled motion and jump modules honor reduced motion");
     assert.ok(Math.abs(jumped.tail) <= 1, "Jump to latest reaches the tail");
     assert.equal(jumped.jumpVisible, false, "Jump to latest hides at the tail");
     assert.equal(jumped.last, childNote);

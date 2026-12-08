@@ -20,7 +20,7 @@ import test from "node:test";
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const uiRoot = path.resolve(testDir, "..");
 const repoRoot = path.resolve(uiRoot, "../../..");
-const captureDir = path.join(repoRoot, "docs", "evidence", "milestone-4", "C1", "06", "captures");
+const captureDir = path.join(repoRoot, "artifacts", "m4-c1-06-theme", "captures");
 const browserExe = process.env.C1_BROWSER_PATH || "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
 const extraBrowserArgs = process.env.C1_BROWSER_NO_SANDBOX === "1" ? ["--no-sandbox"] : [];
 const captureStage = process.env.C1_CAPTURE_STAGE === "before" ? "before" : "after";
@@ -214,6 +214,68 @@ function distance(a, b) {
   return Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
 }
 
+test("desktop typography declarations use separate size and line-height tokens", async () => {
+  const [css, main] = await Promise.all([
+    readFile(path.join(uiRoot, "styles", "app.css"), "utf8"),
+    readFile(path.join(uiRoot, "js", "main.js"), "utf8"),
+  ]);
+  assert.doesNotMatch(css, /font-size\s*:\s*var\(--ch-text-/,
+    "font-size must not consume a combined typography token");
+  assert.doesNotMatch(css, /line-height\s*:\s*var\(--ch-text-/,
+    "line-height must not consume a combined typography token");
+  assert.doesNotMatch(main, /style\.fontSize\s*=\s*["']var\(--ch-text-/,
+    "inline text sizing must use the explicit font-size token");
+});
+
+async function typographyStyles(cdp) {
+  return evaluate(cdp, `(() => {
+    const selectors = [".thread-title", ".row-title", ".section-heading", ".composer-input"];
+    return Object.fromEntries(selectors.map((selector) => {
+      const el = document.querySelector(selector);
+      if (!el) return [selector, null];
+      const style = getComputedStyle(el);
+      return [selector, { fontSize: style.fontSize, lineHeight: style.lineHeight }];
+    }));
+  })()`);
+}
+
+async function contrastSamples(cdp) {
+  return evaluate(cdp, `(() => {
+    const parse = (value) => {
+      const match = /rgba?\\(([^)]+)\\)/.exec(value || "");
+      if (!match) return null;
+      const parts = match[1].split(",").map((part) => Number.parseFloat(part.trim()));
+      return parts.length >= 3 && !parts.some(Number.isNaN) && !(parts.length === 4 && parts[3] === 0) ? parts.slice(0, 3) : null;
+    };
+    const luminance = (rgb) => rgb.map((value) => {
+      const channel = value / 255;
+      return channel <= 0.03928 ? channel / 12.92 : Math.pow((channel + 0.055) / 1.055, 2.4);
+    }).reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
+    const ratio = (foreground, background) => {
+      const fg = parse(foreground), bg = parse(background);
+      if (!fg || !bg) return null;
+      const a = luminance(fg), b = luminance(bg);
+      return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    };
+    const backgroundOf = (el) => {
+      for (let node = el; node && node !== document.documentElement; node = node.parentElement) {
+        const color = getComputedStyle(node).backgroundColor;
+        const parsed = parse(color);
+        if (parsed) return color;
+      }
+      return getComputedStyle(document.body).backgroundColor;
+    };
+    const measure = (el) => el ? ratio(getComputedStyle(el).color, backgroundOf(el)) : null;
+    window.__ch.selectThread("env-studio-7f3a/thread-0101");
+    const body = ratio(getComputedStyle(document.body).color, getComputedStyle(document.body).backgroundColor);
+    const primary = measure(document.querySelector("#transcript .btn.primary"));
+    const muted = measure(document.querySelector("#transcript .artifact-meta"));
+    window.__ch.selectThread("env-laptop-2c9d/thread-0001");
+    const badge = measure(document.querySelector("#transcript .question-label"));
+    return { body, primary, badge, muted };
+  })()`);
+}
+
 const PAINT_PROBE = [
   "(() => {",
   '  const el = document.querySelector("#rail .row-title") || document.body;',
@@ -241,12 +303,16 @@ test("C1 themes repaint independently and keep body text readable", async () => 
     await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1240, height: 860, deviceScaleFactor: 1, mobile: false });
 
     const light = await applyTheme(cdp, "light");
+    const lightTypography = await typographyStyles(cdp);
+    const lightContrast = await contrastSamples(cdp);
     await waitFor(async () => evaluate(cdp, PAINT_PROBE), "light theme paint");
     await new Promise((resolve) => setTimeout(resolve, 150));
     const lightPaint = await evaluate(cdp, `document.body.getBoundingClientRect().width > 0 && getComputedStyle(document.body).backgroundColor`);
     await capture(cdp, path.join(captureDir, `theme-light-1240x860-${captureStage}.png`));
 
     const dark = await applyTheme(cdp, "dark");
+    const darkTypography = await typographyStyles(cdp);
+    const darkContrast = await contrastSamples(cdp);
     await waitFor(async () => evaluate(cdp, PAINT_PROBE), "dark theme paint");
     await new Promise((resolve) => setTimeout(resolve, 150));
     const darkPaint = await evaluate(cdp, `document.body.getBoundingClientRect().width > 0 && getComputedStyle(document.body).backgroundColor`);
@@ -255,6 +321,27 @@ test("C1 themes repaint independently and keep body text readable", async () => 
     const failures = [];
     if (light.theme !== "light" || dark.theme !== "dark") failures.push("theme switch did not set the root data-theme");
     if (!lightPaint || !darkPaint) failures.push("thread surface did not paint in one of the themes");
+
+    const expectedTypography = {
+      ".thread-title": { fontSize: "20px", lineHeight: "28px" },
+      ".row-title": { fontSize: "15px", lineHeight: "20px" },
+      ".section-heading": { fontSize: "13px", lineHeight: "18px" },
+      ".composer-input": { fontSize: "16px", lineHeight: "24px" },
+    };
+    for (const [theme, styles] of [["light", lightTypography], ["dark", darkTypography]]) {
+      for (const [selector, expected] of Object.entries(expectedTypography)) {
+        if (!styles[selector]) failures.push(`${theme}: ${selector} is missing`);
+        else if (styles[selector].fontSize !== expected.fontSize || styles[selector].lineHeight !== expected.lineHeight) {
+          failures.push(`${theme}: ${selector} computes to ${styles[selector].fontSize}/${styles[selector].lineHeight}, expected ${expected.fontSize}/${expected.lineHeight}`);
+        }
+      }
+    }
+    for (const [theme, samples] of [["light", lightContrast], ["dark", darkContrast]]) {
+      for (const [surface, ratio] of Object.entries(samples)) {
+        if (ratio === null) failures.push(`${theme}: ${surface} contrast could not be measured`);
+        else if (ratio < 4.5) failures.push(`${theme}: ${surface} contrast ${ratio.toFixed(2)}:1 is below WCAG AA 4.5:1`);
+      }
+    }
 
     const lightBg = parseRgb(light.bodyBackground);
     const darkBg = parseRgb(dark.bodyBackground);

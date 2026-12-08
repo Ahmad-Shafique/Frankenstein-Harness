@@ -2,7 +2,9 @@
    docs/design/milestone-4/workflow/tokens.md at base 3e851f9.
    C1 must not introduce raw hex values in component code (tokens.md §6). */
 
-:root[data-theme="light"] {
+:root,
+:root[data-theme="light"],
+:root[data-theme="system"] {
   --ch-canvas: #FAF8F4;
   --ch-surface: #FFFFFF;
   --ch-surface-muted: #F1EEE6;
@@ -11,8 +13,11 @@
   --ch-bubble-user: #EFEAE1;
   --ch-text: #22211F;
   --ch-text-secondary: #6E6B65;
-  --ch-text-muted: #98948C;
+  --ch-text-muted: #76716A;
   --ch-text-on-accent: #FFFFFF;
+  --ch-accent-ink: #994524;
+  --ch-accent-fill: #A94F30;
+  --ch-accent-fill-pressed: #8F4127;
   --ch-accent: #C15F3C;
   --ch-accent-pressed: #A94F30;
   --ch-accent-soft: #F2DDD3;
@@ -41,8 +46,11 @@
   --ch-bubble-user: #3B3C38;
   --ch-text: #F0EFED;
   --ch-text-secondary: #A9A7A1;
-  --ch-text-muted: #7F7D77;
+  --ch-text-muted: #9A9892;
   --ch-text-on-accent: #FFFFFF;
+  --ch-accent-ink: #E69377;
+  --ch-accent-fill: #A94F30;
+  --ch-accent-fill-pressed: #8F4127;
   --ch-accent: #D97757;
   --ch-accent-pressed: #C4683F;
   --ch-accent-soft: #46332B;
@@ -67,12 +75,18 @@
   --ch-font-serif: "Georgia", "Iowan Old Style", "Times New Roman", serif;
   --ch-font-mono: "Cascadia Mono", Consolas, "Roboto Mono", monospace;
 
-  --ch-text-caption: 13px/18px;
-  --ch-text-secondary-size: 14px/20px;
-  --ch-text-body: 16px/24px;
-  --ch-text-row-title: 15px/20px;
-  --ch-text-title: 20px/28px;
-  --ch-text-display: 24px/32px;
+  --ch-fs-caption: 13px;
+  --ch-lh-caption: 18px;
+  --ch-fs-secondary: 14px;
+  --ch-lh-secondary: 20px;
+  --ch-fs-body: 16px;
+  --ch-lh-body: 24px;
+  --ch-fs-row-title: 15px;
+  --ch-lh-row-title: 20px;
+  --ch-fs-title: 20px;
+  --ch-lh-title: 28px;
+  --ch-fs-display: 24px;
+  --ch-lh-display: 32px;
 
   --ch-rail-width: 264px;            /* clamp 240–280 */
   --ch-header-height: 56px;
@@ -115,8 +129,11 @@
     --ch-bubble-user: #3B3C38;
     --ch-text: #F0EFED;
     --ch-text-secondary: #A9A7A1;
-    --ch-text-muted: #7F7D77;
+    --ch-text-muted: #9A9892;
     --ch-text-on-accent: #FFFFFF;
+    --ch-accent-ink: #E69377;
+    --ch-accent-fill: #A94F30;
+    --ch-accent-fill-pressed: #8F4127;
     --ch-accent: #D97757;
     --ch-accent-pressed: #C4683F;
     --ch-accent-soft: #46332B;
