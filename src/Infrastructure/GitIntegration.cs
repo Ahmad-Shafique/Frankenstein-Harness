@@ -83,13 +83,17 @@ public sealed class GitIntegration(string repository, string scratch)
     }
 
     public static async Task<GitResult> RunAsync(string directory, params string[] arguments)
+        => await RunAsync(directory, CancellationToken.None, arguments);
+
+    public static async Task<GitResult> RunAsync(string directory, CancellationToken cancellationToken,
+        params string[] arguments)
     {
         var start = SupervisedProcess.StartInfo("git", directory, arguments);
-        if (arguments.FirstOrDefault() != "worktree") return await SupervisedProcess.RunAsync(start);
+        if (arguments.FirstOrDefault() != "worktree") return await SupervisedProcess.RunAsync(start, cancellationToken);
 
         // Git enumerates the shared worktree registry even when removing a single worktree.
-        await WorktreeCommands.WaitAsync();
-        try { return await SupervisedProcess.RunAsync(start); }
+        await WorktreeCommands.WaitAsync(cancellationToken);
+        try { return await SupervisedProcess.RunAsync(start, cancellationToken); }
         finally { WorktreeCommands.Release(); }
     }
 }

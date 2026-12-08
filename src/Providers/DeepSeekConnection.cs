@@ -225,80 +225,14 @@ public sealed class DeepSeekConnection(string id, HttpClient http, Func<string> 
         }
     }
 
-    private HttpRequestMessage Request(HttpMethod method, string path)
-    {
-        var credential = readCredential();
-        if (string.IsNullOrWhiteSpace(credential) || credential.Any(char.IsWhiteSpace))
-            throw new ProviderFailure(ProviderFailureKind.Authentication);
-        var request = new HttpRequestMessage(method, new Uri($"https://api.deepseek.com/{path}"));
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential);
-        return request;
-    }
+    private HttpRequestMessage Request(HttpMethod method, string path) =>
+        OpenAiHttpRequests.CreateRequest(method, new Uri($"https://api.deepseek.com/{path}"), readCredential());
 
-    private async Task<JsonDocument> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-    {
-        try
-        {
-            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellationToken);
-            if (!response.IsSuccessStatusCode)
-            {
-                var status = (int)response.StatusCode;
-                throw new ProviderFailure(FailureKind(status), status);
-            }
-            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            return await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
-        }
-        catch (HttpRequestException)
-        {
-            throw new ProviderFailure(ProviderFailureKind.Temporary);
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            throw new ProviderFailure(ProviderFailureKind.Temporary);
-        }
-        catch (JsonException)
-        {
-            throw new ProviderFailure(ProviderFailureKind.InvalidResponse);
-        }
-    }
+    private Task<JsonDocument> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+        OpenAiHttpRequests.SendJsonAsync(http, request, cancellationToken);
 
-    private async Task<HttpResponseMessage> SendStreamingAsync(HttpRequestMessage request,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-            if (!response.IsSuccessStatusCode)
-            {
-                var status = (int)response.StatusCode;
-                response.Dispose();
-                throw new ProviderFailure(FailureKind(status), status);
-            }
-            if (response.Content.Headers.ContentType?.MediaType != "text/event-stream")
-            {
-                response.Dispose();
-                throw new ProviderFailure(ProviderFailureKind.InvalidResponse);
-            }
-            return response;
-        }
-        catch (HttpRequestException)
-        {
-            throw new ProviderFailure(ProviderFailureKind.Temporary);
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            throw new ProviderFailure(ProviderFailureKind.Temporary);
-        }
-    }
-
-    private static ProviderFailureKind FailureKind(int status) => status switch
-    {
-        401 or 403 => ProviderFailureKind.Authentication,
-        402 => ProviderFailureKind.Balance,
-        429 => ProviderFailureKind.RateLimited,
-        408 or >= 500 => ProviderFailureKind.Temporary,
-        _ => ProviderFailureKind.InvalidRequest
-    };
+    private Task<HttpResponseMessage> SendStreamingAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+        OpenAiHttpRequests.SendEventStreamAsync(http, request, cancellationToken);
 
     private static TokenUsage? ReadUsage(JsonElement body)
     {

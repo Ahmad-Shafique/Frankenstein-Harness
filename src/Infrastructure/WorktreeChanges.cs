@@ -11,31 +11,32 @@ namespace Harness.Infrastructure;
 /// </summary>
 public static class WorktreeChanges
 {
-    public static GitChangesReport Query(string checkoutPath)
+    public static GitChangesReport Query(string checkoutPath) =>
+        QueryAsync(checkoutPath).GetAwaiter().GetResult();
+
+    public static async Task<GitChangesReport> QueryAsync(string checkoutPath,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (!Directory.Exists(checkoutPath))
             throw new InvalidDataException($"The path {Path.GetFullPath(checkoutPath)} does not exist.");
         string root;
         try
         {
-            root = Git(checkoutPath, "rev-parse", "--show-toplevel").RequireSuccess();
+            root = (await GitAsync(checkoutPath, cancellationToken, "rev-parse", "--show-toplevel")).RequireSuccess();
         }
         catch (IOException error)
         {
-            throw new InvalidDataException($"{Path.GetFullPath(checkoutPath)} is not a usable Git checkout: {error.Message}");
+            throw new InvalidDataException($"{Path.GetFullPath(checkoutPath)} is not a Git checkout root or usable Git checkout: {error.Message}");
         }
-        // A queried directory must be the checkout root itself; a plain directory inside some other
-        // repository would otherwise silently inspect that parent repository.
         if (!string.Equals(Path.GetFullPath(root), Path.GetFullPath(checkoutPath), StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException($"{Path.GetFullPath(checkoutPath)} is not a Git checkout root (git resolved {root}).");
-        var head = Git(root, "rev-parse", "HEAD").RequireSuccess();
-        var branch = Git(root, "rev-parse", "--abbrev-ref", "HEAD").RequireSuccess();
+        var head = (await GitAsync(root, cancellationToken, "rev-parse", "HEAD")).RequireSuccess();
+        var branch = (await GitAsync(root, cancellationToken, "rev-parse", "--abbrev-ref", "HEAD")).RequireSuccess();
         var branchLabel = branch == "HEAD" ? $"HEAD detached at {head[..Math.Min(12, head.Length)]}" : branch;
         var scope = new GitChangesScope(root, branchLabel, head);
 
-        // Porcelain lines start with the XY status columns; use the raw output — RequireSuccess would
-        // trim the leading status column off the first line.
-        var statusResult = Git(root, "status", "--porcelain=v1", "--untracked-files=all");
+        var statusResult = await GitAsync(root, cancellationToken, "status", "--porcelain=v1", "--untracked-files=all");
         if (statusResult.ExitCode != 0) throw new IOException(statusResult.Error.Trim());
         var status = statusResult.Output;
         var entries = new List<GitChangesEntry>();
@@ -66,10 +67,10 @@ public static class WorktreeChanges
         if (entries.Any(entry => entry.Staging == "untracked"))
             notes.Add("untracked paths are listed but not part of the diff");
 
-        var binaryPaths = ReadBinaryPaths(root);
+        var binaryPaths = await ReadBinaryPathsAsync(root, cancellationToken);
         entries = entries.Select(entry => entry with { Binary = binaryPaths.Contains(entry.Path) }).ToList();
 
-        var diff = Git(root, "diff", "HEAD", "--unified=3").RequireSuccess();
+        var diff = (await GitAsync(root, cancellationToken, "diff", "HEAD", "--unified=3")).RequireSuccess();
         var bytes = Encoding.UTF8.GetByteCount(diff);
         var diffTruncated = false;
         if (bytes > GitChangesLimits.MaxDiffBytes)
@@ -78,11 +79,12 @@ public static class WorktreeChanges
             diffTruncated = true;
             notes.Add($"diff abbreviated at {GitChangesLimits.MaxDiffBytes} bytes; open the worktree for the full patch");
         }
+        cancellationToken.ThrowIfCancellationRequested();
         return new GitChangesReport(scope, entries.ToArray(), diff, diffTruncated, entriesTruncated, notes.ToArray());
     }
 
-    private static GitResult Git(string directory, params string[] arguments) =>
-        GitIntegration.RunAsync(directory, ["--no-optional-locks", .. arguments]).Result;
+    private static Task<GitResult> GitAsync(string directory, CancellationToken cancellationToken, params string[] arguments) =>
+        GitIntegration.RunAsync(directory, cancellationToken, ["--no-optional-locks", .. arguments]);
 
     /// <summary>Splits a porcelain rename "old -> new" into its two paths.</summary>
     private static (string Path, string? OldPath) SplitRename(string rawPath)
@@ -92,9 +94,9 @@ public static class WorktreeChanges
     }
 
     /// <summary>Numstat reports "-" for binary content; collect those paths.</summary>
-    private static HashSet<string> ReadBinaryPaths(string root)
+    private static async Task<HashSet<string>> ReadBinaryPathsAsync(string root, CancellationToken cancellationToken)
     {
-        var numstat = Git(root, "diff", "HEAD", "--numstat").RequireSuccess();
+        var numstat = (await GitAsync(root, cancellationToken, "diff", "HEAD", "--numstat")).RequireSuccess();
         var binary = new HashSet<string>(StringComparer.Ordinal);
         foreach (var line in numstat.Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {

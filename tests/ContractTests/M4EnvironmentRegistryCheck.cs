@@ -22,11 +22,18 @@ internal static class M4EnvironmentRegistryCheck
         var fixtureRoot = Path.Combine(ResolveRepoRoot(explicitRoot), "tests", "fixtures", "m4", "contracts");
         RunK0Vectors(fixtureRoot, check);
         var stateDirectory = Path.Combine(Path.GetTempPath(), $"harness-m4-environments-{Guid.NewGuid():N}");
-        RunRegistryScenarios(stateDirectory, check);
-        VerifyApprovalCodes(Path.Combine(stateDirectory, "approval-code-csprng"), check);
+        try
+        {
+            RunRegistryScenarios(Path.Combine(stateDirectory, "registry"), check);
+            VerifyApprovalCodes(Path.Combine(stateDirectory, "approval-code-csprng"), check);
+        }
+        finally
+        {
+            if (Directory.Exists(stateDirectory)) Directory.Delete(stateDirectory, recursive: true);
+        }
     }
 
-    private static void VerifyApprovalCodes(string root, Action<bool, string> check)
+    internal static void VerifyApprovalCodes(string root, Action<bool, string> check)
     {
         const string alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
         var request = new M4ViewerRegistrationRequest(
@@ -58,9 +65,10 @@ internal static class M4EnvironmentRegistryCheck
 
     // ---- Part 1 · K0 fixture vectors for H1-relevant areas ----------------
 
-    private static void RunK0Vectors(string fixtureRoot, Action<bool, string> check)
+    internal static void RunK0Vectors(string fixtureRoot, Action<bool, string> check, string? selectedCase = null)
     {
-        foreach (var caseName in M4ContractsCheckExposedCaseClasses)
+        foreach (var caseName in M4ContractsCheckExposedCaseClasses
+                     .Where(name => selectedCase == null || name == selectedCase))
         {
             var identifiers = LoadFixture<M4ContractFixture<M4IdentifiersScenarioInput, M4IdentifiersExpectation>>(
                 fixtureRoot, "identifiers", caseName);
@@ -104,7 +112,7 @@ internal static class M4EnvironmentRegistryCheck
 
     // ---- Part 2 · coordinator-side registry scenarios ----------------------
 
-    private static void RunRegistryScenarios(string stateDirectory, Action<bool, string> check)
+    internal static void RunRegistryScenarios(string stateDirectory, Action<bool, string> check)
     {
         var registry = new M4EnvironmentRegistry(stateDirectory);
 
@@ -344,6 +352,12 @@ internal static class M4EnvironmentRegistryCheck
         check(afterRevocation.Receipt is { Outcome: M4CommandOutcome.RejectedDenied, ReasonCode: "viewer_revoked" } &&
               !afterRevocation.Receipt.EffectApplied,
             "m4-environments the registry (not the caller's cached flag) cuts revoked command access at once");
+        var retryAfterRevocation = registry.DispatchCommand(new M4CommandEnvelope(
+            ContractVersion: M4ContractVersion.Current, CommandId: "cmd-h1-1006", ThreadKey: threadKey,
+            Actor: v2Context.Actor!, Kind: M4CommandKind.SubmitTurn, IssuedAt: T0.AddMinutes(31)), "rcpt-h1-9-retry");
+        check(retryAfterRevocation.Receipt is { Outcome: M4CommandOutcome.Applied, EffectApplied: true,
+                  ReceiptId: "rcpt-h1-9-retry" },
+            "m4-environments a revoked denial does not reserve the command ID or persist an applied receipt");
         var revokedReplay = M4ContractRules.EvaluateCursorReplay(new M4CursorScenarioInput(
             HostOwnerAccountId: Owner, EarliestAvailableSequence: 1, LatestSequence: 5,
             HostEvents: hostEvents,

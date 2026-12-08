@@ -24,7 +24,8 @@ public static class ModelComparisonRunner
         ComparisonSpec spec,
         string scratchRoot,
         long reserveTokensPerTrial,
-        Func<ModelRoute, int, string, TrialOutcome> executeTrial)
+        Func<ModelRoute, int, string, TrialOutcome> executeTrial,
+        CancellationToken cancellationToken = default)
     {
         if (spec.CandidateRoutes.Length < 2)
             throw new ArgumentException("A comparison requires at least two candidate routes.", nameof(spec));
@@ -45,8 +46,10 @@ public static class ModelComparisonRunner
         {
             for (var trialIndex = 1; trialIndex <= spec.TrialsPerRoute; trialIndex++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 foreach (var route in spec.CandidateRoutes)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     if (spentTokens + reserveTokensPerTrial > spec.TotalTokenBudgetCap ||
                         (spec.TotalSpendCap is { } maxSpend && spentCost >= maxSpend))
                     {
@@ -58,14 +61,15 @@ public static class ModelComparisonRunner
                     var worktreePath = Path.Combine(scratchRoot, $"wt-{safeRoute}-t{trialIndex}-{Guid.NewGuid():N}"[..Math.Min(48, $"wt-{safeRoute}-t{trialIndex}-{Guid.NewGuid():N}".Length)]);
                     if (Directory.Exists(Path.Combine(spec.FixturePath, ".git")) || File.Exists(Path.Combine(spec.FixturePath, ".git")))
                     {
-                        RunGit(spec.FixturePath, "worktree", "add", "--detach", worktreePath, spec.BaselineCommit);
                         createdWorktrees.Add(worktreePath);
+                        RunGit(spec.FixturePath, cancellationToken, "worktree", "add", "--detach", worktreePath, spec.BaselineCommit);
                     }
                     else
                     {
                         Directory.CreateDirectory(worktreePath);
                     }
 
+                    cancellationToken.ThrowIfCancellationRequested();
                     var outcome = executeTrial(route, trialIndex, worktreePath);
                     spentTokens += Math.Max(0, outcome.TokensUsed);
                     if (outcome.Cost is { } cost) spentCost += cost;
@@ -104,7 +108,14 @@ public static class ModelComparisonRunner
     private static void RunGit(string repository, params string[] arguments)
         => RunGitProcess("git", repository, arguments);
 
+    private static void RunGit(string repository, CancellationToken cancellationToken, params string[] arguments)
+        => RunGitProcess("git", repository, cancellationToken, arguments);
+
     internal static void RunGitProcess(string executable, string repository, params string[] arguments)
+        => RunGitProcess(executable, repository, default, arguments);
+
+    internal static void RunGitProcess(string executable, string repository, CancellationToken cancellationToken,
+        params string[] arguments)
     {
         var info = new ProcessStartInfo(executable)
         {
@@ -118,7 +129,14 @@ public static class ModelComparisonRunner
         using var process = Process.Start(info) ?? throw new IOException($"Could not start {executable}.");
         var stdout = process.StandardOutput.ReadToEndAsync();
         var stderr = process.StandardError.ReadToEndAsync();
-        process.WaitForExit();
+        try { process.WaitForExitAsync(cancellationToken).GetAwaiter().GetResult(); }
+        catch (OperationCanceledException)
+        {
+            try { process.Kill(entireProcessTree: true); }
+            catch (InvalidOperationException) { }
+            process.WaitForExit();
+            throw;
+        }
         Task.WhenAll(stdout, stderr).GetAwaiter().GetResult();
         if (process.ExitCode != 0)
             throw new IOException($"git {string.Join(' ', arguments)} failed: {stderr.Result.Trim()} {stdout.Result.Trim()}");

@@ -58,6 +58,25 @@ internal static class HandoffContracts
             preview.Message.Contains("host file paths", StringComparison.Ordinal),
             "the preview names the run contents and redactions without writing anything");
 
+        // Simulate the interruption window after the bundle is promoted but before fixture.json can
+        // durably record its command receipt. Preserve and inspect that complete bundle; a retry must
+        // refuse the now-nonempty destination instead of overwriting or deleting it.
+        var interruptedBundle = Path.Combine(directory, "receipt-interruption-handoff");
+        var interruptedCommand = new Command(Guid.NewGuid(), $"/handoff export {interruptedBundle}");
+        var saveBlocker = Path.Combine(stateA, "fixture.json.next");
+        Directory.CreateDirectory(saveBlocker);
+        var interruptedExport = journal.Execute(interruptedCommand);
+        var interruptedReport = RunHandoff.Inspect(interruptedBundle);
+        check(interruptedExport.Message.Contains("complete and inspectable", StringComparison.Ordinal) &&
+              interruptedReport.HashesVerified && journal.FindReceipt(interruptedCommand.Id) == null,
+            "a promoted bundle remains inspectable when saving its journal receipt fails");
+        Directory.Delete(saveBlocker);
+        var refusedRetry = journal.Execute(interruptedCommand);
+        check(refusedRetry.Message.Contains("not empty", StringComparison.Ordinal) &&
+              Directory.Exists(interruptedBundle) && journal.FindReceipt(interruptedCommand.Id) == null &&
+              RunHandoff.Inspect(interruptedBundle).HashesVerified,
+            "a retry after receipt interruption preserves the existing bundle and does not repeat export effects");
+
         var stoppedBundle = Path.Combine(directory, "stopped-handoff");
         var exported = journal.Execute(new(Guid.NewGuid(), $"/handoff export {stoppedBundle}"));
         check(exported.Message.Contains("Handoff exported", StringComparison.Ordinal) &&
