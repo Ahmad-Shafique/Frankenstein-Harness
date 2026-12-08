@@ -27,6 +27,7 @@ Every mutation uses `Command.Id` as its logical idempotency key. A retry preserv
 | `thread.create` | — | A new thread or the original thread on exact retry |
 | `turn.send` | `ThreadKey`, `Prompt` | Stable native turn ID, start cursor and receipt |
 | `turn.poll` | `ThreadKey`, `NativeTurnId`, `AfterSequence` | Strictly-after replay page, next cursor and terminal flag |
+| `turn.interrupt` | `ThreadKey`, `NativeTurnId` | Stops the active native turn, records a `Stopped` recovery decision and replays its durable receipt |
 | `review.settle` | `ThreadKey`, `CompletionId` | Fenced settlement receipt and authoritative projection |
 | `decision.resolve` | `ThreadKey`, `DecisionId`, `Approved` | Decision receipt and projection |
 | `review.undo` | `ThreadKey`, `SettlementId`, `CompletionId` | Exact settlement undo receipt and projection |
