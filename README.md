@@ -97,9 +97,9 @@ and AI contributors.
 - **Engineering standard** — dependencies point inward, one observable outcome per
   change, a failing test before a behaviour fix, a persisted revision and resume
   step after it. Details: [cross-harness features](docs/CROSS-HARNESS-FEATURES.md#engineering-standard-for-every-feature).
-- **Build work** — plan with `eng/initiate-software-build`, continue with
-  `eng/software-build`. Workers leave uncommitted work on an isolated lane; only
-  the coordinator gates, merges and pushes.
+- **Build work** — use the installed `$software-build` skill to plan or continue.
+  Workers leave uncommitted work on an isolated lane; only the coordinator
+  gates, merges and pushes.
 - **Keep evidence compact.** Store text and JSON summaries in the repository;
   keep full captures, traces, bundles and videos in CI artifacts or release
   attachments. Follow [the evidence policy](docs/EVIDENCE-POLICY.md).

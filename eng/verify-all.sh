@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Full cross-platform gate: solution, contracts, browser UI, Python and static guards.
+# Full cross-platform gate: solution, contracts, browser UI and static guards.
 set -Eeuo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -37,21 +37,6 @@ elif command -v dotnet >/dev/null 2>&1; then
   DOTNET_BIN=$(command -v dotnet)
 else
   echo 'FAIL .NET SDK not found; set DOTNET to the pinned SDK executable.' >&2
-  exit 127
-fi
-
-CURRENT_SUITE='python-discovery'
-if command -v python3 >/dev/null 2>&1; then
-  PYTHON_BIN=$(command -v python3)
-  PYTHON_PREFIX=()
-elif command -v python >/dev/null 2>&1; then
-  PYTHON_BIN=$(command -v python)
-  PYTHON_PREFIX=()
-elif command -v py >/dev/null 2>&1; then
-  PYTHON_BIN=$(command -v py)
-  PYTHON_PREFIX=(-3)
-else
-  echo 'FAIL Python 3 not found.' >&2
   exit 127
 fi
 
@@ -174,7 +159,6 @@ esac
 
 run_capture desktop-ui-browser-tests node --test --test-isolation=none integrations/t3/desktop-ui/tests/*.test.mjs
 run_capture accessibility-tests node integrations/t3/accessibility/tests/run-tests.mjs
-run_capture software-build-python-tests "$PYTHON_BIN" "${PYTHON_PREFIX[@]}" -B -m unittest discover -s eng/software-build/tests
 
 run_capture audit-package-drift bash eng/audit-package-drift.sh
 run_capture audit-desktop-package bash eng/audit-desktop-package.sh
