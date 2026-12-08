@@ -181,6 +181,12 @@ try
         return;
     }
 
+    if (args is ["--m4-local-gateway"])
+    {
+        await M4LocalGatewayContracts.RunAsync(Check);
+        return;
+    }
+
     if (args is ["--sessions", var sessionsDirectory])
     {
         await SessionContracts.RunAsync(sessionsDirectory, Check);
@@ -407,6 +413,7 @@ try
     }
 
     await DeepSeekContracts.RunAsync(Check);
+    await M4LocalGatewayContracts.RunAsync(Check);
     await ZaiContracts.RunAsync(Path.Combine(Path.GetTempPath(), $"harness-zai-contract-{Guid.NewGuid():N}"), Check);
     await ModelToolCallContracts.RunAsync(Path.Combine(Path.GetTempPath(), $"harness-model-tool-calls-{Guid.NewGuid():N}"), Check);
     await ExtensionToolContracts.RunAsync(Path.Combine(Path.GetTempPath(), $"harness-extension-tools-{Guid.NewGuid():N}"), Check);

@@ -13,7 +13,7 @@ $desktop = Join-Path $unpacked 'desktop/Desktop.exe'
 $state = Join-Path $Evidence 'portable state'
 $launcher = Join-Path $unpacked 'Start-Harness.ps1'
 $uiRoot = Join-Path $unpacked 'desktop/integrations/t3/desktop-ui'
-foreach ($runtimePath in @('index.html', 'styles/tokens.css', 'styles/app.css', 'js/main.js', 'js/state.js', 'js/fixtures.js', 'js/announce.js', 'js/accessibility/core/announcer-policy.js', 'js/accessibility/core/focus-return-stack.js', 'js/accessibility/core/jump-anchoring.js', 'js/accessibility/core/motion-preference.js', 'js/accessibility/core/strings.js', 'js/accessibility/web/announcer.js', 'js/accessibility/web/focus-return.js', 'js/accessibility/web/jump-to-latest.js', 'js/accessibility/web/reduced-motion.js', 'fixtures/review/active.json')) {
+foreach ($runtimePath in @('index.html', 'styles/tokens.css', 'styles/app.css', 'js/main.js', 'js/state.js', 'js/fixtures.js', 'js/announce.js', 'js/local-gateway/client.js', 'js/accessibility/core/announcer-policy.js', 'js/accessibility/core/focus-return-stack.js', 'js/accessibility/core/jump-anchoring.js', 'js/accessibility/core/motion-preference.js', 'js/accessibility/core/strings.js', 'js/accessibility/web/announcer.js', 'js/accessibility/web/focus-return.js', 'js/accessibility/web/jump-to-latest.js', 'js/accessibility/web/reduced-motion.js', 'fixtures/review/active.json')) {
     if (!(Test-Path -LiteralPath (Join-Path $uiRoot $runtimePath) -PathType Leaf)) {
         throw "Packaged M4 desktop UI file is missing: $runtimePath"
     }

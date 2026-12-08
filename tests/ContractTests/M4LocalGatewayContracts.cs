@@ -1,0 +1,416 @@
+using System.Net.Sockets;
+using System.Text.Json;
+using Harness.Coordinator;
+using Harness.Coordinator.M4.LocalGateway;
+using Harness.Core;
+using Harness.Core.M4.Contracts;
+using Harness.Core.M4.LocalGateway;
+using Harness.Infrastructure;
+using Harness.Infrastructure.M4.Reading;
+
+internal static class M4LocalGatewayContracts
+{
+    public static async Task RunAsync(Action<bool, string> check)
+    {
+        try
+        {
+            await RunPipeAsync(check);
+        }
+        catch (Exception error) when (IsSocketPermissionError(error))
+        {
+            Console.WriteLine("PENDING m4-local named-pipe round trip: this Linux sandbox denies Unix socket bind/connect; running the same gateway and durable-store contract in process.");
+            await RunInProcessAsync(check);
+        }
+    }
+
+    private static bool IsSocketPermissionError(Exception error)
+    {
+        if (error is SocketException socket && socket.SocketErrorCode == SocketError.AccessDenied) return true;
+        if (error is AggregateException aggregate && aggregate.InnerExceptions.Any(IsSocketPermissionError)) return true;
+        return error.InnerException is { } inner && IsSocketPermissionError(inner);
+    }
+
+    private static async Task RunInProcessAsync(Action<bool, string> check)
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"harness-m4-local-direct-{Guid.NewGuid():N}");
+        var gates = Enumerable.Range(0, 3).Select(_ => new SemaphoreSlim(0, 1)).ToArray();
+        var stop = new CancellationTokenSource();
+        M4LocalGateway? gateway = null;
+        Task? producer = null;
+        M4LocalTurnProvider Provider() => new((index, cancellationToken) => gates[index].WaitAsync(cancellationToken));
+
+        void StartGateway(bool startProducer = true)
+        {
+            gateway = new M4LocalGateway(root, Provider());
+            if (startProducer) producer = gateway.RunProducerAsync(stop.Token);
+        }
+
+        async Task StopGatewayAsync()
+        {
+            if (producer != null)
+            {
+                await stop.CancelAsync();
+                try { await producer; }
+                catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+                producer = null;
+            }
+            gateway?.Dispose();
+            gateway = null;
+            stop.Dispose();
+            stop = new CancellationTokenSource();
+        }
+
+        Task<M4LocalReply> ExecuteAsync(Guid id, M4LocalRequest request) =>
+            gateway!.ExecuteAsync(id, request, stop.Token);
+
+        async Task<M4LocalThreadSnapshot> WaitSnapshotAsync(M4ThreadKey key, Func<M4LocalThreadSnapshot, bool> predicate)
+        {
+            var deadline = DateTimeOffset.UtcNow.AddSeconds(12);
+            M4LocalThreadSnapshot? latest = null;
+            while (DateTimeOffset.UtcNow < deadline)
+            {
+                latest = (await ExecuteAsync(Guid.NewGuid(), new M4LocalRequest("thread.get", key))).Snapshot;
+                if (latest != null && predicate(latest)) return latest;
+                await Task.Delay(20);
+            }
+            throw new TimeoutException($"Timed out waiting for direct gateway state; cursor={latest?.ThroughCursor}.");
+        }
+
+        try
+        {
+            Directory.CreateDirectory(root);
+            var legacyJson = JsonSerializer.Serialize(new Command(Guid.NewGuid(), "/status"));
+            var legacyReplyJson = JsonSerializer.Serialize(new Reply("ready", null));
+            check(!legacyJson.Contains("\"M4\"", StringComparison.Ordinal) &&
+                !legacyReplyJson.Contains("\"M4\"", StringComparison.Ordinal),
+                "m4-local legacy command and reply JSON omit the optional typed field");
+
+            StartGateway();
+            var empty = await ExecuteAsync(Guid.NewGuid(), new M4LocalRequest("thread.list"));
+            check(empty.Success && empty.Host?.ConnectionStatus == "online" && empty.Sidebar is not null,
+                "m4-local direct list reports the synthetic host and sidebar");
+            var createId = Guid.NewGuid();
+            var created = await ExecuteAsync(createId, new M4LocalRequest("thread.create"));
+            var key = created.Snapshot!.ThreadKey;
+            var duplicate = await ExecuteAsync(createId, new M4LocalRequest("thread.create"));
+            check(duplicate.Snapshot?.ThreadKey == key && duplicate.Snapshot.ThroughCursor == 0,
+                "m4-local direct create retry reuses its durable key");
+
+            var sendId = Guid.NewGuid();
+            const string prompt = "Persist and resume one local turn.";
+            var send = await ExecuteAsync(sendId, new M4LocalRequest("turn.send", key, Prompt: prompt));
+            var turnId = send.Submission!.NativeTurnId;
+            var replayedSend = await ExecuteAsync(sendId, new M4LocalRequest("turn.send", key, Prompt: prompt));
+            var busySend = await ExecuteAsync(Guid.NewGuid(), new M4LocalRequest("turn.send", key,
+                Prompt: "A different active turn must be refused."));
+            var submitted = await ExecuteAsync(Guid.NewGuid(), new M4LocalRequest("turn.poll", key, turnId,
+                AfterSequence: send.Submission.StartCursor, PageSize: 1));
+            var repeat = await ExecuteAsync(Guid.NewGuid(), new M4LocalRequest("turn.poll", key, turnId,
+                AfterSequence: send.Submission.StartCursor, PageSize: 1));
+            check(send.Success && replayedSend.Submission?.NativeTurnId == turnId && replayedSend.Submission.Receipt.Deduplicated &&
+                busySend.Status == "busy" && submitted.Poll?.Events.Single().EventKind == "turn_submitted" &&
+                submitted.Poll.Events.Select(item => item.Sequence).SequenceEqual(repeat.Poll!.Events.Select(item => item.Sequence)),
+                "m4-local direct API deduplicates active send retries, fences distinct busy sends and returns stable prompt replay");
+
+            gates[0].Release();
+            var partial = await WaitSnapshotAsync(key, snapshot => snapshot.Events.Any(item => item.EventKind == "turn_delta"));
+            var exclusive = await ExecuteAsync(Guid.NewGuid(), new M4LocalRequest("turn.poll", key, turnId,
+                AfterSequence: partial.ThroughCursor, PageSize: 2));
+            check(exclusive.Poll?.Events.All(item => item.Sequence > partial.ThroughCursor) == true &&
+                exclusive.Poll.Events.Length == 0,
+                "m4-local direct poll excludes the inclusive cursor and never replays its final event");
+            await StopGatewayAsync();
+            StartGateway();
+            var resumed = await WaitSnapshotAsync(key, snapshot => snapshot.ActiveNativeTurnId == turnId &&
+                snapshot.Events.Count(item => item.EventKind == "turn_delta") == 1);
+            check(partial.ThroughCursor == resumed.ThroughCursor && resumed.Events.Count(item => item.EventKind == "turn_delta") == 1,
+                "m4-local in-process restart resumes after the committed first chunk");
+
+            gates[1].Release();
+            _ = await WaitSnapshotAsync(key, snapshot => snapshot.Events.Count(item => item.EventKind == "turn_delta") == 2);
+            gates[2].Release();
+            var completed = await WaitSnapshotAsync(key, snapshot => snapshot.ActiveNativeTurnId == null &&
+                snapshot.Events.Any(item => item.EventKind == "root_completed"));
+            var chunks = completed.Events.Where(item => item.EventKind == "turn_delta").Select(item => item.Summary).ToArray();
+            check(chunks.SequenceEqual(Provider().CreateChunks(prompt)) && completed.LatestCompletion != null,
+                "m4-local direct producer persists all literal deltas before root completion");
+
+            var completionId = completed.LatestCompletion!.CompletionId;
+            var stale = await ExecuteAsync(Guid.NewGuid(), new M4LocalRequest("review.settle", key,
+                CompletionId: "stale-completion"));
+            var settleId = Guid.NewGuid();
+            var settled = await ExecuteAsync(settleId, new M4LocalRequest("review.settle", key,
+                CompletionId: completionId));
+            var settlementId = settled.Projection!.ActiveSettlement!.SettlementId;
+            var replay = await ExecuteAsync(settleId, new M4LocalRequest("review.settle", key,
+                CompletionId: completionId));
+            check(stale.Status == "stale_target" && settled.Success && replay.Receipt?.Outcome == M4CommandOutcome.Replayed,
+                "m4-local direct settlement enforces the completion fence and idempotent retry");
+
+            await StopGatewayAsync();
+            StartGateway(startProducer: false);
+            var reloaded = await ExecuteAsync(Guid.NewGuid(), new M4LocalRequest("thread.get", key));
+            var list = await ExecuteAsync(Guid.NewGuid(), new M4LocalRequest("thread.list"));
+            var reloadedTranscript = reloaded.Snapshot?.Events
+                .Where(item => item.EventKind is "turn_submitted" or "turn_delta" or "root_completed")
+                .Select(item => (item.Sequence, item.EventKind, item.Summary));
+            var originalTranscript = completed.Events
+                .Where(item => item.EventKind is "turn_submitted" or "turn_delta" or "root_completed")
+                .Select(item => (item.Sequence, item.EventKind, item.Summary));
+            check(reloaded.Snapshot?.Projection.Group == M4ThreadGroup.Settled &&
+                reloaded.Snapshot.Projection.ReviewedCompletionId == completionId,
+                "m4-local direct disk restart restores the settled projection and reviewed completion");
+            check(reloadedTranscript?.SequenceEqual(originalTranscript) == true,
+                "m4-local direct disk restart restores the same prompt, deltas and root completion");
+            check(list.Sidebar?.Settled.Any(item => item.ThreadKey == key) == true,
+                "m4-local direct disk restart returns the settled thread in its sidebar");
+
+            var undo = await ExecuteAsync(Guid.NewGuid(), new M4LocalRequest("review.undo", key,
+                SettlementId: settlementId, CompletionId: completionId));
+            check(undo.Success && undo.Projection?.PendingReview == true,
+                "m4-local direct undo reopens the exact settled completion");
+        }
+        finally
+        {
+            if (gateway != null) await StopGatewayAsync();
+            foreach (var gate in gates) gate.Dispose();
+            stop.Dispose();
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
+
+    private static async Task RunPipeAsync(Action<bool, string> check)
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"harness-m4-local-{Guid.NewGuid():N}");
+        var pipe = "HarnessM4Local." + Guid.NewGuid().ToString("N");
+        var stepGates = Enumerable.Range(0, 3).Select(_ => new SemaphoreSlim(0, 1)).ToArray();
+        var stop = new CancellationTokenSource();
+        Task? server = null;
+
+        M4LocalTurnProvider Provider() => new((index, cancellationToken) =>
+            stepGates[index].WaitAsync(cancellationToken));
+
+        async Task StartServerAsync()
+        {
+            server = FixtureServer.RunAsync(root, pipe, serverToken: stop.Token,
+                enableM4LocalGateway: true, localTurnProvider: Provider());
+            await Task.Delay(150);
+            if (server.IsFaulted) throw new InvalidOperationException("M4 local coordinator failed during startup.", server.Exception);
+        }
+
+        async Task StopServerAsync()
+        {
+            if (server == null) return;
+            await stop.CancelAsync();
+            try { await server; }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+            server = null;
+            stop.Dispose();
+            stop = new CancellationTokenSource();
+        }
+
+        async Task<Reply> SendAsync(Guid id, string text) =>
+            await FixtureClient.SendAsync(pipe, new Command(id, text), default);
+
+        async Task<M4LocalReply> M4Async(Guid id, M4LocalRequest request)
+        {
+            var reply = await FixtureClient.SendAsync(pipe, new Command(id, "", M4: request), default);
+            if (reply.M4 == null) throw new InvalidOperationException($"No typed result for {request.Operation}.");
+            return reply.M4;
+        }
+
+        async Task<M4LocalThreadSnapshot> WaitForSnapshotAsync(M4ThreadKey key, Func<M4LocalThreadSnapshot, bool> predicate)
+        {
+            var deadline = DateTimeOffset.UtcNow.AddSeconds(12);
+            M4LocalThreadSnapshot? latest = null;
+            while (DateTimeOffset.UtcNow < deadline)
+            {
+                var result = await M4Async(Guid.NewGuid(), new M4LocalRequest("thread.get", ThreadKey: key));
+                latest = result.Snapshot;
+                if (latest != null && predicate(latest)) return latest;
+                await Task.Delay(20);
+            }
+            throw new TimeoutException($"Timed out waiting for local thread state; cursor={latest?.ThroughCursor}.");
+        }
+
+        try
+        {
+            Directory.CreateDirectory(root);
+            await StartServerAsync();
+
+            var legacyStatus = await SendAsync(Guid.NewGuid(), "/status");
+            check(legacyStatus.M4 == null, "m4-local legacy /status remains on the existing pipe path");
+
+            var empty = await M4Async(Guid.NewGuid(), new M4LocalRequest("thread.list"));
+            check(empty.Success && empty.Host?.ConnectionStatus == "online" &&
+                empty.Sidebar is { NeedsAttention.Length: 0, Working.Length: 0, Settled.Length: 0 },
+                "m4-local empty list reports the synthetic online host and no threads");
+
+            var createId = Guid.NewGuid();
+            var created = await M4Async(createId, new M4LocalRequest("thread.create"));
+            var key = created.Snapshot!.ThreadKey;
+            var duplicateCreate = await M4Async(createId, new M4LocalRequest("thread.create"));
+            check(created.Success && duplicateCreate.Success && created.Snapshot.ThreadKey == duplicateCreate.Snapshot!.ThreadKey &&
+                created.Snapshot.ThroughCursor == duplicateCreate.Snapshot.ThroughCursor,
+                "m4-local create retry returns the original thread without replacing it");
+
+            var sendId = Guid.NewGuid();
+            const string prompt = "Trace the deterministic local review loop.";
+            var submitted = await M4Async(sendId, new M4LocalRequest("turn.send", ThreadKey: key, Prompt: prompt));
+            var submission = submitted.Submission!;
+            var replayedSend = await M4Async(sendId, new M4LocalRequest("turn.send", ThreadKey: key, Prompt: prompt));
+            var busySend = await M4Async(Guid.NewGuid(), new M4LocalRequest("turn.send", ThreadKey: key, Prompt: "A second turn must wait."));
+            check(submitted.Success && submission.StartCursor == 0 && replayedSend.Success &&
+                replayedSend.Submission?.NativeTurnId == submission.NativeTurnId &&
+                replayedSend.Submission.Receipt.Deduplicated && busySend.Status == "busy",
+                "m4-local send returns a stable cursor, deduplicates exact retries and fences a distinct busy send");
+
+            var invalidPage = await M4Async(Guid.NewGuid(), new M4LocalRequest("turn.poll", key,
+                submission.NativeTurnId, AfterSequence: 0, PageSize: 0));
+            var foreign = await M4Async(Guid.NewGuid(), new M4LocalRequest("thread.get",
+                new M4ThreadKey("env-not-local", key.LocalThreadId)));
+            check(!invalidPage.Success && invalidPage.ReasonCode == "invalid_arguments" && foreign.Status == "thread_not_found",
+                "m4-local validates bounded page sizes and scopes reads to its synthetic environment");
+
+            var other = await M4Async(Guid.NewGuid(), new M4LocalRequest("thread.create"));
+            var wrongTurn = await M4Async(Guid.NewGuid(), new M4LocalRequest("turn.poll", other.Snapshot!.ThreadKey,
+                submission.NativeTurnId, AfterSequence: 0, PageSize: 2));
+            var untouched = await M4Async(Guid.NewGuid(), new M4LocalRequest("thread.get", ThreadKey: other.Snapshot.ThreadKey));
+            check(wrongTurn.Status == "stale_target" && untouched.Snapshot?.ThroughCursor == 0,
+                "m4-local stale turn polling cannot advance another thread");
+
+            var repeatedBefore = await M4Async(Guid.NewGuid(), new M4LocalRequest("turn.poll", key,
+                submission.NativeTurnId, AfterSequence: 0, PageSize: 2));
+            var repeatedBeforeAgain = await M4Async(Guid.NewGuid(), new M4LocalRequest("turn.poll", key,
+                submission.NativeTurnId, AfterSequence: 0, PageSize: 2));
+            check(repeatedBefore.Poll?.Events.Select(item => item.Sequence).SequenceEqual(
+                    repeatedBeforeAgain.Poll?.Events.Select(item => item.Sequence) ?? []) == true &&
+                repeatedBefore.Poll.Events.Length == 1 && repeatedBefore.Poll.Events[0].EventKind == "turn_submitted",
+                "m4-local replay is exclusive of afterSequence and repeating a cursor is stable");
+
+            var ahead = await M4Async(Guid.NewGuid(), new M4LocalRequest("turn.poll", key,
+                submission.NativeTurnId, AfterSequence: 999, PageSize: 2));
+            check(ahead.Status == "out_of_range", "m4-local rejects a cursor ahead of the durable host tail");
+
+            stepGates[0].Release();
+            var afterFirstDelta = await WaitForSnapshotAsync(key, snapshot =>
+                snapshot.Events.Count(item => item.EventKind == "turn_delta") == 1);
+            var exclusiveCursor = await M4Async(Guid.NewGuid(), new M4LocalRequest("turn.poll", key,
+                submission.NativeTurnId, AfterSequence: afterFirstDelta.ThroughCursor, PageSize: 2));
+            check(exclusiveCursor.Poll?.Events.Length == 0 && exclusiveCursor.Poll.NextCursor == afterFirstDelta.ThroughCursor,
+                "m4-local pipe replay is exclusive of the supplied high-water cursor");
+            var partialPage = await M4Async(Guid.NewGuid(), new M4LocalRequest("turn.poll", key,
+                submission.NativeTurnId, AfterSequence: 0, PageSize: 2));
+            check(partialPage.Poll?.Events.Length == 2 && partialPage.Poll.Events[0].Sequence < partialPage.Poll.Events[1].Sequence &&
+                partialPage.Poll.Events[1].Summary == Provider().CreateChunks(prompt)[0] && afterFirstDelta.ThroughCursor == 2,
+                "m4-local streams the first literal delta as a durable monotonic event");
+
+            // Restart while the next provider step is held. The producer must resume at chunk 1.
+            await StopServerAsync();
+            await StartServerAsync();
+            var afterRestart = await WaitForSnapshotAsync(key, snapshot =>
+                snapshot.ActiveNativeTurnId == submission.NativeTurnId &&
+                snapshot.Events.Count(item => item.EventKind == "turn_delta") == 1);
+            check(afterRestart.Events.Count(item => item.EventKind == "turn_delta") == 1 && afterRestart.ThroughCursor == 2,
+                "m4-local restart reconstructs the active turn from its submitted event and committed delta");
+
+            stepGates[1].Release();
+            _ = await WaitForSnapshotAsync(key, snapshot => snapshot.Events.Count(item => item.EventKind == "turn_delta") == 2);
+            stepGates[2].Release();
+            var completed = await WaitForSnapshotAsync(key, snapshot => snapshot.ActiveNativeTurnId == null &&
+                snapshot.Events.Any(item => item.EventKind == "root_completed"));
+            var drained = new List<M4ThreadEvent>();
+            long cursor = submission.StartCursor;
+            for (var pageNumber = 0; pageNumber < 8; pageNumber++)
+            {
+                var pageReply = await M4Async(Guid.NewGuid(), new M4LocalRequest("turn.poll", key,
+                    submission.NativeTurnId, AfterSequence: cursor, PageSize: 2));
+                var page = pageReply.Poll!;
+                drained.AddRange(page.Events);
+                check(page.NextCursor >= cursor, $"m4-local poll cursor is monotonic (page {pageNumber + 1})");
+                cursor = page.NextCursor;
+                if (page.Done) break;
+            }
+            var expectedChunks = Provider().CreateChunks(prompt);
+            var actualChunks = drained.Where(item => item.EventKind == "turn_delta").Select(item => item.Summary).ToArray();
+            var terminalPage = await M4Async(Guid.NewGuid(), new M4LocalRequest("turn.poll", key,
+                submission.NativeTurnId, AfterSequence: cursor, PageSize: 2));
+            check(actualChunks.SequenceEqual(expectedChunks) && drained.Count(item => item.EventKind == "turn_submitted") == 1 &&
+                drained.Count(item => item.EventKind == "root_completed") == 1 && terminalPage.Poll is { Done: true, Events.Length: 0 },
+                "m4-local drains the ordered prompt, three literal chunks and one terminal root completion");
+
+            var staleSettle = await M4Async(Guid.NewGuid(), new M4LocalRequest("review.settle", key,
+                CompletionId: "completion-stale"));
+            var pendingReview = await M4Async(Guid.NewGuid(), new M4LocalRequest("thread.get", key));
+            check(!staleSettle.Success && staleSettle.Status == "stale_target" && pendingReview.Snapshot?.Projection.PendingReview == true,
+                "m4-local stale completion fence leaves the current review pending");
+
+            var settleId = Guid.NewGuid();
+            var completionId = completed.LatestCompletion!.CompletionId;
+            var settled = await M4Async(settleId, new M4LocalRequest("review.settle", key, CompletionId: completionId));
+            var settledAgain = await M4Async(settleId, new M4LocalRequest("review.settle", key, CompletionId: completionId));
+            check(settled.Success && settled.Receipt?.Outcome == M4CommandOutcome.Applied &&
+                settled.Projection?.Group == M4ThreadGroup.Settled && settledAgain.Receipt?.Outcome == M4CommandOutcome.Replayed &&
+                settledAgain.Receipt.Deduplicated && !settledAgain.Receipt.EffectApplied,
+                "m4-local exact settlement applies once and replays its durable receipt");
+
+            var settlement = settled.Projection!.ActiveSettlement!;
+            var staleUndoId = Guid.NewGuid();
+            var staleUndo = await M4Async(staleUndoId, new M4LocalRequest("review.undo", key,
+                SettlementId: "settlement-wrong", CompletionId: completionId));
+            var reusedUndo = await M4Async(staleUndoId, new M4LocalRequest("review.undo", key,
+                SettlementId: "settlement-wrong", CompletionId: "different-completion"));
+            check(staleUndo.Status == "stale_target" && reusedUndo.ReasonCode == "command_id_reused",
+                "m4-local undo is fenced to the exact settlement and completion targets");
+
+            await StopServerAsync();
+            await StartServerAsync();
+            var listAfterRestart = await M4Async(Guid.NewGuid(), new M4LocalRequest("thread.list"));
+            var settledRow = listAfterRestart.Sidebar!.Settled.SingleOrDefault(item => item.ThreadKey == key);
+            var reopened = await M4Async(Guid.NewGuid(), new M4LocalRequest("thread.get", key));
+            var duplicateAfterSettlement = await M4Async(createId, new M4LocalRequest("thread.create"));
+            check(settledRow != null && reopened.Snapshot?.Projection.Group == M4ThreadGroup.Settled &&
+                reopened.Snapshot.Projection.ReviewedCompletionId == completionId &&
+                reopened.Snapshot.LatestCompletion?.CompletionId == completionId &&
+                reopened.Snapshot.Events.Where(item => item.EventKind is "turn_submitted" or "turn_delta" or "root_completed")
+                    .Select(item => (item.Sequence, item.EventKind, item.Summary))
+                    .SequenceEqual(completed.Events.Where(item => item.EventKind is "turn_submitted" or "turn_delta" or "root_completed")
+                        .Select(item => (item.Sequence, item.EventKind, item.Summary))) &&
+                duplicateAfterSettlement.Snapshot?.ThreadKey == key,
+                "m4-local coordinator restart preserves the same settled row, completion, transcript and create identity");
+
+            var oldCursorPage = await M4Async(Guid.NewGuid(), new M4LocalRequest("turn.poll", key,
+                submission.NativeTurnId, AfterSequence: submission.StartCursor, PageSize: 100));
+            var tailPage = await M4Async(Guid.NewGuid(), new M4LocalRequest("turn.poll", key,
+                submission.NativeTurnId, AfterSequence: reopened.Snapshot!.ThroughCursor, PageSize: 100));
+            var readingStore = new M4ReadingStore(Path.Combine(root, "m4-local"), M4LocalGateway.OwnerAccountId);
+            var durableSettlement = readingStore.FindReceipt(settleId.ToString("D"));
+            check(oldCursorPage.Poll?.Events.Any(item => item.EventKind == "turn_delta") == true &&
+                oldCursorPage.Poll.Events.Select(item => item.Sequence).SequenceEqual(
+                    oldCursorPage.Poll.Events.Select(item => item.Sequence).Order()) &&
+                tailPage.Poll is { Done: true, Events.Length: 0 } &&
+                durableSettlement?.TargetId == completionId && settlement.SettlementId == reopened.Snapshot.Projection.ActiveSettlement?.SettlementId,
+                "m4-local old cursor replays durably ordered events while tail polling stays empty and settled");
+
+            var undoId = Guid.NewGuid();
+            var undone = await M4Async(undoId, new M4LocalRequest("review.undo", key,
+                SettlementId: settlement.SettlementId, CompletionId: completionId));
+            var undoReplay = await M4Async(undoId, new M4LocalRequest("review.undo", key,
+                SettlementId: settlement.SettlementId, CompletionId: completionId));
+            check(undone.Success && undone.Projection?.PendingReview == true &&
+                undoReplay.Receipt?.Outcome == M4CommandOutcome.Replayed && undoReplay.Receipt.Deduplicated,
+                "m4-local exact undo reopens the same completion and replays its reading receipt");
+        }
+        finally
+        {
+            if (server != null)
+            {
+                try { await StopServerAsync(); }
+                catch { }
+            }
+            foreach (var gate in stepGates) gate.Dispose();
+            stop.Dispose();
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
+}

@@ -1,10 +1,12 @@
 using System.Text.Json.Serialization;
+using Harness.Core.M4.LocalGateway;
 
 namespace Harness.Core;
 
 public sealed record Command(Guid Id, string Text, ProjectSelection? SelectProject = null, ProjectTextEdit? EditProject = null,
     ProjectProfileUpdate? SaveProfile = null, PlanningSkillSelection? LoadPlanningSkill = null,
-    Guid? ExpectedRunId = null);
+    Guid? ExpectedRunId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] M4LocalRequest? M4 = null);
 public sealed record RunEvent(int Number, string Kind, string Text, string? Target = null, Guid? MessageId = null,
     string? RequestId = null, Guid? ActionId = null, DateTimeOffset? RecordedAt = null);
 public sealed record FixtureRun(Guid Id, string Goal, int Steps, RunEvent[] Events, RunLifecycle Lifecycle = RunLifecycle.Running, ProjectContext? Project = null, bool ProjectCsv = false, ProjectModelProfile? Models = null, ProviderConnection[]? RunProviders = null, ProviderRunBounds? ProviderBounds = null, ProjectTextEdit? TextEdit = null, RunStaffing? Staffing = null, PlanningPolicy? Policy = null, bool ProjectPlanning = false, bool ProjectExecution = false, ProjectCheck? ExecutionCheck = null, ModelProfileRevisionSnapshot? ProfileRevisions = null);
@@ -22,7 +24,8 @@ public sealed record Reply(string Message, FixtureRun? Run, UsageSummary? Usage 
     ReadinessReport? Readiness = null, SessionListReport? Sessions = null, SessionSnapshot? Session = null,
     SessionEventReplay? Replay = null, Dictionary<string, ModelBinding>? Bindings = null,
     DecisionExplanation[]? Explanations = null, DesktopActivityEntry[]? DesktopActivities = null,
-    ComparisonReport? Comparison = null);
+    ComparisonReport? Comparison = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] M4LocalReply? M4 = null);
 
 public sealed record ModelFallbackProfile(ModelRoute? Planner = null, ModelRoute? Worker = null, ModelRoute? Reviewer = null);
 public sealed record ProjectModelProfile(ModelRoute? Planner = null, ModelRoute[]? Workers = null, ModelRoute? Reviewer = null,

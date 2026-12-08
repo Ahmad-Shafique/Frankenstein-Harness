@@ -34,6 +34,39 @@ function Invoke-Client([string[]] $ClientArguments) {
 function Send([string] $Command, [guid] $Id = [guid]::NewGuid()) {
     Invoke-Client @('send', $script:session.Pipe, $Id.ToString(), $Command)
 }
+function Start-M4CoordinatorSession([string] $State) {
+    $pipe = 'HarnessAcceptanceM4.' + [guid]::NewGuid().ToString('N')
+    $server = Start-Process $dotnet -ArgumentList @('"' + $coordinator + '"','serve','"' + $State + '"',$pipe) -PassThru -WindowStyle Hidden
+    $script:session = @{ Server = $server; Pipe = $pipe; State = $State }
+}
+function Send-M4([guid] $Id, [hashtable] $Request) {
+    $message = @{ Id = $Id; Text = ''; M4 = $Request } | ConvertTo-Json -Depth 20 -Compress
+    $encoding = [System.Text.UTF8Encoding]::new($false)
+    for ($attempt = 0; $attempt -lt 30; $attempt++) {
+        $pipe = [System.IO.Pipes.NamedPipeClientStream]::new('.', $script:session.Pipe,
+            [System.IO.Pipes.PipeDirection]::InOut,
+            [System.IO.Pipes.PipeOptions]::Asynchronous -bor [System.IO.Pipes.PipeOptions]::CurrentUserOnly)
+        try {
+            $pipe.Connect(500)
+            $writer = [System.IO.StreamWriter]::new($pipe, $encoding, 1024, $true)
+            $writer.AutoFlush = $true
+            $reader = [System.IO.StreamReader]::new($pipe, $encoding, $false, 1024, $true)
+            $writer.WriteLine($message)
+            $line = $reader.ReadLine()
+            if (!$line) { throw 'Coordinator closed the typed M4 pipe without a reply.' }
+            return $line | ConvertFrom-Json
+        } catch {
+            if ($attempt -eq 29) { throw }
+            Start-Sleep -Milliseconds 100
+        } finally {
+            if ($reader) { $reader.Dispose() }
+            if ($writer) { $writer.Dispose() }
+            $pipe.Dispose()
+            $reader = $null
+            $writer = $null
+        }
+    }
+}
 function Wait-Status([scriptblock] $Test) {
     $deadline = [DateTime]::UtcNow.AddSeconds(20)
     do {
@@ -57,6 +90,7 @@ $expectedSteps = @{
     'The doctor reports an unavailable engine while local pipes work' = 4
     'Explain historical staffing and planning decisions after settings change' = 4
     'Compare two configured model routes on the pinned project worktree' = 3
+    'Stream and settle a local M4 thread across coordinator restart' = 6
 }
 try {
     $scenario = $null
@@ -273,6 +307,84 @@ try {
                     throw 'Comparison report did not record expected sample size, failure denominator, or unknown pricing.'
                 }
                 $null = Send "/cancel $runId"
+                Stop-CoordinatorSession
+            }
+            'a clean local M4 coordinator is running' {
+                Stop-CoordinatorSession
+                $script:m4State = Join-Path $Evidence ('acceptance-m4-state-' + [guid]::NewGuid().ToString('N'))
+                Start-M4CoordinatorSession $script:m4State
+            }
+            'I create and send a local M4 turn' {
+                $created = Send-M4 ([guid]::NewGuid()) @{ Operation = 'thread.create' }
+                if (!$created.M4.Success -or !$created.M4.Snapshot.ThreadKey) { throw 'Local M4 thread creation failed.' }
+                $script:m4Key = $created.M4.Snapshot.ThreadKey
+                $script:m4Prompt = 'Verify the local streamed review loop.'
+                $script:m4Submission = Send-M4 ([guid]::NewGuid()) @{
+                    Operation = 'turn.send'; ThreadKey = $script:m4Key; Prompt = $script:m4Prompt
+                }
+                if (!$script:m4Submission.M4.Success -or !$script:m4Submission.M4.Submission.NativeTurnId) {
+                    throw 'Local M4 send did not return its durable turn identity.'
+                }
+                $script:m4TurnId = $script:m4Submission.M4.Submission.NativeTurnId
+                $script:m4Cursor = [long]$script:m4Submission.M4.Submission.StartCursor
+            }
+            'I poll its ordered streamed transcript' {
+                $script:m4Events = [System.Collections.Generic.List[object]]::new()
+                $cursor = $script:m4Cursor
+                $deadline = [DateTime]::UtcNow.AddSeconds(20)
+                $done = $false
+                while ([DateTime]::UtcNow -lt $deadline -and !$done) {
+                    $reply = Send-M4 ([guid]::NewGuid()) @{
+                        Operation = 'turn.poll'; ThreadKey = $script:m4Key; NativeTurnId = $script:m4TurnId
+                        AfterSequence = $cursor; PageSize = 2
+                    }
+                    if (!$reply.M4.Success -or !$reply.M4.Poll) { throw "Local M4 poll failed: $($reply.M4.ReasonCode)" }
+                    $page = $reply.M4.Poll
+                    if ($page.NextCursor -lt $cursor) { throw 'Local M4 replay cursor moved backwards.' }
+                    foreach ($event in @($page.Events)) { $script:m4Events.Add($event) }
+                    $cursor = [long]$page.NextCursor
+                    $done = $page.Done
+                    if (!$done -and !$page.Events.Count) { Start-Sleep -Milliseconds 50 }
+                }
+                if (!$done) { throw 'Local M4 turn did not reach a terminal event.' }
+                $script:m4Completion = @($script:m4Events | Where-Object EventKind -eq 'root_completed' | Select-Object -Last 1)
+                $chunks = @($script:m4Events | Where-Object EventKind -eq 'turn_delta')
+                $sequences = @($script:m4Events | ForEach-Object { [long]$_.Sequence })
+                if ($chunks.Count -ne 3 -or $script:m4Completion.Count -ne 1 -or
+                    $sequences.Count -lt 5 -or ($sequences | Sort-Object -Unique).Count -ne $sequences.Count) {
+                    throw 'Local M4 transcript did not contain three unique ordered deltas and one root completion.'
+                }
+            }
+            'I settle the displayed local completion' {
+                $script:m4CompletionId = $script:m4Completion[0].CompletionId
+                $script:m4Settlement = Send-M4 ([guid]::NewGuid()) @{
+                    Operation = 'review.settle'; ThreadKey = $script:m4Key; CompletionId = $script:m4CompletionId
+                }
+                if (!$script:m4Settlement.M4.Success -or
+                    $script:m4Settlement.M4.Projection.ReviewedCompletionId -ne $script:m4CompletionId) {
+                    throw 'Local M4 settlement did not acknowledge the displayed completion.'
+                }
+            }
+            'I restart and reload the local M4 coordinator' {
+                Stop-CoordinatorSession
+                Start-M4CoordinatorSession $script:m4State
+                $script:m4ReloadList = Send-M4 ([guid]::NewGuid()) @{ Operation = 'thread.list' }
+                $script:m4ReloadThread = Send-M4 ([guid]::NewGuid()) @{
+                    Operation = 'thread.get'; ThreadKey = $script:m4Key
+                }
+            }
+            'the same local M4 thread reloads as settled' {
+                $row = @($script:m4ReloadList.M4.Sidebar.Settled | Where-Object {
+                    $_.ThreadKey.EnvironmentId -eq $script:m4Key.EnvironmentId -and
+                    $_.ThreadKey.LocalThreadId -eq $script:m4Key.LocalThreadId
+                })
+                $saved = $script:m4ReloadThread.M4.Snapshot
+                if ($row.Count -ne 1 -or !$saved -or
+                    $saved.Projection.ReviewedCompletionId -ne $script:m4CompletionId -or
+                    @($saved.Events | Where-Object EventKind -eq 'turn_delta').Count -ne 3 -or
+                    $saved.LatestCompletion.CompletionId -ne $script:m4CompletionId) {
+                    throw 'Coordinator restart lost the settled M4 thread or its streamed transcript.'
+                }
                 Stop-CoordinatorSession
             }
             default { throw "Undefined acceptance step: $step" }

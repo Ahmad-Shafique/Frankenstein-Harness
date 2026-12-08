@@ -283,6 +283,64 @@ public sealed class M4ThreadCoordinator
         });
     }
 
+    /// <summary>
+    /// Appends one producer delta to the currently bound turn. The expected chunk index is
+    /// derived from durable events, so replay after a process restart returns the prior chunk
+    /// instead of allocating another sequence. A delayed producer for an older turn is ignored.
+    /// </summary>
+    public M4ThreadEvent? AppendTurnDelta(
+        M4ThreadKey threadKey,
+        M4ActorContext actor,
+        string nativeTurnId,
+        int expectedChunkIndex,
+        string literalText,
+        DateTimeOffset? timestamp = null)
+    {
+        if (string.IsNullOrWhiteSpace(nativeTurnId)) throw new ArgumentException("Native turn ID is required.", nameof(nativeTurnId));
+        if (expectedChunkIndex < 0) throw new ArgumentOutOfRangeException(nameof(expectedChunkIndex));
+        ArgumentNullException.ThrowIfNull(literalText);
+        var now = timestamp ?? clock();
+
+        return store.UpdateThread<M4ThreadEvent?>(threadKey, existing =>
+        {
+            if (existing == null || actor.ViewerRevoked ||
+                !string.Equals(actor.AccountId, existing.Identity.OwnerAccountId, StringComparison.Ordinal) ||
+                !existing.ActiveWorkRunning ||
+                !string.Equals(existing.Identity.ActiveSegment.NativeTurnId, nativeTurnId, StringComparison.Ordinal))
+                return (null, (M4ThreadEvent?)null);
+
+            var turnDeltas = existing.Events
+                .Where(e => e.EventKind == "turn_delta" &&
+                    string.Equals(e.NativeTurnId, nativeTurnId, StringComparison.Ordinal))
+                .OrderBy(e => e.Sequence)
+                .ToArray();
+            if (expectedChunkIndex < turnDeltas.Length)
+                return (null, turnDeltas[expectedChunkIndex]);
+            if (expectedChunkIndex != turnDeltas.Length)
+                return (null, (M4ThreadEvent?)null);
+
+            var nextSequence = existing.CurrentCursor + 1;
+            var segment = existing.Identity.ActiveSegment with { SegmentCursor = nextSequence };
+            var delta = new M4ThreadEvent(
+                ThreadKey: threadKey,
+                Sequence: nextSequence,
+                SegmentId: segment.SegmentId,
+                EventKind: "turn_delta",
+                Summary: literalText,
+                RecordedAt: now,
+                NativeTurnId: nativeTurnId);
+            var updated = existing with
+            {
+                Identity = existing.Identity with { ActiveSegment = segment },
+                EarliestAvailableSequence = existing.EarliestAvailableSequence == 0 ? nextSequence : existing.EarliestAvailableSequence,
+                CurrentCursor = nextSequence,
+                Events = [.. existing.Events, delta],
+                UpdatedAt = now
+            };
+            return (updated, delta);
+        });
+    }
+
     public M4ThreadCommandResult RecordDecisionRequested(
         M4ThreadKey threadKey,
         M4ActorContext actor,
@@ -554,6 +612,10 @@ public sealed class M4ThreadCoordinator
             var updated = completion.IsRootCompletion
                 ? thread with
                 {
+                    Identity = thread.Identity with
+                    {
+                        ActiveSegment = thread.Identity.ActiveSegment with { SegmentCursor = nextCursor }
+                    },
                     ActiveWorkRunning = false,
                     RecordedCompletions = [.. thread.RecordedCompletions, completion],
                     LatestRootCompletionId = completion.CompletionId,
@@ -564,6 +626,10 @@ public sealed class M4ThreadCoordinator
                 }
                 : thread with
                 {
+                    Identity = thread.Identity with
+                    {
+                        ActiveSegment = thread.Identity.ActiveSegment with { SegmentCursor = nextCursor }
+                    },
                     // Child completion while parent continues: ActiveWorkRunning & LatestRootCompletionId unchanged!
                     RecordedCompletions = [.. thread.RecordedCompletions, completion],
                     EarliestAvailableSequence = thread.EarliestAvailableSequence == 0 ? eventSeq : thread.EarliestAvailableSequence,
