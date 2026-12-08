@@ -114,6 +114,6 @@ public sealed record ToolScriptRun(Guid Id, Guid RunId, string Name, string Stat
 
 public static class FixtureProtocol
 {
-    public const string PipeName = "CustomHarness.Fixture.V1";
+    public const string PipeName = "FrankensteinHarness.Fixture.V1";
     public const string ClientProtocol = "CoordinatorClients/1";
 }

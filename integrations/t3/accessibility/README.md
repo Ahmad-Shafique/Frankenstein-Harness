@@ -4,7 +4,7 @@
 `ab5716fd76db2329be1ebeb5c21130cadfe1dde0915f74a19eb0c6534c500581` (integrated at `1fe6448`).
 
 Shared accessibility behavior for Frankenstein Harness M4 clients, implementing
-[references-u1.md](../../docs/design/milestone-4/workflow/references-u1.md) (the integrated V0 walkthrough, binding
+[references-u1.md](../../../docs/design/milestone-4/workflow/references-u1.md) (the integrated V0 walkthrough, binding
 input) plus tokens.md §4–§5. Consumers: **C1** (desktop web view, `integrations/t3/desktop-ui/`) and **N1**
 (Android/RN, `integrations/t3/android/ui/`). U1 owns these helpers and the string table; **C1/N1 own the call
 sites** and must not compose announcement strings or focus/motion logic locally.

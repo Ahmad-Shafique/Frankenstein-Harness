@@ -28,8 +28,8 @@ The driver transports are scripted Codex JSON-RPC and ACP transports. This prove
 Command: `eng/verify.ps1 -Scope Package -ExpectedCommit bf0974d680020bcee4c5154f1257afa42f810d7a` with .NET SDK `9.0.300` from `F:\Tools\dotnet`.
 
 - Status: **passed**, 6/6 commands, `dirty=false`, expected/source SHA exact.
-- ZIP: [`CustomHarness-0.1.0-preview.1-windows.zip`](../../../../artifacts/evidence/M5/ad310ff398844f62a1b7ed9cc1bcc2db/CustomHarness-0.1.0-preview.1-windows.zip), SHA-256 `ADD571F83613A26F465578D443A2D4672F60A465762FA4E91730448297298738`.
-- Manifest: [`manifest.json`](../../../../artifacts/evidence/M5/ad310ff398844f62a1b7ed9cc1bcc2db/manifest.json), SHA-256 `402B842FE9792BF75C9F9ACAD42571F6B8F2D5F0486B7BE7BD74F2F228AC19C3`.
+- ZIP: `CustomHarness-0.1.0-preview.1-windows.zip` (local artifact path: `../../../../artifacts/evidence/M5/ad310ff398844f62a1b7ed9cc1bcc2db/CustomHarness-0.1.0-preview.1-windows.zip`), SHA-256 `ADD571F83613A26F465578D443A2D4672F60A465762FA4E91730448297298738`.
+- Manifest: `manifest.json` (local artifact path: `../../../../artifacts/evidence/M5/ad310ff398844f62a1b7ed9cc1bcc2db/manifest.json`), SHA-256 `402B842FE9792BF75C9F9ACAD42571F6B8F2D5F0486B7BE7BD74F2F228AC19C3`.
 - The package smoke passed unpacked Desktop/Coordinator, isolated sign-in startup and persisted-run recovery, and default packaged CSV launch.
 
 ## Current-main M4 verification
@@ -39,11 +39,11 @@ Command: `eng/verify.ps1 -Scope Milestone -Milestone M4 -ExpectedCommit bf0974d6
 - Status: **passed**, all 34 commands completed with exit code 0, `dirty=false`.
 - Build: 0 warnings, 0 errors.
 - The gate included provider, fixture, pipe, project, recovery, steering and concurrency checks. Its synchronization-barrier concurrency cases measured exact peaks from 1 through 20.
-- Manifest: [`manifest.json`](../../../../artifacts/evidence/M4/ca476c7249204527bddd592b374be008/manifest.json), SHA-256 `A23D8222FE0345D76764ED37EA59DE4A5A3E9EEA25C90C0361403C36AB81D121`.
+- Manifest: `manifest.json` (local artifact path: `../../../../artifacts/evidence/M4/ca476c7249204527bddd592b374be008/manifest.json`), SHA-256 `A23D8222FE0345D76764ED37EA59DE4A5A3E9EEA25C90C0361403C36AB81D121`.
 
 ## Failed preflight attempts retained
 
-The first package attempt resolved `dotnet` to `F:\dotnet\dotnet.exe`, which has no SDK. After selecting the installed SDK, the sandbox denied local named-pipe connections in the package and M4 fixture clients. Those attempts are preserved as failed manifests: [`M5/2f300...`](../../../../artifacts/evidence/M5/2f300eff14ff4e08af9036a89dabb33f/manifest.json), [`M5/ba683...`](../../../../artifacts/evidence/M5/ba683e3274e047ad92d50ac0340502ea/manifest.json), and [`M4/f0ff...`](../../../../artifacts/evidence/M4/f0ff596a6aea4caa8072e75635bfd065/manifest.json). The same package and M4 commands were rerun with the installed SDK and the required local named-pipe access; the exact-source reruns passed above.
+The first package attempt resolved `dotnet` to `F:\dotnet\dotnet.exe`, which has no SDK. After selecting the installed SDK, the sandbox denied local named-pipe connections in the package and M4 fixture clients. Those attempts are preserved as failed manifests: `M5/2f300...` (local artifact path: `../../../../artifacts/evidence/M5/2f300eff14ff4e08af9036a89dabb33f/manifest.json`), `M5/ba683...` (local artifact path: `../../../../artifacts/evidence/M5/ba683e3274e047ad92d50ac0340502ea/manifest.json`), and `M4/f0ff...` (local artifact path: `../../../../artifacts/evidence/M4/f0ff596a6aea4caa8072e75635bfd065/manifest.json`). The same package and M4 commands were rerun with the installed SDK and the required local named-pipe access; the exact-source reruns passed above.
 
 ## Remaining M4 evidence
 

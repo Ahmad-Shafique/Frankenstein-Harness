@@ -19,7 +19,7 @@ namespace Harness.Desktop;
 /// </summary>
 internal sealed class M4DesktopWindow : Window
 {
-    private const string UserDataFolderName = "CustomHarness.M4Desktop.WebView2.C1-01";
+    private const string UserDataFolderName = "FrankensteinHarness.M4Desktop.WebView2.C1-01";
 
     private readonly M4Bridge _bridge;
     private readonly WebView2 _webView = new();

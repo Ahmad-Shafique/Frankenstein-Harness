@@ -10,8 +10,8 @@ daimon 内核（其它团队交付的 `daimon-bundle`）会在 `prepare` 阶段�
 
 ## 工作方式
 
-- **编译期**：[scripts/package-resources.cjs](../scripts/package-resources.cjs)（Step 2.8）把本目录拷到
-  `resources/targets/<target>/builtin-skills/`，再由 [scripts/after-pack.cjs](../scripts/after-pack.cjs)
+- **编译期**：`scripts/package-resources.cjs`（Step 2.8）把本目录拷到
+  `resources/targets/<target>/builtin-skills/`，再由 `scripts/after-pack.cjs`
   注入到包内 `<Resources>/resources/builtin-skills/`（与 `daimon-bundle/` 同级）。
 - **运行期**：daimon 环境初始化（`DaimonProvisioner.ensureProvisioned`）时，把这里的每个 skill
   释放到 daimon skills 目录（`KIMI_SKILLS_ROOT`），默认 **缺失才拷（skip-if-exists）**——
@@ -22,7 +22,7 @@ daimon 内核（其它团队交付的 `daimon-bundle`）会在 `prepare` 阶段�
     原成员 `kimi-webbridge` 已随「WebBridge 插件化（默认关）」下线：webbridge 的 skill
     改由市场插件独占供给，desktop 不再注入，且 provision 每次会
     **强制删除** `skillsRoot/kimi-webbridge`（含 daimon prepare 再释放的旧变体）。
-    详见 [docs/changes/webbridge-plugin-gated-activation/implementation.md](../docs/changes/webbridge-plugin-gated-activation/implementation.md)。
+    详见 `docs/changes/webbridge-plugin-gated-activation/implementation.md`。
 
 ## 谁来填充本目录
 
@@ -48,6 +48,6 @@ skill 目录名规则（与 daimon 一致）：小写字母 / 数字开头，仅
 
 ## 3D Editor 已迁至插件
 
-Skill 源文件已迁至 [插件目录](../packages/edit3d/plugin/skills/3d-editor/SKILL.md)，完整调用名为 `editor:3d-editor`。Skill、SDK 和 CLI 统一由插件分发，不再从本目录注入或随客户端预装。构建和升级方式见 [Edit3D 文档](../packages/edit3d/README.md)。
+Skill 源文件已迁至 插件目录 `packages/edit3d/plugin/skills/3d-editor/SKILL.md`，完整调用名为 `editor:3d-editor`。Skill、SDK 和 CLI 统一由插件分发，不再从本目录注入或随客户端预装。构建和升级方式见 Edit3D 文档 `packages/edit3d/README.md`。
 
 客户端 staging 仍排除旧 `kimi-edit3d` 目录并清除旧 SDK/CLI 产物，provision 负责清理旧内置 Skill，防止升级时重新启用残留副本。

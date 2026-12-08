@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.300
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run full Linux gate
+        env:
+          DOTNET: dotnet
+          C1_BROWSER_NO_SANDBOX: '1'
+          AUDIT_BASE_SHA: ${{ github.event.before }}
+        run: bash eng/verify-all.sh
+
+  windows-package-smoke:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.300
+      - name: Build solution
+        run: dotnet build Harness.sln -m:1 -warnaserror -p:RestoreLockedMode=true
+      - name: Run contract suites
+        shell: pwsh
+        run: |
+          dotnet run --project tests/ContractTests
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet run --project tests/ContractTests -- --m4-contracts
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet run --project tests/ContractTests -- --m4-threads
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet run --project tests/ContractTests -- --m4-reading
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet run --project tests/ContractTests -- --m4-environments
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Package and run Windows smoke
+        shell: pwsh
+        run: |
+          $evidence = Join-Path $env:RUNNER_TEMP 'frankenstein-harness-package'
+          New-Item -ItemType Directory -Force $evidence | Out-Null
+          ./eng/package.ps1 -Evidence $evidence

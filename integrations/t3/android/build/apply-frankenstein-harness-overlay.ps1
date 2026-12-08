@@ -15,7 +15,7 @@ $configPath = Join-Path $root 'apps/mobile/app.config.ts'
 $config = [System.IO.File]::ReadAllText($configPath)
 $identityMarker = 'Frankenstein Harness (N0 APP-IDENTITY field 10)'
 if (-not $config.Contains($identityMarker)) {
-    $identityPatch = Join-Path $PSScriptRoot 'custom-harness-identity.patch'
+    $identityPatch = Join-Path $PSScriptRoot 'frankenstein-harness-identity.patch'
     & F:\Tools\Git\cmd\git.exe -C $root apply --check $identityPatch
     if ($LASTEXITCODE -ne 0) { throw 'The N0 app identity patch did not apply cleanly.' }
     & F:\Tools\Git\cmd\git.exe -C $root apply $identityPatch
@@ -23,13 +23,13 @@ if (-not $config.Contains($identityMarker)) {
     $config = [System.IO.File]::ReadAllText($configPath)
 }
 
-$pluginSource = Join-Path $PSScriptRoot 'withCustomHarnessSigning.cjs'
+$pluginSource = Join-Path $PSScriptRoot 'withFrankensteinHarnessSigning.cjs'
 $pluginDirectory = Join-Path $root 'apps/mobile/plugins'
 New-Item -ItemType Directory -Path $pluginDirectory -Force | Out-Null
-$pluginTarget = Join-Path $pluginDirectory 'withCustomHarnessSigning.cjs'
+$pluginTarget = Join-Path $pluginDirectory 'withFrankensteinHarnessSigning.cjs'
 Copy-Item -LiteralPath $pluginSource -Destination $pluginTarget -Force
 
-$pluginReference = '"./plugins/withCustomHarnessSigning.cjs",'
+$pluginReference = '"./plugins/withFrankensteinHarnessSigning.cjs",'
 if (-not $config.Contains($pluginReference)) {
     $needle = '  plugins: ['
     if (([regex]::Matches($config, [regex]::Escape($needle))).Count -ne 1) {

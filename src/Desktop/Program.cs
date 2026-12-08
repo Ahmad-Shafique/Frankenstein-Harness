@@ -64,8 +64,8 @@ internal static class Program
         var pipe = args.Length >= 1 ? args[0] : FixtureProtocol.PipeName;
 
         // A0 spike entry: launch the T3 host bridge window directly, e.g.
-        //   CustomHarness --m4-host
-        //   CustomHarness --m4-host <pipeName>
+        //   Desktop.exe --m4-host
+        //   Desktop.exe --m4-host <pipeName>
         if (args.Length >= 1 && args[0] == "--m4-host")
         {
             var spikePipe = args.Length >= 2 ? args[1] : FixtureProtocol.PipeName;
@@ -75,9 +75,9 @@ internal static class Program
         }
 
         // C1 desktop workspace entries, e.g.
-        //   CustomHarness --m4-desktop            (clean view)
-        //   CustomHarness --m4-desktop-demo       (K0 scenario strip for captures)
-        //   CustomHarness --m4-desktop [demo] <pipeName>
+        //   Desktop.exe --m4-desktop            (clean view)
+        //   Desktop.exe --m4-desktop-demo       (K0 scenario strip for captures)
+        //   Desktop.exe --m4-desktop [demo] <pipeName>
         if (args.Length >= 1 && (args[0] == "--m4-desktop" || args[0] == "--m4-desktop-demo"))
         {
             var demoSwitch = args[0] == "--m4-desktop-demo";
@@ -1138,7 +1138,7 @@ internal static class Program
                 .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
                 .ToUpperInvariant();
             var stateHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalizedState)));
-            var pipeName = $"CustomHarness.Fixture.{stateHash}";
+            var pipeName = $"FrankensteinHarness.Fixture.{stateHash}";
             var coordinator = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "coordinator", "Coordinator.exe"));
             if (!File.Exists(coordinator))
                 return WriteCoordinatorStartupFailure(stateDirectory, null);

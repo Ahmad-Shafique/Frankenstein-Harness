@@ -1,6 +1,6 @@
 ---
 name: initiate-software-build
-description: Plan or initiate a Rust-first software project with feature-local instructions. The owner strategist uses gpt-6.2-sol at high effort. Use software-build for ongoing work.
+description: Plan or initiate a software build with feature-local instructions for this .NET 9 and TypeScript repository. The owner strategist uses gpt-6.2-sol at high effort. Use software-build for ongoing work.
 ---
 
 # Initiate a software build
@@ -17,7 +17,7 @@ Act as the **owner strategist**. Produce the initial plans yourself before handi
 ## Establish the baseline
 
 - Read project conventions, current changes and [engineering practices](../software-build/references/engineering.md). Clarify only missing decisions that affect user intent, acceptance or authority. Group related questions. Resolve reversible choices from evidence.
-- **Default to Rust for new projects.** Start with stable Rust and Cargo for the application core. Use a workspace when multiple packages need a shared build. Honor an explicit stack choice. For an existing project, account for its working code, toolchain and integrations. For each layer where another stack has a significant advantage or Rust imposes a substantial cost, record the constraint, evidence, tradeoff and chosen boundary in the decision register. Examples include a vendor SDK, native UI accessibility, deployment limits or migration risk. Keep compatible layers in place and use the smallest viable stack.
+- **Use this repository's stack.** The coordinator and desktop host use .NET 9; the browser and Android surfaces use TypeScript/JavaScript. Keep compatible code in those stacks and record a decision before introducing another one. Build with `dotnet build Harness.sln`; run contract checks with `dotnet run --project tests/ContractTests` and its implemented selectors. The combined gate is `bash eng/verify-all.sh`; the fast Linux gate is `bash eng/verify-linux.sh`. Do not use Rust/Cargo defaults for this checkout.
 - Give each feature its own directory and local guide using the [feature layout](../software-build/features.md). Publish the short paths in the tactical assignments. For a plan-only request, record the intended layout, guide content and checks in the plan. Materialize them when implementation is authorized.
 - Record project, coordinator host, absolute shared paths, stable build ID, owner identity, mode, integration branch and baseline SHA, user limits, the pinned role bindings and their host-readback evidence. Put a stable, portable pointer in the project's handoff entry point. Protect existing files and user changes.
 - Write the durable brief, requirement examples, Git-tracked acceptance register, [decision register](../software-build/references/supervision.md#decision-register), strategy, tactical runbook and initial change-log entry. Include deliverable qualification, dependencies, first ready tasks, exact checks and expected evidence. Follow [plan publication](../software-build/references/supervision.md#strategy-and-tactical-planning). Preserve the original baseline and history on conversion.

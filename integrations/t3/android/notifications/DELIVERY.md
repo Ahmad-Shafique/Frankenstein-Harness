@@ -11,7 +11,7 @@ provisioning (§4).
 |---|---|---|
 | 1 | Relay deployment (`infra/relay` Cloudflare/Alchemy stack) with a public **`T3CODE_RELAY_URL`** | H1 record; **not provisioned** |
 | 2 | Relay secret **`FCM_SERVICE_ACCOUNT`** = Firebase service-account JSON (FCM HTTP v1; `APNS_ENABLED=false` for an Android-only stage) | Integrator; **not provisioned** |
-| 3 | Firebase project with **`com.customharness.mobile`** (+ `.dev`) registered; project `google-services.json` supplied at prebuild via `T3CODE_ANDROID_GOOGLE_SERVICES_FILE` (N0 APP-IDENTITY §5 row 12) | N1/F1 build input; **not provisioned** |
+| 3 | Firebase project with **`com.frankensteinharness.mobile`** (+ `.dev`) registered; project `google-services.json` supplied at prebuild via `T3CODE_ANDROID_GOOGLE_SERVICES_FILE` (N0 APP-IDENTITY §5 row 12) | N1/F1 build input; **not provisioned** |
 | 4 | Client build env: `T3CODE_CLERK_PUBLISHABLE_KEY`, `T3CODE_CLERK_JWT_TEMPLATE`, `T3CODE_CLERK_CLI_OAUTH_CLIENT_ID` (identity realm per H1 §2) | H1 record; **not provisioned** |
 | 5 | Host-side: signed-in T3 Connect account on the host with **Publish agent activity** enabled (Settings → Sharing & access) — push only flows for linked, publishing environments | M4-13 unblock |
 | 6 | Device: Android 7.0+ **with Google Play services** (FCM-capable), app installed, signed in to the same account; POST_NOTIFICATIONS granted (§2) | Physical-device day |
@@ -47,6 +47,6 @@ and the three flags `false`.
 | Item | Value |
 |---|---|
 | Required evidence | A real background push over cellular on the physical device day: host posts an approval while the app is backgrounded, the device shows the generic lock-screen preview, tap (after auth) resolves the exact thread via the H1 registry, and the duplicate/stale/revoked/signed-out device-side suppressions are each observed once (M4-19) |
-| Status | **BLOCKED** — prerequisites §1.1–1.4 (relay stage, `FCM_SERVICE_ACCOUNT` for `com.customharness.mobile`, project `google-services.json`, identity realm) and a signed-in linked host + provisioned device |
+| Status | **BLOCKED** — prerequisites §1.1–1.4 (relay stage, `FCM_SERVICE_ACCOUNT` for `com.frankensteinharness.mobile`, project `google-services.json`, identity realm) and a signed-in linked host + provisioned device |
 | Device-side substitute qualification (done, this host) | `node integrations\t3\android\notifications\tests\run-tests.mjs` → 32/32 PASS incl. full M4/1 fixture parity; `node integrations\t3\android\notifications\relay-stub\relay-stub-sim.mjs` → 1 delivered / 3 suppressed of 4 simulated FCM data pushes with the generic public version |
-| **Unblock criteria** | (a) relay stage live with `T3CODE_RELAY_URL` recorded in the ledger, (b) `FCM_SERVICE_ACCOUNT` + project `google-services.json` for `com.customharness.mobile` wired into the relay and the prebuild, (c) identity realm configured so a device can sign in, (d) linked publishing host + provisioned Android device with the signed APK installed. Then run the evidence steps above and record the capture in this slot |
+| **Unblock criteria** | (a) relay stage live with `T3CODE_RELAY_URL` recorded in the ledger, (b) `FCM_SERVICE_ACCOUNT` + project `google-services.json` for `com.frankensteinharness.mobile` wired into the relay and the prebuild, (c) identity realm configured so a device can sign in, (d) linked publishing host + provisioned Android device with the signed APK installed. Then run the evidence steps above and record the capture in this slot |

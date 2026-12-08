@@ -4,7 +4,7 @@ $coordinator = (Resolve-Path "$PSScriptRoot/../src/Coordinator/bin/Debug/net9.0/
 $desktop = (Resolve-Path "$PSScriptRoot/../src/Desktop/bin/Debug/net9.0-windows/Desktop.exe").ProviderPath
 $statePath = [IO.Path]::GetFullPath($StateDirectory)
 New-Item -ItemType Directory -Force -Path $statePath | Out-Null
-$pipe = 'CustomHarness.Fixture.V1'
+$pipe = 'FrankensteinHarness.Fixture.V1'
 $lockPath = Join-Path $statePath 'coordinator.lock'
 $running = $false
 if (Test-Path $lockPath) {

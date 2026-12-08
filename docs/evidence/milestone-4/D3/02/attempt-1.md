@@ -1,6 +1,6 @@
 # D3/02 attempt 1 — DeepSeek ACP driver binding
 
-> **Live binding verification added 5 December (integration owner, per the handback check).** The journey below ran the integrated binding's own settings against the real `dsh --profile acp` wire with credentials present only in the process environment. See [Live driver journey](#live-driver-journey--5-december).
+> **Live binding verification added 5 December (integration owner, per the handback check).** The journey below ran the integrated binding's own settings against the real `dsh --profile acp` wire with credentials present only in the process environment. See [Live driver journey](#live-driver-journey--5-december-integration-owner).
 
 - **Plan:** M4-plan-r7; D3/02.
 - **Date:** 5 December 2026.

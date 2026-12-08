@@ -50,7 +50,7 @@ a live deployment owner is named in the assignment ledger. What we run, per upst
 | Component | What must be provisioned | Owner / status |
 |---|---|---|
 | Identity realm | One Clerk instance (or an equivalent OIDC provider adapted at the relay boundary): publishable key; JWT template **`t3-relay`** with `{ "aud": "t3-code-relay" }`; public OAuth app (PKCE, redirect `http://127.0.0.1:34338/callback`, **device authorization grant enabled**, scopes `openid profile email offline_access`) | H1 record; provisioning open |
-| Desktop/Android SSO redirects | Native API enabled; desktop redirect allowlist `customharness://app/` (+ dev variant), mobile SSO callbacks `clerk://com.customharness.mobile.callback` and `clerk://com.customharness.mobile.dev.callback` (package identity per N0 `APP-IDENTITY.md`) | H1 + N0 |
+| Desktop/Android SSO redirects | Native API enabled; desktop redirect allowlist `customharness://app/` (+ dev variant), mobile SSO callbacks `clerk://com.frankensteinharness.mobile.callback` and `clerk://com.frankensteinharness.mobile.dev.callback` (package identity per N0 `APP-IDENTITY.md`) | H1 + N0 |
 | Relay deployment | `infra/relay` stack (Cloudflare Worker via Alchemy): `T3CODE_RELAY_URL=https://relay.<project-domain>`, `CLERK_SECRET_KEY` (relay-only), `CLERK_JWT_AUDIENCE=t3-code-relay`, Clerk `user.deleted` webhook at `https://<relay>/v1/webhooks/clerk` + `CLERK_WEBHOOK_SIGNING_SECRET`, `FCM_SERVICE_ACCOUNT` service-account JSON (P1), `APNS_ENABLED=false` for an Android-only stage | Open — blocks P1/E1/M4-13 live checks |
 | Client build env | `T3CODE_CLERK_PUBLISHABLE_KEY`, `T3CODE_CLERK_JWT_TEMPLATE`, `T3CODE_CLERK_CLI_OAUTH_CLIENT_ID`, `T3CODE_RELAY_URL` embedded in the project builds; N0's `extra.relay.url` / `extra.clerk.*` config overlay reads the same values | C1/N1 consume; H1 records |
 | Host enrollment | Host-side: desktop **Settings → Sharing & access** sign-in + **T3 Connect** on (or background service for unattended), CLI `t3 up --connect`; optional **Require approval for new devices** | Host coordinator + this registry |
@@ -122,8 +122,8 @@ screenshots (upstream's own rule, `remote-access.md`).
 | # | Item | Unblock |
 |---|---|---|
 | 1 | Relay deployment (`infra/relay` stage) with its public `T3CODE_RELAY_URL` | Provision the Cloudflare/Alchemy stack and record the URL here + in the ledger |
-| 2 | Identity realm config (Clerk instance, `t3-relay` JWT template, PKCE CLI client id, device-grant enabled, SSO redirect allowlists for `customharness://` and `clerk://com.customharness.mobile*`) | Create the realm, record the four client build env values |
-| 3 | FCM project for `com.customharness.mobile` (+ `.dev`) with service-account JSON in relay `FCM_SERVICE_ACCOUNT` | P1 prerequisite (N0 `NOTIFICATIONS.md` §3) |
+| 2 | Identity realm config (Clerk instance, `t3-relay` JWT template, PKCE CLI client id, device-grant enabled, SSO redirect allowlists for `customharness://` and `clerk://com.frankensteinharness.mobile*`) | Create the realm, record the four client build env values |
+| 3 | FCM project for `com.frankensteinharness.mobile` (+ `.dev`) with service-account JSON in relay `FCM_SERVICE_ACCOUNT` | P1 prerequisite (N0 `NOTIFICATIONS.md` §3) |
 | 4 | A signed-in account + enrolled host for the live probe | User authorization (no credentials are held by this card) |
 | 5 | Deployment-owner entry in the assignment ledger naming who operates 1–3 | Integration owner |
 

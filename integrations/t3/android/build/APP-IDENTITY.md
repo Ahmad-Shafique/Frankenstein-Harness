@@ -1,5 +1,9 @@
 # APP-IDENTITY — project-owned Android identity for the Frankenstein Harness companion
 
+**Canonical identity (8 December 2026):** Expo slug `frankenstein-harness`, release package `com.frankensteinharness.mobile`, and development package `com.frankensteinharness.mobile.dev`. This replaces the earlier `com.customharness.mobile` package identity; Android treats it as a different app, so the existing install and its private data are not migrated.
+
+The `customharness://` and `customharness-dev://` URI schemes remain as the M4/1 deep-link wire contract. The shared parser and notification fixtures still use that scheme; changing it requires a separate protocol migration.
+
 Card **N0**. This file specifies the Android identity Frankenstein Harness will ship and the exact
 `app.config.ts` overlay fields needed to produce it. **No vendor file is edited**; the overlay
 is applied in the project-owned mobile workspace (N1's `integrations/t3/android/ui/` build
@@ -8,7 +12,7 @@ scripts and assets, so Frankenstein Harness carries its own copy next to its own
 
 ## 1. Package / applicationId
 
-**Decision: `com.customharness.mobile`** (release), **`com.customharness.mobile.dev`**
+**Decision: `com.frankensteinharness.mobile`** (release), **`com.frankensteinharness.mobile.dev`**
 (development client variant).
 
 Justification:
@@ -20,12 +24,12 @@ Justification:
 - Upstream's variant pattern (`com.t3tools.t3code.dev` / `.preview` / bare) proves the config
   is fully parameterized per variant (`VARIANT_CONFIG.androidPackage`), so mirroring the same
   pattern with our own reverse-DNS domain is the least-diff option:
-  - development → `com.customharness.mobile.dev` (dev client, side-by-side installable,
+  - development → `com.frankensteinharness.mobile.dev` (dev client, side-by-side installable,
     Metro scheme `customharness-dev`)
-  - release (internal distribution) → `com.customharness.mobile`
+  - release (internal distribution) → `com.frankensteinharness.mobile`
   - a `preview` variant is **omitted for now** (no preview channel until an updates project
-    exists); add `com.customharness.mobile.preview` only when preview OTAs are wanted.
-- `com.customharness.mobile` is not a Play-published package (internal distribution only,
+    exists); add `com.frankensteinharness.mobile.preview` only when preview OTAs are wanted.
+- `com.frankensteinharness.mobile` is not a Play-published package (internal distribution only,
   per the milestone: "The release artifact is an internally distributable signed APK"), so the
   stricter reverse-DNS rule (a domain the project controls) can be relaxed now and aligned
   later if Play publication is ever decided — a package change then requires a new app
@@ -51,7 +55,7 @@ Upstream scheme usage and how the swap maps:
 | Dev client launch `--scheme t3code-dev` | `package.json` scripts (`dev:client`) | `--scheme customharness-dev` |
 | Native notifications read the scheme at runtime: `Constants.expoConfig?.scheme` (`appScheme()` in `androidNotifications.ts`) passed into `native.configure(...)`; `AgentNotifications.kt` stores it and builds deep-link intents | `apps/mobile/src/features/agent-awareness/androidNotifications.ts`, `modules/t3-agent-notifications` | **No code change** — the scheme flows from config |
 | Thread deep links are path-only: `/threads/<environmentId>/<threadId>` (notification payloads, `notificationPayload.ts`) and joined with the app scheme via `Linking.createURL("/")+ "threads/..."` (`workspace-selection-store.ts`) | mobile src | **No change** — the path format and `/threads/` prefix are contract-level (K0) and stay |
-| HTTPS App Links: `intentFilters` autoVerify on `https://app.t3.codes/threads/` (`HOSTED_APP_HOST`), plus iOS `applinks:` domains | `app.config.ts` | **Remove the autoVerify intent filter from the first Frankenstein Harness builds.** `app.t3.codes/.well-known/assetlinks.json` lists upstream package names, so auto-verification would fail anyway and the web-links fallback still works. Re-introduce App Links only when the project owns a domain whose `/.well-known/assetlinks.json` lists `com.customharness.mobile` + our signing cert SHA-256 (see SIGNING.md §6) |
+| HTTPS App Links: `intentFilters` autoVerify on `https://app.t3.codes/threads/` (`HOSTED_APP_HOST`), plus iOS `applinks:` domains | `app.config.ts` | **Remove the autoVerify intent filter from the first Frankenstein Harness builds.** `app.t3.codes/.well-known/assetlinks.json` lists upstream package names, so auto-verification would fail anyway and the web-links fallback still works. Re-introduce App Links only when the project owns a domain whose `/.well-known/assetlinks.json` lists `com.frankensteinharness.mobile` + our signing cert SHA-256 (see SIGNING.md §6) |
 | `expo-quick-actions` shortcuts and share targets | plugins | Keep as-is (they derive from the app package/scheme) |
 
 Cold-start tap routing (notification tap → `/threads/<env>/<thread>` → `navigate`) is scheme
@@ -90,16 +94,16 @@ blockedPermissions, fonts, splash behavior, predictive back, local Android `.cjs
 |---|---|---|---|
 | 1 | `VARIANT_CONFIG.development.appName` | `"T3 Code Dev"` | `"Frankenstein Harness Dev"` |
 | 2 | `VARIANT_CONFIG.development.scheme` | `"t3code-dev"` | `"customharness-dev"` |
-| 3 | `VARIANT_CONFIG.development.androidPackage` | `"com.t3tools.t3code.dev"` | `"com.customharness.mobile.dev"` |
+| 3 | `VARIANT_CONFIG.development.androidPackage` | `"com.t3tools.t3code.dev"` | `"com.frankensteinharness.mobile.dev"` |
 | 4 | `VARIANT_CONFIG.production.appName` | `"T3 Code"` | `"Frankenstein Harness"` |
 | 5 | `VARIANT_CONFIG.production.scheme` | `"t3code"` | `"customharness"` |
-| 6 | `VARIANT_CONFIG.production.androidPackage` | `"com.t3tools.t3code"` | `"com.customharness.mobile"` |
+| 6 | `VARIANT_CONFIG.production.androidPackage` | `"com.t3tools.t3code"` | `"com.frankensteinharness.mobile"` |
 | 7 | `VARIANT_CONFIG.preview` | full entry | **Delete the variant** (and reject it in `resolveAppVariant` alongside `"production" | undefined` handling) |
-| 8 | `config.slug` | `"t3-code"` | `"custom-harness"` |
+| 8 | `config.slug` | `"t3-code"` | `"frankenstein-harness"` |
 | 9 | `config.version` | `repoEnv.T3CODE_MOBILE_VERSION ?? "2.4.0"` | `repoEnv.T3CODE_MOBILE_VERSION ?? "0.1.0"` (and set `T3CODE_MOBILE_VERSION` explicitly per release) |
 | 10 | `config.updates` | `{ enabled: repoEnv.T3CODE_MOBILE_UPDATES_ENABLED !== "0", url: "https://u.expo.dev/d763fcb8-d37c-41ea-a773-b54a0ab4a454", ... }` | `enabled: false` default and **delete the upstream `url`**; restore a project EAS Updates URL only when the project owns its EAS project |
 | 11 | `android.intentFilters` | autoVerify `https://app.t3.codes/threads/` | **Removed** until the project owns an assetlinks-published domain (§3) |
-| 12 | `android.googleServicesFile` | optional via `T3CODE_ANDROID_GOOGLE_SERVICES_FILE` | Keep the mechanism; set the env to the **project's own** `google-services.json` (project Firebase app registered for `com.customharness.mobile`) — required for FCM push, see [NOTIFICATIONS.md](NOTIFICATIONS.md) |
+| 12 | `android.googleServicesFile` | optional via `T3CODE_ANDROID_GOOGLE_SERVICES_FILE` | Keep the mechanism; set the env to the **project's own** `google-services.json` (project Firebase app registered for `com.frankensteinharness.mobile`) — required for FCM push, see [NOTIFICATIONS.md](NOTIFICATIONS.md) |
 | 13 | `extra.eas.projectId` | `"d763fcb8-d37c-41ea-a773-b54a0ab4a454"` (upstream) | Remove or replace with the project's EAS project id when created |
 | 14 | `extra.relay.url` | `repoEnv.T3CODE_RELAY_URL ?? null` | Keep the mechanism; supply the H1-owned relay URL via the project `.env` (`T3CODE_RELAY_URL`) |
 | 15 | `extra.clerk.publishableKey` / `jwtTemplate` / `EXPO_PUBLIC_CLERK_GOOGLE_*` | upstream Clerk (`clerk.t3.codes`, `.env.example` values) | Project-owned Clerk instance via project `.env`, or leave unset for a signed-out local build |
@@ -118,8 +122,8 @@ Non-diff (kept deliberately): `platforms`, `orientation`, `userInterfaceStyle`,
 
 ```powershell
 # after install + overlay wiring, from the project mobile workspace:
-set APP_VARIANT=production&& npx expo config --type public   # android.package == com.customharness.mobile, scheme == customharness
+set APP_VARIANT=production&& npx expo config --type public   # android.package == com.frankensteinharness.mobile, scheme == customharness
 set APP_VARIANT=development&& npx expo config --type public   # .dev package, customharness-dev scheme
 # after build, on device:
-adb shell dumpsys package com.customharness.mobile | findstr /i "versionName versionCode"
+adb shell dumpsys package com.frankensteinharness.mobile | findstr /i "versionName versionCode"
 ```

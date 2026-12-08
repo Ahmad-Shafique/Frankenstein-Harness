@@ -271,7 +271,7 @@ SUMMARY build=0 warnings/errors; counts=default=207 m4-contracts=502 m4-threads=
 
 ## Capture inventory
 
-The focused run produced ten PNGs. The four thread/picker pairs are 1240 × 1080 raster px. The two picker captures within each theme are byte-identical across reload. The thread captures also show the different focus destination after reload. The question and focused-composer captures are 1240 × 1080 and 1240 × 400 respectively. The [local contact sheet](../../../../artifacts/m4-attempt-8/e/contact-sheet.jpg) includes the before/after question and all eight theme captures. A fresh checkout regenerates the candidate PNGs with the focused command.
+The focused run produced ten PNGs. The four thread/picker pairs are 1240 × 1080 raster px. The two picker captures within each theme are byte-identical across reload. The thread captures also show the different focus destination after reload. The question and focused-composer captures are 1240 × 1080 and 1240 × 400 respectively. The local contact sheet (local artifact path: `../../../../artifacts/m4-attempt-8/e/contact-sheet.jpg`) includes the before/after question and all eight theme captures. A fresh checkout regenerates the candidate PNGs with the focused command.
 
 ```bash
 (cd "$logs" && sha256sum before-question.png captures/*.png)

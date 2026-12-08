@@ -346,6 +346,6 @@ executed live; A0 ran no driver. D1-D3 own the live round trips.
   `NUGET_PACKAGES`), matching the installed Evergreen runtime
   158.0.4370.45 found on this machine (registry
   `HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients`).
-- Entry point: `CustomHarness.exe --m4-host` opens the spike window directly;
+- Entry point: `Desktop.exe --m4-host` opens the spike window directly;
   a "T3 host" tool button in the main shell opens it too (recorded in the
   receipt).

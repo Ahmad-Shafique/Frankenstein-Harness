@@ -19,7 +19,7 @@ holding.
 | **M1** | Background fixture, durable direction, coordinator recovery over a Windows named pipe, tray dashboard |
 | **M2** | Scheduling, queue and verified Git integration with candidate repair |
 | **M3** | Model switching mid-run, draft and steering handoff to the successor, unattended builds and handoffs |
-| **M4** *(in progress)* | Review inbox, visual redesign, five connected harnesses, Android companion, cross-device review |
+| **M4** *(in progress)* | Review inbox, visual redesign, five harness routes, Android companion, cross-device review |
 
 Per-milestone detail: [`docs/checkpoints/`](docs/checkpoints) ·
 [M3](docs/MILESTONE-3.md) · [M4](docs/MILESTONE-4.md)
@@ -28,13 +28,12 @@ Per-milestone detail: [`docs/checkpoints/`](docs/checkpoints) ·
 
 ## Current state
 
-**Milestone 4.** 20 acceptance rows: **1 accepted**, **16 partial**, **3 unowned**.
+**Milestone 4.** 20 acceptance rows: **1 accepted**, **16 partial**, **3 open/owned**.
 
-Every partial row waits on hardware or an account, not on code still to be
-written: a Windows host for the packaged WebView2 bridge, a physical Android
-device, enrolled accounts and push delivery, or a second and third authenticated
-harness. Linux-resident work runs green at 207 default / 502 M4 contract / 51
-thread / 34 reading / 74 environment checks.
+The published contract suites are green at 207 default / 502 M4 contract / 51 thread / 34
+reading / 74 environment checks. The M4 end-to-end slice is still being wired:
+some partial rows need more code and integration, while others need Windows,
+Android hardware, accounts, remote services or push delivery.
 
 Register: [`docs/MILESTONE-4.md`](docs/MILESTONE-4.md) · gaps: [blocked closure](docs/evidence/milestone-4/COORDINATOR/attempt-8-plan.md#blocked-closure-and-stopping-point)
 
@@ -65,8 +64,16 @@ Building the package needs the .NET 9 SDK pinned in `global.json` (9.0.300):
 ```bash
 # any host, including Linux — produces the Windows archive
 bash eng/package-linux.sh --evidence-dir ./artifacts/package
-bash eng/verify-package-contents.sh ./artifacts/package/CustomHarness-0.1.0-preview.1-windows.zip
+bash eng/verify-package-contents.sh ./artifacts/package/FrankensteinHarness-0.1.0-preview.1-windows.zip
 ```
+
+The internal identity change is breaking for existing local instances. New
+launches use `FrankensteinHarness.Fixture.*` pipes and
+`%LOCALAPPDATA%\FrankensteinHarness\fixture`; old `CustomHarness` pipe clients
+and `%LOCALAPPDATA%\CustomHarness\fixture` state are not dual-read or migrated.
+Android's package ID also changed to `com.frankensteinharness.mobile`, so Android
+keeps the previous install and its private data separately. The existing
+`customharness://` notification scheme remains the M4/1 wire contract.
 
 > WebView2, the tray shell and native keyboard/scaling behaviour are Windows-only
 > facts. Compiling on Linux proves nothing about them; every desktop visual and
@@ -91,16 +98,17 @@ and AI contributors.
 - **Build work** — plan with `eng/initiate-software-build`, continue with
   `eng/software-build`. Workers leave uncommitted work on an isolated lane; only
   the coordinator gates, merges and pushes.
-- **Evidence travels with the code.** A slice is not done until its receipt
-  (base SHA, commands, exits, controls, limits) is in
-  `docs/evidence/milestone-4/COORDINATOR/`.
-- **Run the gate before pushing:** `bash eng/verify-linux.sh` (Linux) or
-  `./eng/verify.ps1` (Windows). It fails on exit status and on a suite falling
-  below its reference count.
+- **Keep evidence compact.** Store text and JSON summaries in the repository;
+  keep full captures, traces, bundles and videos in CI artifacts or release
+  attachments. Follow [the evidence policy](docs/EVIDENCE-POLICY.md).
+- **Run the gate before pushing:** `bash eng/verify-all.sh` (Linux or Bash on
+  Windows), or `./eng/verify.ps1 -Scope All` (Windows). The fast Linux gate is
+  `bash eng/verify-linux.sh`.
 
-Adding a provider or command should require zero edits to the scheduler, journal
-schema or dashboard layout. If it requires one, that is a bug in the extension
-boundary — see [extension architecture](docs/CROSS-HARNESS-FEATURES.md#extension-architecture-and-proof-of-ease).
+The extension architecture is being migrated toward adding providers and
+commands without edits to the scheduler, journal schema or dashboard layout.
+That is not yet a current guarantee: the `ProviderKind` enum and direct
+command-specific dispatch in `FixtureJournal` remain. See the [extension architecture](docs/CROSS-HARNESS-FEATURES.md#extension-architecture-and-proof-of-ease).
 
 ---
 
