@@ -5,6 +5,9 @@
 
 import { loadFixtures, CONTRACT_VERSION, CONTRACT_MANIFEST_SHA, reasonToText, harnessName } from "./fixtures.js";
 import { announceTransition, modelRowAccessibleName } from "./announce.js";
+import { createFocusReturnManager } from "./accessibility/web/focus-return.js";
+import { createJumpController } from "./accessibility/web/jump-to-latest.js";
+import { createReducedMotionSwitch } from "./accessibility/web/reduced-motion.js";
 import {
   createWorld,
   transitionSendTurn,
@@ -65,6 +68,21 @@ const els = {
   demoStrip: $("demo-strip"),
   toastRegion: $("toast-region"),
 };
+
+const motionPreference = createReducedMotionSwitch();
+const focusReturn = createFocusReturnManager({
+  doc: document,
+  fallbackSelector: "[data-ch-focus-fallback], #transcript",
+});
+const jumpController = createJumpController({
+  scroller: els.transcript,
+  lastMessageSelector: ".t-column > *:last-child",
+  motion: motionPreference,
+  onOfferChange(visible) {
+    els.jumpLatest.hidden = !visible;
+  },
+  onJump: scheduleWorkspaceStateSave,
+});
 
 /* ============================ theme ============================ */
 
@@ -386,6 +404,7 @@ function renderTranscript() {
 
   if (!thread) {
     renderEmptyState();
+    jumpController.onScroll();
     return;
   }
 
@@ -397,6 +416,7 @@ function renderTranscript() {
   for (const message of thread.messages) {
     column.appendChild(renderMessage(message));
   }
+  if (thread.lifecycle === "working") column.lastElementChild?.setAttribute("data-ch-live-tail", "");
 
   // Question / approval card (states.md §4).
   if (thread.pendingDecision) {
@@ -433,6 +453,7 @@ function renderTranscript() {
   updateRecipientLine(thread);
   updateBanner(thread);
   updateHeaderChips(thread);
+  jumpController.onContentInserted({ pxAboveAnchor: 0 });
 }
 
 function renderMessage(message) {
@@ -446,7 +467,8 @@ function renderMessage(message) {
     const p = document.createElement("p");
     p.className = "msg assistant";
     p.style.color = "var(--ch-text-secondary)";
-    p.style.fontSize = "var(--ch-text-caption)";
+    p.style.fontSize = "var(--ch-fs-caption)";
+    p.style.lineHeight = "var(--ch-lh-caption)";
     p.textContent = message.text;
     return p;
   }
@@ -552,17 +574,22 @@ function renderResultBlock(thread) {
   block.appendChild(body);
 
   if (thread.completion.artifact) {
+    const artifact = thread.completion.artifact;
     const row = document.createElement("div");
     row.className = "artifact-row";
     const pill = document.createElement("button");
     pill.type = "button";
     pill.className = "artifact-pill";
-    pill.setAttribute("aria-label", `Open artifact ${thread.completion.artifact.name}`);
-    pill.innerHTML = `${iconFile()}<span>${thread.completion.artifact.name}</span>`;
+    pill.setAttribute("aria-label", `Open artifact ${artifact.name}`);
+    const icon = document.createElement("span");
+    icon.setAttribute("aria-hidden", "true");
+    icon.innerHTML = iconFile();
+    const name = document.createElement("span");
+    name.textContent = artifact.name;
     const meta = document.createElement("span");
     meta.className = "artifact-meta";
-    meta.textContent = thread.completion.artifact.meta ?? "";
-    pill.appendChild(meta);
+    meta.textContent = artifact.meta ?? "";
+    pill.append(icon, name, meta);
     row.appendChild(pill);
     block.appendChild(row);
   }
@@ -825,8 +852,10 @@ els.composer.addEventListener("submit", (event) => {
 
 function sendDraft() {
   const text = els.composerInput.value.trim();
-  const thread = store.threadsById.get(store.selectedKey);
-  if (!text || !thread) return;
+  if (!text) return;
+  let thread = store.threadsById.get(store.selectedKey);
+  if (!thread && store.selectedKey === null) thread = createThreadFromDraft(text);
+  if (!thread) return;
   const result = transitionSendTurn(store, thread.key, text);
   if (!result.accepted) {
     if (result.reason === "host_offline") {
@@ -863,19 +892,13 @@ els.transcript.addEventListener("scroll", () => {
     threadScroll.set(store.selectedKey, els.transcript.scrollTop);
     scheduleWorkspaceStateSave();
   }
-  const nearTail = els.transcript.scrollHeight - els.transcript.scrollTop - els.transcript.clientHeight < 240;
-  const thread = store.threadsById.get(store.selectedKey);
-  const streaming = thread?.lifecycle === "working";
-  els.jumpLatest.hidden = !(streaming && !nearTail);
+  jumpController.onScroll();
 });
 
 els.jumpLatest.addEventListener("click", () => {
-  els.transcript.scrollTop = els.transcript.scrollHeight;
-  els.jumpLatest.hidden = true;
-  // U1 §3: move focus to the last message so reading continues from there.
   const last = els.transcript.querySelector(".t-column > *:last-child");
   last?.setAttribute("tabindex", "-1");
-  last?.focus({ preventScroll: true });
+  jumpController.jump();
 });
 
 /* ============================ banner / retry ============================ */
@@ -885,6 +908,7 @@ els.bannerRetry.addEventListener("click", () => {
   if (!thread) return;
   transitionReconnect(store, thread.key);
   renderAll();
+  announceTransition(thread.title, "t7-connected", thread.hostLabel);
   toast("Reconnected — replayed from your cursor, no duplicates");
 });
 
@@ -909,18 +933,18 @@ els.railScrim.addEventListener("click", closeRailDrawer);
 
 /* ============================ popovers ============================ */
 
-let popoverReturnFocus = null;
+let popoverFocusReturnId = null;
 
 function closePopover() {
   els.popoverLayer.textContent = "";
-  if (popoverReturnFocus) {
-    popoverReturnFocus.focus();
-    popoverReturnFocus = null;
+  if (popoverFocusReturnId !== null) {
+    focusReturn.closeOverlay(popoverFocusReturnId);
+    popoverFocusReturnId = null;
   }
 }
 
 function openPopover(anchor, buildContent, { onClose } = {}) {
-  popoverReturnFocus = document.activeElement;
+  popoverFocusReturnId = focusReturn.openOverlay();
   const backdrop = document.createElement("div");
   backdrop.className = "popover-backdrop";
   backdrop.addEventListener("click", () => { closePopover(); onClose?.(); });
@@ -948,7 +972,10 @@ function openMenu(anchor, title, items) {
   const popover = openPopover(anchor, (pop) => {
     const head = document.createElement("div");
     head.className = "popover-head";
-    head.innerHTML = `<div class="popover-title">${title}</div>`;
+    const heading = document.createElement("div");
+    heading.className = "popover-title";
+    heading.textContent = title;
+    head.appendChild(heading);
     pop.appendChild(head);
     const list = document.createElement("ul");
     list.className = "model-list";
@@ -982,9 +1009,15 @@ function openModelPicker(instance, thread) {
   const popover = openPopover(els.modelPicker, (pop) => {
     const head = document.createElement("div");
     head.className = "popover-head";
-    head.innerHTML = `
-      <div class="popover-title">Models · ${instance.displayName}</div>
-      <input class="popover-search" type="search" placeholder="Search models" aria-label="Search models" />`;
+    const title = document.createElement("div");
+    title.className = "popover-title";
+    title.textContent = `Models · ${instance.displayName}`;
+    const search = document.createElement("input");
+    search.className = "popover-search";
+    search.type = "search";
+    search.placeholder = "Search models";
+    search.setAttribute("aria-label", "Search models");
+    head.append(title, search);
     pop.appendChild(head);
     const list = document.createElement("ul");
     list.className = "model-list";
@@ -1089,25 +1122,30 @@ function openSwitchPreview(selection, thread) {
 
     const route = document.createElement("div");
     route.className = "preview-route";
-    route.innerHTML = `<span class="chip-dot" aria-hidden="true"></span>Switch to ${selection.instance.displayName} · ${selection.model.displayName}`;
+    const routeDot = document.createElement("span");
+    routeDot.className = "chip-dot";
+    routeDot.setAttribute("aria-hidden", "true");
+    route.append(routeDot, document.createTextNode(`Switch to ${selection.instance.displayName} · ${selection.model.displayName}`));
     panel.appendChild(route);
 
     const fresh = selection.model.requiresFreshSession || selection.isCrossHarness;
     const context = document.createElement("div");
     context.className = "preview-context";
+    const contextHeading = document.createElement("b");
     if (fresh) {
-      context.innerHTML =
-        "<b>Named continuation</b> — this model starts a fresh native session.<br/>" +
-        "Transfers: thread history summary, your draft and read position.<br/>" +
-        "Stays behind: the current native session on the original harness " +
-        (thread ? `(${thread.segment?.nativeSessionId ?? "session"})` : "") + ".";
+      contextHeading.textContent = "Named continuation";
+      context.append(contextHeading, document.createTextNode(" — this model starts a fresh native session."));
+      context.append(document.createElement("br"), document.createTextNode("Transfers: thread history summary, your draft and read position."));
+      context.append(document.createElement("br"), document.createTextNode("Stays behind: the current native session on the original harness"));
+      if (thread) context.append(document.createTextNode(` (${thread.segment?.nativeSessionId ?? "session"})`));
+      context.append(document.createTextNode("."));
     } else {
-      context.innerHTML =
-        "<b>Applies on the next eligible turn.</b><br/>" +
-        (selection.inFlight
-          ? "A turn is in flight — it keeps its current recipient and model; this switch waits for the next turn.<br/>"
-          : "") +
-        "Your draft is preserved either way.";
+      contextHeading.textContent = "Applies on the next eligible turn.";
+      context.appendChild(contextHeading);
+      if (selection.inFlight) {
+        context.append(document.createElement("br"), document.createTextNode("A turn is in flight — it keeps its current recipient and model; this switch waits for the next turn."));
+      }
+      context.append(document.createElement("br"), document.createTextNode("Your draft is preserved either way."));
     }
     panel.appendChild(context);
 
@@ -1198,6 +1236,7 @@ els.harnessPicker.addEventListener("click", () => {
 const DRAWER_TABS = ["changes", "activity", "plan", "readiness"];
 
 function openDrawer(tab = "changes") {
+  drawerFocusReturnId = focusReturn.openOverlay();
   store.drawerOpen = true;
   els.drawer.hidden = false;
   store.drawerTab = tab;
@@ -1208,12 +1247,13 @@ function openDrawer(tab = "changes") {
 function closeDrawer() {
   store.drawerOpen = false;
   els.drawer.hidden = true;
-  // U1 §4: focus returns to the invoker (the drawer opener), not the body.
-  drawerInvoker?.focus?.();
-  drawerInvoker = null;
+  if (drawerFocusReturnId !== null) {
+    focusReturn.closeOverlay(drawerFocusReturnId);
+    drawerFocusReturnId = null;
+  }
 }
 
-let drawerInvoker = null;
+let drawerFocusReturnId = null;
 
 document.querySelectorAll(".drawer-tab").forEach((tab) => {
   tab.addEventListener("click", () => {
@@ -1269,7 +1309,18 @@ function drawerContent(name, thread) {
     for (const file of files) {
       const head = document.createElement("div");
       head.className = "file-head";
-      head.innerHTML = `<span>${file.path}</span><span class="diff-stats"><span class="diff-add-count">+${file.added}</span> <span class="diff-del-count">−${file.deleted}</span></span>`;
+      const filePath = document.createElement("span");
+      filePath.textContent = file.path;
+      const stats = document.createElement("span");
+      stats.className = "diff-stats";
+      const additions = document.createElement("span");
+      additions.className = "diff-add-count";
+      additions.textContent = `+${file.added}`;
+      const deletions = document.createElement("span");
+      deletions.className = "diff-del-count";
+      deletions.textContent = `−${file.deleted}`;
+      stats.append(additions, document.createTextNode(" "), deletions);
+      head.append(filePath, stats);
       frag.appendChild(head);
 
       const diff = document.createElement("div");
@@ -1339,7 +1390,7 @@ function drawerContent(name, thread) {
       const state = document.createElement("span");
       state.className = "plan-state";
       state.textContent = step.state === "done" ? "Done" : step.state === "running" ? "In progress" : "Todo";
-      state.style.color = step.state === "running" ? "var(--ch-accent)" : "var(--ch-text-secondary)";
+      state.style.color = step.state === "running" ? "var(--ch-accent-ink)" : "var(--ch-text-secondary)";
       const what = document.createElement("span");
       what.className = "what";
       what.textContent = step.what;
@@ -1487,7 +1538,7 @@ document.addEventListener("keydown", (event) => {
 
 function toggleCheatSheet() {
   if (cheatsheetOpen) { closePopover(); cheatsheetOpen = false; return; }
-  popoverReturnFocus = document.activeElement;
+  popoverFocusReturnId = focusReturn.openOverlay();
   const popover = document.createElement("div");
   popover.className = "popover";
   popover.setAttribute("role", "dialog");
@@ -1515,7 +1566,13 @@ function toggleCheatSheet() {
     const li = document.createElement("li");
     li.className = "model-row";
     li.style.cursor = "default";
-    li.innerHTML = `<span class="model-name mono">${keys}</span><span class="model-reason">${what}</span>`;
+    const keyLabel = document.createElement("span");
+    keyLabel.className = "model-name mono";
+    keyLabel.textContent = keys;
+    const description = document.createElement("span");
+    description.className = "model-reason";
+    description.textContent = what;
+    li.append(keyLabel, description);
     list.appendChild(li);
   }
   popover.append(head, list);
@@ -1527,6 +1584,48 @@ function toggleCheatSheet() {
   });
   els.popoverLayer.append(backdrop, popover);
   cheatsheetOpen = true;
+}
+
+function createThreadFromDraft(text) {
+  const template = [...store.threadsById.values()].find((candidate) =>
+    candidate.connection === "online" && candidate.instance);
+  if (!template) return null;
+
+  const environmentId = template.threadKey.environmentId;
+  let localThreadId;
+  let key;
+  do {
+    localThreadId = newCommandId("thread");
+    key = `${environmentId}/${localThreadId}`;
+  } while (store.threadsById.has(key));
+
+  const title = text.split(/\r?\n/, 1)[0].trim().slice(0, 72) || "New Thread";
+  const thread = {
+    key,
+    threadKey: { environmentId, localThreadId },
+    title,
+    workspacePath: template.workspacePath,
+    harnessInstanceId: template.harnessInstanceId,
+    lifecycle: "working",
+    reason: "Starting work…",
+    cursor: 0,
+    events: [],
+    messages: [],
+    draft: text,
+    segment: null,
+    host: template.host,
+    hostLabel: template.hostLabel,
+    isCurrentDevice: template.isCurrentDevice,
+    instance: template.instance,
+    harnessKind: template.harnessKind,
+    harnessDisplay: template.harnessDisplay,
+    modelId: template.modelId,
+    connection: template.connection,
+    lastSeenAt: template.lastSeenAt,
+  };
+  store.threadsById.set(key, thread);
+  store.selectedKey = key;
+  return thread;
 }
 
 function newThread() {
@@ -1642,7 +1741,6 @@ function runScenario(id) {
 function wireStatic() {
   // Details chip: one entry point for the contextual drawer (references-c1 §6).
   $("details-opener")?.addEventListener("click", () => {
-    drawerInvoker = document.activeElement;
     openDrawer(store.drawerTab ?? "changes");
   });
 }
@@ -1681,7 +1779,7 @@ async function boot() {
     selectThread,
     runScenario,
     applyTheme,
-    openDrawer: (tab) => { drawerInvoker = document.activeElement; openDrawer(tab ?? "changes"); },
+    openDrawer: (tab) => openDrawer(tab ?? "changes"),
     closeDrawer,
     info: () => ({
       contract: CONTRACT_VERSION,

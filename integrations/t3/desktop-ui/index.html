@@ -16,7 +16,6 @@
         (e.filename || "?") + ":" + e.lineno + ":" + e.colno +
         " " + String(e.message) + " | " + (e.error && e.error.stack ? e.error.stack.split("\n").slice(0, 3).join(" <- ") : "")
       );
-      document.title = "ERR: " + String(e.message).slice(0, 80);
     });
   </script>
   <div id="app" class="app">
@@ -44,7 +43,7 @@
 
       <nav id="sections" class="sections" aria-label="Thread sections">
         <section class="section section-attention" id="sec-attention" aria-labelledby="head-attention">
-          <h2 id="head-attention" class="section-head">
+          <h2 id="head-attention" class="section-head section-heading">
             <span>Needs attention</span>
             <span class="count" id="count-attention" aria-label="0 threads">0</span>
           </h2>
@@ -55,7 +54,7 @@
         <div class="section-spacer" aria-hidden="true"></div>
 
         <section class="section" id="sec-working" aria-labelledby="head-working">
-          <button id="head-working" class="section-head btn-head" type="button"
+          <button id="head-working" class="section-head section-heading btn-head" type="button"
                   aria-expanded="false" aria-controls="rows-working">
             <span class="chev" aria-hidden="true"><svg viewBox="0 0 16 16" width="12" height="12"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg></span>
             <span>Working</span>
@@ -65,7 +64,7 @@
         </section>
 
         <section class="section" id="sec-settled" aria-labelledby="head-settled">
-          <button id="head-settled" class="section-head btn-head" type="button"
+          <button id="head-settled" class="section-head section-heading btn-head" type="button"
                   aria-expanded="false" aria-controls="rows-settled">
             <span class="chev" aria-hidden="true"><svg viewBox="0 0 16 16" width="12" height="12"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg></span>
             <span>Settled</span>
@@ -84,7 +83,7 @@
           <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
         </button>
         <h1 id="thread-title" class="thread-title" title="">Frankenstein Harness</h1>
-        <div class="header-chips">
+        <div class="header-chips" role="group" aria-label="Thread controls" tabindex="0">
           <button id="harness-picker" class="chip" type="button" aria-haspopup="dialog" aria-label="Harness: Codex, change harness">
             <span class="chip-dot" aria-hidden="true"></span><span id="harness-label">Codex</span>
             <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>
@@ -129,10 +128,7 @@
             </div>
             <p id="composer-status" class="composer-status" role="status" aria-live="polite" aria-atomic="true" hidden></p>
             <div class="composer-row">
-              <button id="attach-btn" class="icon-btn composer-plus" type="button" aria-label="Add attachment">
-                <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>
-              </button>
-              <textarea id="composer-input" rows="1" placeholder="Reply to this thread…" aria-label="Message"></textarea>
+              <textarea id="composer-input" class="composer-input" rows="1" placeholder="Reply to this thread…" aria-label="Message"></textarea>
               <button id="send-btn" class="send" type="submit" aria-label="Send" aria-keyshortcuts="Control+Enter">
                 <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
               </button>
@@ -165,9 +161,6 @@
   <!-- Popover layer: pickers, previews, menus -->
   <div id="popover-layer"></div>
 
-  <!-- U1 §2: one polite live region for all transition announcements.
-       U1 call site: replaced by U1's shared announcer helper (string table below). -->
-  <div id="live-region" role="status" aria-live="polite" class="visually-hidden"></div>
   <div id="toast-region" class="toast-region" aria-live="polite"></div>
 
   <!-- Demo scenario strip: rendered only when loaded with ?demo=1.
