@@ -4,6 +4,7 @@ const MESSAGE_TYPES = {
   "thread.create": "m4.create",
   "turn.send": "m4.send",
   "turn.poll": "m4.poll",
+  "turn.interrupt": "m4.interrupt",
   "review.settle": "m4.settle",
   "decision.resolve": "m4.decision",
   "review.undo": "m4.undo",

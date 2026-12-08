@@ -28,7 +28,8 @@ namespace Harness.Desktop;
 /// </summary>
 internal sealed class M4DesktopWindow : Window
 {
-    private const string LegacyUserDataFolderName = "FrankensteinHarness.M4Desktop.WebView2.C1-01";
+    // Pre-rename C1-01 WebView2 profile folder under %TEMP%; intentionally keeps the legacy prefix.
+    private const string LegacyUserDataFolderName = "CustomHarness.M4Desktop.WebView2.C1-01";
 
     private readonly string _pipeName;
     private readonly bool _demoMode;
@@ -93,14 +94,6 @@ internal sealed class M4DesktopWindow : Window
         Tool("Application models", "Open application model profiles", async (_, _) => await OpenModelSettingsAsync(application: true));
         Tool("Switch model", "Switch the active run model", async (_, _) => await OpenSwitchModelAsync());
         Tool("Browser assistance", "Open browser assistance", async (_, _) => await OpenAssistanceAsync());
-
-        var restartButton = Tool("Bridge restart", "Reload the M4 page and restart its bridge", (_, _) =>
-        {
-            if (!_initialized) return;
-            _status.Text = "Bridge restarting…";
-            _bridge.Restart();
-        });
-        restartButton.MinWidth = 90;
         Tool("Hide", "Hide the workspace to the notification area", (_, _) => HideToTray());
 
         var chrome = new DockPanel { LastChildFill = true };

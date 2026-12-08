@@ -24,7 +24,6 @@ internal sealed class WorkspaceTimeline : Grid
     private Guid? displayedRunId;
     private int renderedEventCount;
     private string[] planRows = [];
-    private ThemePalette palette = new();
 
     public Control ConversationControl => conversation;
     public Control ActivityControl => activity;
@@ -43,7 +42,7 @@ internal sealed class WorkspaceTimeline : Grid
 
     public void ApplyTheme(ThemePalette next)
     {
-        palette = next;
+        Resources[M4NativeTheme.TextBrushKey] = next.Text;
         conversation.Foreground = next.Text;
         activity.Foreground = next.Text;
         plan.Foreground = next.Text;
@@ -190,14 +189,18 @@ internal sealed class WorkspaceTimeline : Grid
         return list;
     }
 
-    private TextBlock Text(string text, bool boldHeader = false) => new()
+    private static TextBlock Text(string text, bool boldHeader = false)
     {
-        Text = text,
-        TextWrapping = TextWrapping.Wrap,
-        Margin = new Thickness(4, 6, 4, 6),
-        Foreground = palette.Text,
-        FontWeight = boldHeader ? FontWeights.SemiBold : FontWeights.Normal
-    };
+        var block = new TextBlock
+        {
+            Text = text,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(4, 6, 4, 6),
+            FontWeight = boldHeader ? FontWeights.SemiBold : FontWeights.Normal
+        };
+        block.SetResourceReference(TextBlock.ForegroundProperty, M4NativeTheme.TextBrushKey);
+        return block;
+    }
 
     private static bool AtEnd(DependencyObject control)
     {

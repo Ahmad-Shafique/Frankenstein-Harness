@@ -152,20 +152,20 @@ function restoreWorkspaceState() {
   }
 }
 
-export function applyTheme(next) {
+export function applyTheme(next, { notify = true } = {}) {
   document.documentElement.dataset.theme = next;
   try { localStorage.setItem(THEME_KEY, next); } catch { /* private mode */ }
   const label = `Appearance: ${THEME_LABEL[next]} theme, activate to switch to ${THEME_LABEL[THEME_CYCLE[next]]}`;
   els.themeToggle.setAttribute("aria-label", label);
   els.themeToggle.setAttribute("title", label);
-  notifyHostTheme();
+  if (notify) notifyHostTheme();
 }
 
 function initTheme() {
   let saved = "system";
   try { saved = localStorage.getItem(THEME_KEY) ?? "system"; } catch { /* private mode */ }
   if (!["light", "dark", "system"].includes(saved)) saved = "system";
-  applyTheme(saved);
+  applyTheme(saved, { notify: false });
   if (window.matchMedia) {
     window.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", () => {
       if (document.documentElement.dataset.theme === "system") applyTheme("system");
@@ -188,7 +188,7 @@ const liveMode = Boolean(vscode) && !demoMode;
 const gatewayClient = vscode ? new M4LocalGatewayClient(vscode, {
   onSession(session) {
     bridgeSession = session;
-    post({ type: "theme", theme: document.documentElement.dataset.theme ?? "system", bridgeSession, sentAt: Date.now() });
+    notifyHostTheme();
   },
 }) : null;
 let pendingCreate = null;
@@ -218,16 +218,13 @@ function notifyHostTheme() {
     accent: token("--ch-accent"),
   };
   if (Object.values(colors).some((value) => !/^#[0-9a-f]{6}$/i.test(value))) return;
-  post({ type: "theme", appearance, effectiveTheme, colors, sentAt: Date.now() });
+  post({ type: "theme", appearance, effectiveTheme, colors, ...(bridgeSession ? { bridgeSession } : {}), sentAt: Date.now() });
 }
 
 if (vscode) {
   vscode.addEventListener("message", (event) => {
     const msg = event.data ?? {};
-    if (msg.type === "hello-ack") {
-      bridgeSession = msg.bridgeSession;
-      notifyHostTheme();
-    } else if (msg.type === "scenario-ack") {
+    if (msg.type === "scenario-ack") {
       toast(`Host drove scenario ${msg.id}`);
     }
   });
@@ -302,6 +299,7 @@ async function applyLiveMutation(operation, payload, result) {
     announceTransition(thread.title, "t1-working");
     const submission = result.submission;
     if (submission) {
+      if (submission.nativeTurnId) thread.activeNativeTurnId = submission.nativeTurnId;
       void loadLocalThread(key, { announceCompletion: true }).then(() =>
         startLocalPolling(key, submission.nativeTurnId, submission.startCursor));
     }
@@ -322,6 +320,16 @@ async function applyLiveMutation(operation, payload, result) {
   } else if (operation === "review.undo") {
     toast("Settlement undone — the result is back in Needs attention");
     announceTransition(thread.title, "t2-ready");
+  } else if (operation === "turn.interrupt") {
+    if (thread.activeNativeTurnId === payload.nativeTurnId) thread.activeNativeTurnId = null;
+    if (!result.projection) {
+      thread.lifecycle = "attention";
+      thread.attentionReason = "decision";
+      thread.pendingDecision = null;
+      thread.reason = "Stopped";
+    }
+    renderAll();
+    toast(result.reason ?? result.receipt?.reasonDetail ?? "Stop acknowledged by the local host.");
   }
 }
 
@@ -337,7 +345,8 @@ async function runLocalMutation(operation, payload, requestId = localRequestId()
     return result;
   } catch (error) {
     if (!error.uncertain) pendingLocalMutations.delete(requestId);
-    setGatewayUnavailable(true);
+    const unavailable = Boolean(error.uncertain) || !error.result || error.result.status === "unavailable";
+    setGatewayUnavailable(unavailable);
     if (error.result?.status === "stale_target") {
       toast("The thread changed — its current review state was kept.");
       void loadLocalThread(localThreadKey(payload.threadKey));
@@ -411,6 +420,8 @@ async function startLocalPolling(key, nativeTurnId, afterSequence) {
   const loop = (async () => {
     let cursor = afterSequence;
     while (store?.localMode && !gatewayClient?.disposed) {
+      const activeThread = store.threadsById.get(key);
+      if (activeThread && activeThread.activeNativeTurnId !== nativeTurnId) break;
       try {
         const result = await requestLocalRead("turn.poll", {
           threadKey: store.threadsById.get(key)?.threadKey ?? {
@@ -969,6 +980,7 @@ function renderEmptyState() {
   els.progressLine.hidden = true;
   els.banner.hidden = true;
   els.jumpLatest.hidden = true;
+  renderComposerState(null);
   updateRecipientLine(null);
   updateHeaderChips(null);
   updateBanner(null);
@@ -978,14 +990,18 @@ function renderEmptyState() {
 function renderProgressLine(thread) {
   const running = thread?.lifecycle === "working" && thread.connection !== "offline" && thread.connection !== "reconnecting";
   els.progressLine.hidden = !running;
-  els.stopBtn.hidden = store.localMode;
+  els.stopBtn.hidden = false;
   if (running) {
     els.progressText.textContent = thread.streamProgress ?? thread.reason ?? "Working…";
-    els.stopBtn.disabled = thread.instance?.capabilities?.some(
+    const interruptUnavailable = thread.instance?.capabilities?.some(
       (c) => c.capability === "interrupt" && c.status === "unavailable") ?? false;
-    els.stopBtn.title = els.stopBtn.disabled
+    const missingTurnId = store.localMode && !(thread.activeNativeTurnId || thread.segment?.nativeTurnId);
+    els.stopBtn.disabled = interruptUnavailable || missingTurnId;
+    els.stopBtn.title = interruptUnavailable
       ? reasonToText(thread.instance?.capabilities?.find((c) => c.capability === "interrupt")?.reason ?? "")
-      : "Stop the current run";
+      : missingTurnId
+        ? "Waiting for turn identifier…"
+        : "Stop the current run";
   }
 }
 
@@ -1219,9 +1235,20 @@ async function sendLocalDraft(text) {
 }
 
 els.stopBtn.addEventListener("click", () => {
-  if (store.localMode) return;
   const thread = store.threadsById.get(store.selectedKey);
   if (!thread || thread.lifecycle !== "working") return;
+  if (store.localMode) {
+    const nativeTurnId = thread.activeNativeTurnId ?? thread.segment?.nativeTurnId ?? null;
+    if (!nativeTurnId) {
+      toast("Cannot stop yet — the active turn ID is not confirmed.");
+      return;
+    }
+    void runLocalMutation("turn.interrupt", {
+      threadKey: thread.threadKey,
+      nativeTurnId,
+    }).catch(() => {});
+    return;
+  }
   // A stop or failure needing disposition stays visible for review (states.md).
   thread.lifecycle = "attention";
   thread.attentionReason = "decision";
@@ -2136,7 +2163,6 @@ async function boot() {
   els.composerInput.focus({ preventScroll: true });
 
   post({ type: "hello", contract: CONTRACT_VERSION, manifestSha: CONTRACT_MANIFEST_SHA, sentAt: Date.now() });
-  post({ type: "theme", theme: document.documentElement.dataset.theme ?? "system", bridgeSession, sentAt: Date.now() });
   if (liveMode) {
     try {
       await gatewayClient.ready;
