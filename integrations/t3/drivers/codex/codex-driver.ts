@@ -162,7 +162,7 @@ export class CodexDriver {
     // effect-codex-app-server client tests at the vendor checkout).
     const init = await this.request("initialize", {
       clientInfo: {
-        name: "custom-harness-m4-codex-driver",
+        name: "frankenstein-harness-m4-codex-driver",
         title: "Frankenstein Harness M4 Codex driver",
         version: "0.1.0",
       },

@@ -28,7 +28,7 @@ try {
     })
     $metadata = [ordered]@{ version = $version; source = $sha; runtime = '.NET 9 Windows Desktop Runtime'; files = $files }
     $metadata | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $stage 'package.json')
-    $archive = Join-Path $Evidence "CustomHarness-$version-windows.zip"
+    $archive = Join-Path $Evidence "FrankensteinHarness-$version-windows.zip"
     Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $archive
     $digest = (Get-FileHash -LiteralPath $archive).Hash
     "$digest  $(Split-Path -Leaf $archive)" | Set-Content "$archive.sha256"

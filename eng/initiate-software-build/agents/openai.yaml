@@ -1,4 +1,4 @@
 interface:
   display_name: "Initiate Software Build"
-  short_description: "Plan or initiate a Rust-first software build"
-  default_prompt: "Use $initiate-software-build to plan this project, evaluate the Rust default and give each feature a local guide. Verify the owner binding and both native role startup readbacks before dispatch."
+  short_description: "Plan or initiate a .NET 9 and TypeScript build"
+  default_prompt: "Use $initiate-software-build to plan this .NET 9 and TypeScript project and give each feature a local guide. Use dotnet build/test and the repository's verify scripts. Verify the owner binding and both native role startup readbacks before dispatch."

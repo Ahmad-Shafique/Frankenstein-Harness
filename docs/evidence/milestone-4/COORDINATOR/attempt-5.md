@@ -6,7 +6,7 @@
 
 ## Why
 
-[C1/03](C1/03/attempt-1.md) found that a package built at `d308465` shipped without the T3 UI
+[C1/03](../C1/03/attempt-1.md) found that a package built at `d308465` shipped without the T3 UI
 assets and launched the legacy surface, while its automated package checks passed. That is a class
 of defect, not a one-off: the packager (`eng/package.ps1`) copies four groups, the package test
 (`eng/test-package.ps1`) independently hand-lists seven files, and the launcher

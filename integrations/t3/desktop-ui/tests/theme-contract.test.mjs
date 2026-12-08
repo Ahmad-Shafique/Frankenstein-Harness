@@ -20,7 +20,7 @@ import test from "node:test";
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const uiRoot = path.resolve(testDir, "..");
 const repoRoot = path.resolve(uiRoot, "../../..");
-const captureDir = path.join(repoRoot, "artifacts", "m4-c1-06-theme", "captures");
+const captureDir = process.env.C1_CAPTURE_DIR || path.join(repoRoot, "docs", "evidence", "milestone-4", "C1", "06", "captures");
 const browserExe = process.env.C1_BROWSER_PATH || "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
 const extraBrowserArgs = process.env.C1_BROWSER_NO_SANDBOX === "1" ? ["--no-sandbox"] : [];
 const captureStage = process.env.C1_CAPTURE_STAGE === "before" ? "before" : "after";

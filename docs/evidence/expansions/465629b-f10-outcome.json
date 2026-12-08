@@ -14,7 +14,7 @@
     "status": "passed",
     "target": "loopback-only disposable HTML fixture",
     "record": "465629b-f10-acceptance.json",
-    "redactedCapture": "465629b-f10-local-ui.png",
+    "redactedCapture": "1f9a300-f10-local-ui.png",
     "observed": [
       "The out-of-process browser adapter selected an accessible target and clicked it once.",
       "Navigation advanced the generation; the old reference was rejected before adapter input.",

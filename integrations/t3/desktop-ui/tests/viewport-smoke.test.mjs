@@ -13,8 +13,7 @@ import test from "node:test";
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const desktopUiRoot = path.resolve(testDir, "..");
 const repoRoot = path.resolve(desktopUiRoot, "../../..");
-const artifactsRoot = path.join(repoRoot, "artifacts", "m4-c1-02-viewport");
-const captureDir = path.join(artifactsRoot, "captures");
+const captureDir = process.env.C1_CAPTURE_DIR || path.join(repoRoot, "docs", "evidence", "milestone-4", "C1", "02", "captures");
 const edgeExe = process.env.C1_BROWSER_PATH || "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
 // Some Linux CI/containers run a browser without a usable sandbox; opt in explicitly.
 const extraBrowserArgs = process.env.C1_BROWSER_NO_SANDBOX === "1" ? ["--no-sandbox"] : [];

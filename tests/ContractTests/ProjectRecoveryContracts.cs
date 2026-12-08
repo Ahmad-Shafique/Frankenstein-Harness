@@ -27,8 +27,8 @@ internal static class ProjectRecoveryContracts
         Directory.CreateDirectory(scratch);
         var reference = $"refs/heads/harness/run-{run.Id:N}";
         var pipe = "HarnessTaskPublication." + Guid.NewGuid().ToString("N");
-        var command = Path.Combine(Environment.SystemDirectory, "cmd.exe");
-        var execution = journal.Execute(new(Guid.NewGuid(), $"/execute-plan \"{command}\" /d /c exit 0"));
+        var command = TestProcess.NoOpCommand;
+        var execution = journal.Execute(new(Guid.NewGuid(), $"/execute-plan {command}"));
         if (execution.Run?.ProjectExecution != true) throw new InvalidOperationException(execution.Message);
         journal.RecordWorkerCandidate(new("edit", basis, candidate, Path.Combine(scratch, "worker")));
         await CodingRun.Git(repository, "update-ref", reference, basis);
@@ -52,6 +52,19 @@ internal static class ProjectRecoveryContracts
 
     public static async Task RunAsync(string repository, Action<bool, string> check)
     {
+        var scratchRoot = Path.GetDirectoryName(Path.GetFullPath(repository))!;
+        foreach (var name in new[]
+                 {
+                     "edit-recovery-False", "edit-recovery-True",
+                     "task-recovery-before-ref", "task-recovery-after-ref",
+                     "task-recovery-after-cleanup", "task-recovery-diverged",
+                     "policy-publication-recovery", "final-check-path-contract"
+                 })
+        {
+            var stale = Path.Combine(scratchRoot, name);
+            if (Directory.Exists(stale)) Directory.Delete(stale, recursive: true);
+        }
+
         var basis = await CodingRun.Git(repository, "rev-parse", "HEAD");
         var tree = await CodingRun.Git(repository, "rev-parse", "HEAD^{tree}");
         var candidate = await CodingRun.Git(repository, "-c", "user.name=Fixture", "-c",
@@ -115,8 +128,7 @@ internal static class ProjectRecoveryContracts
             var pipe = "HarnessTaskPublication." + Guid.NewGuid().ToString("N");
             if (coordinatorCrash)
             {
-                var command = Path.Combine(Environment.SystemDirectory, "cmd.exe");
-                var execution = journal.Execute(new(Guid.NewGuid(), $"/execute-plan \"{command}\" /d /c exit 0"));
+                var execution = journal.Execute(new(Guid.NewGuid(), "/execute-plan " + TestProcess.NoOpCommand));
                 if (execution.Run?.ProjectExecution != true) throw new InvalidOperationException(execution.Message);
                 journal.RecordWorkerCandidate(new("edit", basis, candidate, Path.Combine(scratch, "worker")));
                 await CodingRun.Git(repository, "update-ref", reference, basis);
@@ -195,11 +207,12 @@ internal static class ProjectRecoveryContracts
         var acceptedRef = $"refs/heads/harness/run-{runId:N}";
         await CodingRun.Git(repository, "update-ref", acceptedRef, revision, new string('0', revision.Length));
         var finalTree = ProjectExecutionWorkflow.FinalCheckTreePath(runId);
-        var checkExecutable = Path.Combine(Environment.SystemDirectory, "cmd.exe");
+        var checkExecutable = TestProcess.FailCheck.Executable;
+        var checkArguments = TestProcess.FailCheck.Arguments;
         try
         {
             var passed = await ProjectExecutionWorkflow.RunFinalCheckAsync(repository, scratch, runId, revision,
-                new(checkExecutable, ["/d", "/c", "exit 1"]), journal, default);
+                new(checkExecutable, checkArguments), journal, default);
             var checkEvent = journal.Snapshot()!.Events.LastOrDefault(entry =>
                 entry.Text.StartsWith("final project check ", StringComparison.Ordinal));
             var owner = Path.GetDirectoryName(finalTree)!;
@@ -246,8 +259,7 @@ internal static class ProjectRecoveryContracts
             Models: new ProjectModelProfile(route, [route]), RunProviders: [provider],
             ProviderBounds: new(4096, 128), Staffing: new(now), Policy: new(),
             ProjectPlanning: true, ProjectExecution: true,
-            ExecutionCheck: new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),
-                "WindowsPowerShell", "v1.0", "powershell.exe"), ["-NoProfile", "-Command", "exit 0"]));
+            ExecutionCheck: new(TestProcess.NoOpExecutable, TestProcess.NoOpArguments));
         var history = new FixtureJournal.PlanRevisionSnapshot(1, 0, "initial-plan", plan, [], [], now);
         Directory.CreateDirectory(directory);
         var state = new FixtureJournal.State(run, [], Plan: plan, Providers: [provider],

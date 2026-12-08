@@ -1,5 +1,5 @@
 {
-  "name": "@custom-harness/m4-kimi-desktop-route",
+  "name": "@frankenstein-harness/m4-kimi-desktop-route",
   "private": true,
   "type": "module",
   "description": "M4 D4 route readiness contract for the Kimi Work desktop Remote Control path.",

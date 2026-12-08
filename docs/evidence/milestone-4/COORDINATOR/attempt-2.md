@@ -43,7 +43,7 @@ Integration SHAs: `766643c` (merge `m4/D1-01`), `b574fe8` (merge `m4/D2-01`), pl
 
 ## Limits and next checks
 
-- **Live harness routes remain blocked on credentials:** Codex (no binary), Claude (signed out; one-time interactive sign-in unblocks), DeepSeek (product not installed + its own authenticated ACP profile), Kimi (signed-in qualifying account + pairing), ZCode (authenticated account + pairing + programmatic-access decision). M4-06..M4-10 cannot sign until these change; retry conditions are in the [ledger](../../checkpoints/M4-ASSIGNMENTS.md#next-review).
+- **Live harness routes remain blocked on credentials:** Codex (no binary), Claude (signed out; one-time interactive sign-in unblocks), DeepSeek (product not installed + its own authenticated ACP profile), Kimi (signed-in qualifying account + pairing), ZCode (authenticated account + pairing + programmatic-access decision). M4-06..M4-10 cannot sign until these change; retry conditions are in the [ledger](../../../checkpoints/M4-ASSIGNMENTS.md#next-review).
 - **Physical phone / FCM / relay:** still absent; M4-11/M4-13/M4-15/M4-19 live rows stay open. The emulator cold boot qualifies the local device path but cannot substitute for the clean physical device M4-15 requires.
 - **C1/02 (narrow composer) and N1/02 (signed APK)** are the two items due at the next review; they remain with their owners and were not touched here, per the user's directive.
 - **E1** remains unclaimed: it requires two live integrated routes; none has qualified yet.

@@ -26,8 +26,8 @@ Run from any directory with `JAVA_HOME=F:\Tools\jdk\jdk-17.0.21.1+2` in effect
 ```bat
 mkdir F:\Tools\android\keystore
 keytool -genkeypair -v ^
-  -keystore F:\Tools\android\keystore\customharness-release.keystore ^
-  -alias customharness ^
+  -keystore F:\Tools\android\keystore\frankenstein-harness-release.keystore ^
+  -alias frankenstein-harness ^
   -keyalg RSA -keysize 4096 -sigalg SHA256withRSA ^
   -validity 10000 ^
   -dname "CN=Frankenstein Harness Internal, OU=Frankenstein Harness, O=Frankenstein Harness, C=US"
@@ -58,10 +58,10 @@ supported mechanisms (pick one, N1 lands it):
 android {
   signingConfigs {
     release {
-      storeFile file(System.getenv("CH_KEYSTORE_PATH") ?: "../keystore/customharness-release.keystore")
-      storePassword System.getenv("CH_KEYSTORE_PASSWORD")
-      keyAlias System.getenv("CH_KEY_ALIAS") ?: "customharness"
-      keyPassword System.getenv("CH_KEYSTORE_PASSWORD")
+      storeFile file(System.getenv("FH_KEYSTORE_PATH") ?: "../keystore/frankenstein-harness-release.keystore")
+      storePassword System.getenv("FH_KEYSTORE_PASSWORD")
+      keyAlias System.getenv("FH_KEY_ALIAS") ?: "frankenstein-harness"
+      keyPassword System.getenv("FH_KEYSTORE_PASSWORD")
     }
   }
   buildTypes {
@@ -77,8 +77,8 @@ android {
 `CH_RELEASE_STORE_FILE=...` etc. Option A keeps `expo prebuild --clean` reproducible without
 post-processing, which is the property F1's clean-candidate rebuild needs.
 
-Credentials are supplied per build as environment variables (`CH_KEYSTORE_PATH`,
-`CH_KEYSTORE_PASSWORD`, `CH_KEY_ALIAS`) — set in the shell, never written into the repo.
+Credentials are supplied per build as environment variables (`FH_KEYSTORE_PATH`,
+`FH_KEYSTORE_PASSWORD`, `FH_KEY_ALIAS`) — set in the shell, never written into the repo.
 
 ## 4. Build the signed release APK
 
@@ -87,9 +87,9 @@ rem from the project mobile workspace (project-owned copy of apps/mobile)
 set APP_VARIANT=production
 set EXPO_NO_GIT_STATUS=1
 set T3CODE_MOBILE_UPDATES_ENABLED=0
-set CH_KEYSTORE_PATH=F:\Tools\android\keystore\customharness-release.keystore
-set CH_KEYSTORE_PASSWORD=...
-set CH_KEY_ALIAS=customharness
+set FH_KEYSTORE_PATH=F:\Tools\android\keystore\frankenstein-harness-release.keystore
+set FH_KEYSTORE_PASSWORD=...
+set FH_KEY_ALIAS=frankenstein-harness
 npx expo prebuild --clean --platform android
 cd android && gradlew.bat assembleRelease
 rem output: android\app\build\outputs\apk\release\app-release.apk
@@ -106,7 +106,7 @@ Record all of these in the release receipt (`docs/evidence/milestone-4/...`), re
 
 ```bat
 rem Keystore certificate fingerprint (one-time, plus after any keystore rotation)
-keytool -list -v -keystore F:\Tools\android\keystore\customharness-release.keystore -alias customharness
+keytool -list -v -keystore F:\Tools\android\keystore\frankenstein-harness-release.keystore -alias frankenstein-harness
 rem -> record "SHA256:" line; this is also the value assetlinks.json needs (APP-IDENTITY.md §3)
 
 rem APK file digest (per release artifact)
@@ -128,11 +128,11 @@ adb install -r <path>\app-release.apk
 `-r` reinstalls over an existing build keeping data **only if the signature matches** —
 another reason the keystore is durable. First install on a device that had an upstream T3
 build of the same package is impossible by construction (our package is
-`com.customharness.mobile`, never installed by upstream — see APP-IDENTITY.md §1).
+`com.frankensteinharness.mobile`, never installed by upstream — see APP-IDENTITY.md §1).
 If a device ever holds a same-package, different-signature build: uninstall first
-(`adb uninstall com.customharness.mobile`) and record the data-loss event in the receipt.
+(`adb uninstall com.frankensteinharness.mobile`) and record the data-loss event in the receipt.
 
-For the dev-client variant (`com.customharness.mobile.dev`) the Gradle debug signing is fine —
+For the dev-client variant (`com.frankensteinharness.mobile.dev`) the Gradle debug signing is fine —
 it is a development artifact; the release signing policy applies to the distributable APK.
 
 ## 7. Release APK runs independently of a dev server

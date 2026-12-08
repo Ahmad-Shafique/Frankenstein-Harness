@@ -31,9 +31,9 @@ rem install the signed baseline APK (universal or x86_64 artifact)
 adb install -r app-release.apk
 
 rem launch (cold: process is not running)
-adb shell monkey -p com.customharness.mobile -c android.intent.category.LAUNCHER 1
+adb shell monkey -p com.frankensteinharness.mobile -c android.intent.category.LAUNCHER 1
 rem equivalent explicit form once the launcher activity name is known from the build:
-rem adb shell am start -n com.customharness.mobile/.MainActivity
+rem adb shell am start -n com.frankensteinharness.mobile/.MainActivity
 ```
 
 What the cold launch of the baseline native client **proves** (Runbook N / M4-15 basis):
@@ -52,10 +52,10 @@ What the cold launch of the baseline native client **proves** (Runbook N / M4-15
 **Process-death / relaunch check** (Runbook N: "Check process death/relaunch"):
 
 ```bat
-adb shell am kill com.customharness.mobile      &rem kills the background process (not force-stop)
-adb shell monkey -p com.customharness.mobile -c android.intent.category.LAUNCHER 1
+adb shell am kill com.frankensteinharness.mobile      &rem kills the background process (not force-stop)
+adb shell monkey -p com.frankensteinharness.mobile -c android.intent.category.LAUNCHER 1
 rem expect: app relaunches to a restored (not first-run) UI state; notifications pause while dead
-rem harder variant: adb shell am force-stop com.customharness.mobile, then relaunch;
+rem harder variant: adb shell am force-stop com.frankensteinharness.mobile, then relaunch;
 rem per docs/user/mobile-notifications.md, force-stop pauses push delivery until next open.
 ```
 
@@ -64,8 +64,8 @@ rem per docs/user/mobile-notifications.md, force-stop pauses push delivery until
 ```bat
 adb devices                                  &rem record the serial in the receipt
 adb -s <serial> install -r app-release.apk   &rem arm64-v8a or universal artifact
-adb -s <serial> shell monkey -p com.customharness.mobile -c android.intent.category.LAUNCHER 1
-adb -s <serial> shell am kill com.customharness.mobile
+adb -s <serial> shell monkey -p com.frankensteinharness.mobile -c android.intent.category.LAUNCHER 1
+adb -s <serial> shell am kill com.frankensteinharness.mobile
 ```
 
 Physical-device cellular journey (desktop tray → phone over cellular) is M4-15/E1 scope; N0
@@ -74,7 +74,7 @@ only needs install + cold launch + process-death/relaunch recorded on the device
 ## 3. Dev-client variant (development build, optional companion proof)
 
 The upstream dev client shape, adapted to project identity (dev variant package
-`com.customharness.mobile.dev`, scheme `customharness-dev`):
+`com.frankensteinharness.mobile.dev`, scheme `customharness-dev`):
 
 ```bat
 set APP_VARIANT=development

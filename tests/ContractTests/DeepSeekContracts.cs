@@ -161,6 +161,7 @@ internal static class DeepSeekContracts
     public static async Task VerifyRunAsync(string repository, Action<bool, string> check, bool manual = false)
     {
         var directory = Path.Combine(Path.GetDirectoryName(repository)!, manual ? "manual-provider-run" : "provider-run");
+        if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
         var journal = new FixtureJournal(directory);
         journal.SetCatalog(CsvCodingFixture.AvailableRoutes(projectLaunch: true));
         var basis = await CodingRun.Git(repository, "rev-parse", "HEAD");

@@ -6,6 +6,8 @@ obj/
 .env
 .env.*
 /artifacts/
+__pycache__/
+*.pyc
 /TestResults/
 /harness-samples/
 /vendor-harnesses/

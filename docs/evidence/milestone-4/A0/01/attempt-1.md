@@ -109,7 +109,7 @@ clears the register, mints a new bridge session, re-binds and reloads the view.
 Working+Settled collapsed by default, hover-revealed Settle control, hover card
 naming the execution device first) plus the composer adapted from
 `ChatComposer` (recipient chip, anchored textarea, send/stop). Tokens per the
-[visual brief](../../../design/milestone-4/README.md): light canvas `#FAF8F4` /
+[visual brief](../../../../design/milestone-4/README.md): light canvas `#FAF8F4` /
 composer `#FFFFFF`, dark canvas `#252623` / composer `#30302E`, clay accent
 reserved for decision/focus/selection, serif completion heading, 16 px/24 px
 body, hairline outlines.

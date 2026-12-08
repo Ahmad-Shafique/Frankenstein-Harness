@@ -1,5 +1,5 @@
 {
-  "name": "@custom-harness/m4-deepseek-driver",
+  "name": "@frankenstein-harness/m4-deepseek-driver",
   "private": true,
   "type": "module",
   "description": "M4 D3 binding to T3's pinned ACP Registry driver and local dsh ACP profile.",

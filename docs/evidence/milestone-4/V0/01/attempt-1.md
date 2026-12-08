@@ -5,7 +5,7 @@
 - **Worktree:** `F:\Harnesses\m4-V0-01`
 - **Write area used:** `docs/design/milestone-4/workflow/` (+ this receipt). Nothing else modified.
 - **Mode / assignee:** planning-only card; no code, no live checks required by Runbook V for this slice.
-- **Inputs read:** [visual brief](../../../design/milestone-4/README.md); MILESTONE-4.md sections "What changes on
+- **Inputs read:** [visual brief](../../../../design/milestone-4/README.md); MILESTONE-4.md sections "What changes on
   screen", "When a thread moves", "Visual direction from the supplied graphics", acceptance register; the three
   planning proofs (viewed); MILESTONE-4-PARALLEL.md card rows for V0/C1/N1/U1/R1; Runbook slices V/U/C/N.
 

@@ -5,7 +5,7 @@ Android companion. Built against:
 
 - **Contract:** `M4/1` — manifest SHA-256 `ab5716fd76db2329be1ebeb5c21130cadfe1dde0915f74a19eb0c6534c500581` (K0, integrated). Fixtures are read-only at `tests/fixtures/m4/contracts/`.
 - **Design (V0, binding):** `docs/design/milestone-4/workflow/references-n1.md` (+ `references-u1.md`, `states.md`, `tokens.md`).
-- **Build config (N0, integrated):** `integrations/t3/android/build/` — app identity (`com.customharness.mobile`, `customharness://`), signing, toolchain, cold-launch baseline.
+- **Build config (N0, integrated):** `integrations/t3/android/build/` — app identity (`com.frankensteinharness.mobile`, `customharness://`), signing, toolchain, cold-launch baseline.
 - **Upstream reuse:** component structure is adapted from the pinned T3 mobile sources (`apps/mobile` at `9b6695525cfd2e4a44b29ac9d91ebf2dc7e9d0cb`, read-only): the sidebar family (`WorkspaceThreadSidebar.tsx` → `ThreadNavigationSidebar`) for the drawer/list structure, the composer family (`ThreadComposer.tsx`) for the pill input + trailing send + chips, and the conversation/result-block structure from the mobile thread views — restyled with V0 `--ch-*` tokens (no raw hex in components; `src/tokens.ts` is the only value table).
 
 ## Layout

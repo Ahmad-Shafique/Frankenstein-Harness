@@ -45,7 +45,7 @@ preference-scoped channels.
    Android. This requires the **google-services plugin setup**: `t3-agent-notifications/build.gradle`
    depends on `com.google.firebase:firebase-messaging:25.0.1`, and `app.config.ts` accepts
    `T3CODE_ANDROID_GOOGLE_SERVICES_FILE` → `android.googleServicesFile`. **Frankenstein Harness must
-   register `com.customharness.mobile` (+ `.dev`) in its own Firebase project and supply that
+   register `com.frankensteinharness.mobile` (+ `.dev`) in its own Firebase project and supply that
    `google-services.json` at prebuild**, otherwise the build succeeds but token fetch fails and
    only local-channel notifications work.
 2. **Device requirements** (quoted from `docs/user/mobile-notifications.md`): sign-in to
@@ -145,7 +145,7 @@ routing, which is a `t3-agent-notifications` (project copy) change.
 | Item | Owner |
 |---|---|
 | Channels, permission flow, native push validation, deep-link routing | **Reused from the pin unchanged** (P1 exercises) |
-| `google-services.json` for `com.customharness.mobile` | N0 spec (this file §3.1); N1/F1 supply the Firebase project + file |
+| `google-services.json` for `com.frankensteinharness.mobile` | N0 spec (this file §3.1); N1/F1 supply the Firebase project + file |
 | Relay deployment that accepts our device registrations | H1 |
 | Three independent preference toggles (UI + payload wiring) | P1, on the mapping in §5 |
 | Foreground duplicate / stale target / cold-launch-from-alert live checks | P1 + N0's cold-launch baseline ([COLD-LAUNCH.md](COLD-LAUNCH.md)) |

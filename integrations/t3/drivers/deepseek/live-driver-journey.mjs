@@ -111,7 +111,7 @@ try {
   // -- initialize ------------------------------------------------------------
   const init = await request("initialize", {
     protocolVersion: 2,
-    info: { name: "custom-harness-d3-driver", version: "0.1.0" },
+    info: { name: "frankenstein-harness-d3-driver", version: "0.1.0" },
     capabilities: {},
   });
   record("initialize", {
@@ -235,7 +235,7 @@ try {
     });
   }
 
-  await request2("initialize", { protocolVersion: 2, info: { name: "custom-harness-d3-driver", version: "0.1.0" }, capabilities: {} });
+  await request2("initialize", { protocolVersion: 2, info: { name: "frankenstein-harness-d3-driver", version: "0.1.0" }, capabilities: {} });
   const resumed = await request2("session/resume", { sessionId, cwd: REPO_ROOT, mcpServers: [] });
   record("session_resume", { sessionId: resumed.result?.sessionId ?? sessionId, error: resumed.error ?? null });
   assert.ok(!resumed.error, "session/resume accepted the native session id");

@@ -1,5 +1,9 @@
 # Role selection and host capabilities
 
+## Repository binding and generic resolver
+
+The recorded build binding is planning with `gpt-6.2-sol` / `high` and execution with `gpt-6-luna` / `xhigh`. The helper [`scripts/roles.py`](../scripts/roles.py) is a generic resolver for a separately authorized catalog; it selects by catalog ranking and effort labels but cannot identify or verify those pinned model IDs. Do not treat its generic `highest`/`medium` defaults as a replacement for the recorded binding. Confirm the actual host session by readback before dispatch.
+
 ## Bind roles to the installed host
 
 Use the user's authorized providers, accounts, budgets and data boundaries. This skill's standing bindings are pinned: planning roles use `gpt-6.2-sol` with native effort ID `high`; execution roles use `gpt-6-luna` with native effort ID `xhigh`. Verify availability in the live host catalog and entitlement, then verify the actual session against the pin. Do not rank, alias, or silently substitute another model or effort. If a pin is unavailable or cannot be read back, hold the role and report the missing capability; change it only after an explicit user decision.

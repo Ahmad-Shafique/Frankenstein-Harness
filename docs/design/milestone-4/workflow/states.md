@@ -56,7 +56,7 @@ position past skipped content.
 ## 1. State transitions at a glance
 
 Observed event → what the user sees. "Announce" = the single TalkBack/screen-reader string from
-[references-u1.md §2](references-u1.md#2-one-announcement-per-transition-exact-strings). Focus never moves without a
+[references-u1.md §2](references-u1.md#2-one-announcement-per-transition--exact-strings). Focus never moves without a
 user action except where marked.
 
 | # | Event | Sidebar/group change | Transcript change | Announce |

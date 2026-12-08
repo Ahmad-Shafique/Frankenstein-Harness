@@ -104,7 +104,7 @@ with open(os.path.join(stage, "package.json"), "w") as handle:
 print(f"manifest: {len(files)} files")
 PY
 
-ARCHIVE="$EVIDENCE/CustomHarness-$VERSION-windows.zip"
+ARCHIVE="$EVIDENCE/FrankensteinHarness-$VERSION-windows.zip"
 [ -f "$ARCHIVE" ] && rm -f "$ARCHIVE"
 VERSION="$VERSION" ARCHIVE="$ARCHIVE" STAGE="$STAGE" python3 - <<'PY'
 import os, zipfile

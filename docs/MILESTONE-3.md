@@ -49,7 +49,7 @@ Success delivers a verified local Git revision, a runnable build or package when
 
 ## Software Build profile
 
-These bindings define the user's Codex Software Build route and the product behavior to qualify under M3-01 through M3-04. Another assistant can develop and verify slices through the [portable handoff](../AGENTS.md#handoff-to-another-ai) and the [runbook's direct mode](BUILD-RUNBOOK.md#choose-the-execution-mode), using the same acceptance IDs.
+These bindings define the user's Codex Software Build route and the product behavior to qualify under M3-01 through M3-04. Another assistant can develop and verify slices through the [portable handoff](../AGENTS.md) and the [runbook's direct mode](BUILD-RUNBOOK.md#choose-the-execution-mode), using the same acceptance IDs.
 
 The Astra Extra High owner verifies its binding from runtime metadata or its designated creation receipt, captures the brief, acceptance baseline, local integration target, capacity and budget. An intake with a different or unknown binding hands off once under a durable key. A designated owner with an unverified binding records the mismatch. Previewing the product profile permits inspection. An authorized scheduled invocation permits the owner to register and verify the two jobs, publish the handoff and end its turn.
 

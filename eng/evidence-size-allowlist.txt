@@ -1,0 +1,2 @@
+# One repository-relative path per line, followed by a reason for a necessary
+# oversized source receipt. Keep evidence assets portable and compact by default.

@@ -15,9 +15,9 @@ For a feature spanning clients or packages, choose one primary directory and lis
 
 ### Example
 
-In a Rust library, keep `mod.rs`, `tests.rs` and `AGENTS.md` together in `src/export/`. Register the module in `src/lib.rs` through the shared-file owner. A local guide could read as follows.
+In this repository, put each feature's .NET or TypeScript implementation, tests and `AGENTS.md` beside one another under its owned feature directory. Keep shared registration files with their named owner. Use `dotnet build Harness.sln` for the solution, `dotnet run --project tests/ContractTests -- <selector>` for a focused contract suite, and `bash eng/verify-all.sh` for the combined gate. Browser features can also use their existing Node test entry points.
 
-> Export owns the CSV formatter and tests in this directory. An empty export must retain the header and column order. From the repository root run `cargo test --locked --lib export::`. Confirm the empty-export test ran and passed. The integration owner owns module registration and the final CLI journey.
+> The export feature owns the CSV formatter and tests in this directory. An empty export must retain the header and column order. From the repository root run the named ContractTests selector, then `bash eng/verify-all.sh` on the integrated candidate. Confirm the empty-export contract ran and passed. The integration owner owns shared registration and the final user journey.
 
 ## Dispatch and resume
 

@@ -1,4 +1,4 @@
-param([string] $StateDirectory = (Join-Path $env:LOCALAPPDATA 'CustomHarness/fixture'),
+param([string] $StateDirectory = (Join-Path $env:LOCALAPPDATA 'FrankensteinHarness/fixture'),
     [switch] $CoordinatorOnly, [switch] $PassThru, [ValidateSet('Enable','Disable','Status')][string] $SignIn,
     [string] $StartupDirectory = [Environment]::GetFolderPath('Startup'))
 $ErrorActionPreference = 'Stop'
@@ -39,7 +39,7 @@ $bytes = [Text.Encoding]::UTF8.GetBytes($statePath.TrimEnd('\','/').ToUpperInvar
 $hash = [Security.Cryptography.SHA256]::Create()
 try { $suffix = [BitConverter]::ToString($hash.ComputeHash($bytes)).Replace('-', '') }
 finally { $hash.Dispose() }
-$pipe = "CustomHarness.Fixture.$suffix"
+$pipe = "FrankensteinHarness.Fixture.$suffix"
 $lockPath = Join-Path $statePath 'coordinator.lock'
 $running = $false
 if (Test-Path -LiteralPath $lockPath) {

@@ -7,7 +7,7 @@ On 4 December 2026 the process editor captured the D2 owner's in-progress adapte
 | Contract and ownership | M4/1, D2/01, `integrations/t3/drivers/claude/` |
 | Required ancestor on main | `65bcee51efc7bc128592142e4cfaa38d61a3db87` |
 | Worker branch at capture | `m4/D2-01` at `3e462a53b29b4c588a9aa58e99c79a520a8943f2` |
-| Portable snapshot | [recovery.bundle](recovery.bundle), ref `refs/heads/checkpoint/D2-01-r7`, commit `e018c5792ce3fbbe5a32692bc96c53382c9b1dfc` |
+| Portable snapshot | The 16,202-byte bundle (SHA-256 `ab1ce89ca199cb0227b91c3697778f944c058ac60fa8f8eeb8402b7df6767f01`) was removed from Git under the evidence policy. Its ref was `refs/heads/checkpoint/D2-01-r7`, commit `e018c5792ce3fbbe5a32692bc96c53382c9b1dfc`. |
 | Bundle SHA-256 | `ab1ce89ca199cb0227b91c3697778f944c058ac60fa8f8eeb8402b7df6767f01` |
 
 ## Restore
@@ -15,7 +15,7 @@ On 4 December 2026 the process editor captured the D2 owner's in-progress adapte
 From a clone containing the required ancestor and this receipt, run the following. Choose an unused worktree path. Reconcile the live claim with the integration owner before resuming edits.
 
 ```powershell
-$bundle = 'docs/evidence/milestone-4/D2/01/recovery.bundle'
+$bundle = Join-Path $env:TEMP 'frankenstein-harness-D2-recovery.bundle'
 Get-FileHash -Algorithm SHA256 -LiteralPath $bundle
 git bundle verify $bundle
 git bundle unbundle $bundle

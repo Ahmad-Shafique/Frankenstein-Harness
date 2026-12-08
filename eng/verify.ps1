@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('Focused','Quick','Milestone','Release','Package','Policy')][string] $Scope = 'Quick',
+    [ValidateSet('Focused','Quick','Milestone','Release','Package','Policy','All')][string] $Scope = 'Quick',
     [ValidateSet('M0','M1','M2','M3','M4','M5')][string] $Milestone = 'M0',
     [ValidateSet('Policy','ProjectPlanning','ContextWindow','ProjectRecovery','ProviderSecrets','Zai','ExtensionTools','Assistance','AssistanceRuntime','Handoff','GitChanges','Doctor','Sessions','Explain','SupervisorS01','SupervisorS02','SupervisorS03','SupervisorS04','RemoteAdapters')][string] $Check = 'Policy',
     [string] $EvidenceIndex,
@@ -77,6 +77,15 @@ try {
         if ($code -ne 0) { throw "$Name exited with code $code." }
     }
     try {
+        if ($Scope -eq 'All') {
+            if (!(Get-Command bash -ErrorAction SilentlyContinue)) {
+                throw 'Scope All needs Bash (Git for Windows supplies bash.exe) to run eng/verify-all.sh.'
+            }
+            Invoke-EvidenceCommand 'verify-all' 'bash' @('./eng/verify-all.sh')
+            Assert-VerificationSource
+            $manifest.status = 'passed'
+            return
+        }
         if ($Scope -eq 'Release' -and $manifest.dirty) { throw 'Release qualification needs a clean candidate.' }
         if ($Scope -eq 'Focused') {
             $manifest.check = $Check
@@ -173,7 +182,7 @@ try {
         if ($Scope -in 'Package','Release' -or ($Scope -eq 'Milestone' -and $level -eq 5)) {
             Assert-VerificationSource
             Invoke-EvidenceCommand 'package' './eng/package.ps1' @($evidence)
-            $archive = @(Get-ChildItem -LiteralPath $evidence -Filter 'CustomHarness-*-windows.zip' -File)
+            $archive = @(Get-ChildItem -LiteralPath $evidence -Filter 'FrankensteinHarness-*-windows.zip' -File)
             if ($archive.Count -ne 1) { throw 'Expected one verified package.' }
             $manifest.package = @{ file = $archive[0].Name; sha256 = (Get-FileHash -LiteralPath $archive[0].FullName).Hash }
         }

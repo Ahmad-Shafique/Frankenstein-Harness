@@ -48,8 +48,8 @@ Create a unique staging directory for the revision. Reference UTF-8 files relati
       "feature_dir":"src/export",
       "guides":{"src/export/AGENTS.md":"<git blob ID>"},
       "requires":[], "blocked":false,
-      "worker":{"W1":"cargo test --locked --lib export::"},
-      "integration":{"I1":"cargo test --locked --workspace"}
+      "worker":{"W1":"dotnet run --project tests/ContractTests -- --m4-contracts"},
+      "integration":{"I1":"bash eng/verify-all.sh"}
     }
   }
 }
@@ -94,8 +94,8 @@ This is the sole route for accepting a new handback. A worker goal marked comple
   "host":"<HOST>", "thread":"<SESSION>", "model":"<MODEL>", "effort":"<EFFORT>",
   "activated":true, "clean":true, "base":"<assigned base SHA>",
   "worker_commit":"<coordinator content commit SHA>", "previous":"<current tip SHA>", "candidate":"<tested no-ff merge SHA>",
-  "worker":{"W1":{"command":"cargo test --locked --lib export::","exit":0,"file":"unit.log","sha256":"<digest>"}},
-  "integration":{"I1":{"command":"cargo test --locked --workspace","exit":0,"file":"suite.log","sha256":"<digest>"}}
+  "worker":{"W1":{"command":"dotnet run --project tests/ContractTests -- --m4-contracts","exit":0,"file":"unit.log","sha256":"<digest>"}},
+  "integration":{"I1":{"command":"bash eng/verify-all.sh","exit":0,"file":"suite.log","sha256":"<digest>"}}
 }
 ```
 

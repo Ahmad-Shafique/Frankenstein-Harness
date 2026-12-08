@@ -1,6 +1,6 @@
 const { withAppBuildGradle } = require("expo/config-plugins");
 
-function withCustomHarnessSigning(config) {
+function withFrankensteinHarnessSigning(config) {
   return withAppBuildGradle(config, (mod) => {
     let contents = mod.modResults.contents;
     const signingStart = contents.indexOf("    signingConfigs {");
@@ -19,10 +19,10 @@ function withCustomHarnessSigning(config) {
     if (!signingBlock.includes("        release {")) {
       signingBlock += `
         release {
-            storeFile file(System.getenv("CH_KEYSTORE_PATH"))
-            storePassword System.getenv("CH_KEYSTORE_PASSWORD")
-            keyAlias System.getenv("CH_KEY_ALIAS") ?: "customharness"
-            keyPassword System.getenv("CH_KEYSTORE_PASSWORD")
+            storeFile file(System.getenv("FH_KEYSTORE_PATH"))
+            storePassword System.getenv("FH_KEYSTORE_PASSWORD")
+            keyAlias System.getenv("FH_KEY_ALIAS") ?: "frankenstein-harness"
+            keyPassword System.getenv("FH_KEYSTORE_PASSWORD")
         }`;
       contents = contents.slice(0, signingStart) + signingBlock + contents.slice(signingEnd);
     }
@@ -54,4 +54,4 @@ function withCustomHarnessSigning(config) {
   });
 }
 
-module.exports = withCustomHarnessSigning;
+module.exports = withFrankensteinHarnessSigning;
