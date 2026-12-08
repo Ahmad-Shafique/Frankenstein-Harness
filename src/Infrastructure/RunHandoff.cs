@@ -438,7 +438,7 @@ public static class RunHandoff
             }).ToArray(),
             Clients = (state.Clients ?? []).Select(client => client with
             {
-                Token = HandoffProtocol.RedactedCredentialTarget
+                TokenHash = HandoffProtocol.RedactedCredentialTarget
             }).ToArray(),
             AssistanceSessions = (state.AssistanceSessions ?? []).Select(session => session with
             {

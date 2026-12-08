@@ -1087,6 +1087,25 @@ public sealed class M4ThreadCoordinator
                 null);
         }
 
+        if (!string.Equals(actor.AccountId, store.HostOwnerAccountId, StringComparison.Ordinal))
+        {
+            return new M4ThreadCommandResult(
+                new M4CommandReceipt(
+                    CommandId: commandId,
+                    ReceiptId: nextReceiptId,
+                    ThreadKey: threadKey,
+                    Outcome: M4CommandOutcome.RejectedDenied,
+                    Deduplicated: false,
+                    EffectApplied: false,
+                    OriginalCommandId: commandId,
+                    AppliedAt: now,
+                    ResultingGroup: null,
+                    ResultingCursor: null,
+                    ReasonCode: "account_mismatch",
+                    ReasonDetail: "Caller account does not own this thread."),
+                null);
+        }
+
         if (existing == null)
         {
             return new M4ThreadCommandResult(

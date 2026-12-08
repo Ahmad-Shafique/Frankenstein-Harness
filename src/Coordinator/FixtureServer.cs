@@ -122,6 +122,12 @@ internal static class FixtureServer
         ProviderCommands providers, Command command, CancellationToken cancellationToken, AssistanceRuntime? assistance = null,
         ISandboxExecutionBackend? sandboxBackend = null, M4LocalGateway? localGateway = null)
     {
+        if (command.Text is null)
+            return new Reply("Command Text cannot be null.", journal.Snapshot(),
+                M4: command.M4 == null
+                    ? null
+                    : new M4LocalReply(false, "invalid_request", "invalid_text", "Command Text cannot be null."));
+
         if (command.M4 != null)
         {
             if (command.Text.Length != 0 || command.SelectProject != null || command.EditProject != null ||

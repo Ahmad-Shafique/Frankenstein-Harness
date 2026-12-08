@@ -95,6 +95,13 @@ public sealed class M4ReadingCoordinator
     /// and applies U1's reconnect-quiet window to jump offers.
     /// </summary>
     public M4ReadingView OpenReadingView(M4ThreadKey threadKey, M4ActorContext actor)
+        => GetReadingView(threadKey, actor, persistViewState: true);
+
+    /// <summary>Builds a point-in-time view without writing reading anchors or receipts.</summary>
+    public M4ReadingView GetReadingViewSnapshot(M4ThreadKey threadKey, M4ActorContext actor)
+        => GetReadingView(threadKey, actor, persistViewState: false);
+
+    private M4ReadingView GetReadingView(M4ThreadKey threadKey, M4ActorContext actor, bool persistViewState)
     {
         var now = clock();
         var thread = threads.GetThread(threadKey, actor);
@@ -126,7 +133,7 @@ public sealed class M4ReadingCoordinator
             unseenEvents = EventsBetween(thread, anchorSequence, thread.CurrentCursor);
             frozenFromReconnect = true;
             unseenActive = true;
-            store.Update(doc =>
+            if (persistViewState) store.Update(doc =>
             {
                 var updated = priorAnchor with { CapturedAt = now };
                 var rest = doc.UnseenAnchors.Where(a => a != priorAnchor).ToArray();
@@ -138,7 +145,7 @@ public sealed class M4ReadingCoordinator
             anchorSequence = durableRead + 1;
             unseenEvents = EventsBetween(thread, anchorSequence, thread.CurrentCursor);
             unseenActive = true;
-            store.Update(doc =>
+            if (persistViewState) store.Update(doc =>
             {
                 var rest = doc.UnseenAnchors.Where(a => a != priorAnchor).ToArray();
                 var created = new M4UnseenAnchor(actor.AccountId, threadKey.EnvironmentId,
@@ -149,7 +156,7 @@ public sealed class M4ReadingCoordinator
         else
         {
             anchorSequence = thread.CurrentCursor + 1;
-            store.Update(doc =>
+            if (persistViewState) store.Update(doc =>
             {
                 var rest = doc.UnseenAnchors.Where(a => a != priorAnchor).ToArray();
                 var marker = new M4UnseenAnchor(actor.AccountId, threadKey.EnvironmentId,
@@ -199,11 +206,10 @@ public sealed class M4ReadingCoordinator
         var now = timestamp ?? clock();
         var receiptId = $"rrd-{idGenerator()}";
 
-        var replay = ReplayStoredReceipt(commandId, "record_read", threadKey, now);
-        if (replay != null) return replay;
-
         var gate = Gate(threadKey, actor, commandId, receiptId, now, "record_read");
         if (gate != null) return gate;
+        var replay = ReplayStoredReceipt(commandId, "record_read", threadKey, actor);
+        if (replay != null) return replay;
 
         var committed = threads.UpdateReadPosition(threadKey, actor, commandId, readSequence,
             receiptIdOverride: receiptId, timestamp: now);
@@ -223,11 +229,10 @@ public sealed class M4ReadingCoordinator
     {
         var now = timestamp ?? clock();
         var receiptId = "rjmp-" + idGenerator();
-        var replay = ReplayStoredReceipt(commandId, "jump_to_latest", threadKey, now);
-        if (replay != null) return replay;
-
         var gate = Gate(threadKey, actor, commandId, receiptId, now, "jump_to_latest");
         if (gate != null) return gate;
+        var replay = ReplayStoredReceipt(commandId, "jump_to_latest", threadKey, actor);
+        if (replay != null) return replay;
 
         var thread = threads.GetThread(threadKey, actor)!;
         var committed = threads.UpdateReadPosition(threadKey, actor, commandId, thread.CurrentCursor,
@@ -253,11 +258,10 @@ public sealed class M4ReadingCoordinator
         var now = timestamp ?? clock();
         var receiptId = "rdlk-" + idGenerator();
 
-        var replay = ReplayStoredReceipt(anchorToken, "deep_link_entry", threadKey, now);
-        if (replay != null) return replay;
-
         var gate = Gate(threadKey, actor, anchorToken, receiptId, now, "deep_link_entry");
         if (gate != null) return gate;
+        var replay = ReplayStoredReceipt(anchorToken, "deep_link_entry", threadKey, actor);
+        if (replay != null) return replay;
 
         var thread = threads.GetThread(threadKey, actor)!;
         var preEntry = thread.ReadPositions.FirstOrDefault(p =>
@@ -311,11 +315,10 @@ public sealed class M4ReadingCoordinator
         var receiptId = "rbck-" + idGenerator();
         var receiptKey = $"restore:{anchorToken}";
 
-        var replay = ReplayStoredReceipt(receiptKey, "deep_link_restore", threadKey, now);
-        if (replay != null) return replay;
-
         var gate = Gate(threadKey, actor, receiptKey, receiptId, now, "deep_link_restore");
         if (gate != null) return gate;
+        var replay = ReplayStoredReceipt(receiptKey, "deep_link_restore", threadKey, actor);
+        if (replay != null) return replay;
 
         var anchor = store.FindActiveEntryAnchor(actor.AccountId, threadKey);
         if (anchor == null || !string.Equals(anchor.AnchorToken, anchorToken, StringComparison.Ordinal))
@@ -360,11 +363,10 @@ public sealed class M4ReadingCoordinator
         var now = timestamp ?? clock();
         var receiptId = "rcmt-" + idGenerator();
 
-        var replay = ReplayStoredReceipt(commandId, "deep_link_commit", threadKey, now);
-        if (replay != null) return replay;
-
         var gate = Gate(threadKey, actor, commandId, receiptId, now, "deep_link_commit");
         if (gate != null) return gate;
+        var replay = ReplayStoredReceipt(commandId, "deep_link_commit", threadKey, actor);
+        if (replay != null) return replay;
 
         var anchor = store.FindActiveEntryAnchor(actor.AccountId, threadKey);
         if (anchor == null || !string.Equals(anchor.AnchorToken, anchorToken, StringComparison.Ordinal))
@@ -398,11 +400,11 @@ public sealed class M4ReadingCoordinator
         DateTimeOffset? timestamp = null)
     {
         var now = timestamp ?? clock();
+        var gate = Gate(threadKey, actor, anchorToken, "rpvd-" + idGenerator(), now, "provisional_read");
+        if (gate != null) return gate;
         var anchor = store.FindActiveEntryAnchor(actor.AccountId, threadKey);
         if (anchor == null || !string.Equals(anchor.AnchorToken, anchorToken, StringComparison.Ordinal))
         {
-            var gate = Gate(threadKey, actor, anchorToken, "rpvd-" + idGenerator(), now, "provisional_read");
-            if (gate != null) return gate;
             return Persist(Reject(threadKey, commandId: anchorToken, "rpvd-" + idGenerator(), now,
                 M4CommandOutcome.RejectedUnavailable, "anchor_not_found"), anchorToken, "provisional_read", threadKey, now);
         }
@@ -451,7 +453,10 @@ public sealed class M4ReadingCoordinator
         var receiptId = "rstl-" + idGenerator();
         var settlementId = settlementIdOverride ?? ("stl-" + idGenerator());
 
-        var replay = ReplayStoredReceipt(commandId, "settle_review", threadKey, now);
+        var gate = Gate(threadKey, actor, commandId, receiptId, now, "settle_review");
+        if (gate != null) return gate;
+
+        var replay = ReplayStoredReceipt(commandId, "settle_review", threadKey, actor);
         if (replay != null)
         {
             return replay with { SettlementId = replay.Projection?.ActiveSettlement?.SettlementId ?? settlementId };
@@ -504,11 +509,10 @@ public sealed class M4ReadingCoordinator
         var now = timestamp ?? clock();
         var receiptId = "rund-" + idGenerator();
 
-        var replay = ReplayStoredReceipt(commandId, "undo_settlement", threadKey, now);
-        if (replay != null) return replay;
-
         var gate = Gate(threadKey, actor, commandId, receiptId, now, "undo_settlement");
         if (gate != null) return gate;
+        var replay = ReplayStoredReceipt(commandId, "undo_settlement", threadKey, actor);
+        if (replay != null) return replay;
 
         var thread = threads.GetThread(threadKey, actor)!;
         var record = store.FindUndoRecord(threadKey, settlementId);
@@ -614,15 +618,15 @@ public sealed class M4ReadingCoordinator
         var now = timestamp ?? clock();
         var receiptId = "rrcv-" + idGenerator();
 
-        var replay = ReplayStoredReceipt(commandId, "recover_review", threadKey, now);
+        var gate = Gate(threadKey, actor, commandId, receiptId, now, "recover_review");
+        if (gate != null) return gate;
+
+        var replay = ReplayStoredReceipt(commandId, "recover_review", threadKey, actor);
         if (replay != null)
         {
             var reopenedView = store.FindActiveReopenedReview(actor.AccountId, threadKey) != null;
             return replay with { ReviewReopened = reopenedView };
         }
-
-        var gate = Gate(threadKey, actor, commandId, receiptId, now, "recover_review");
-        if (gate != null) return gate;
 
         var thread = threads.GetThread(threadKey, actor)!;
         var completionExists = thread.RecordedCompletions.Any(c =>
@@ -705,13 +709,13 @@ public sealed class M4ReadingCoordinator
     // Internals
     // ------------------------------------------------------------------
 
-    private M4ReadingCommandResult? ReplayStoredReceipt(string commandId, string kind, M4ThreadKey threadKey, DateTimeOffset now)
+    private M4ReadingCommandResult? ReplayStoredReceipt(string commandId, string kind, M4ThreadKey threadKey,
+        M4ActorContext actor)
     {
         var stored = store.FindReceipt(commandId);
         if (stored == null) return null;
-        var thread = threads.GetThread(threadKey, new M4ActorContext(store.HostOwnerAccountId, "host", "host"));
-        var projection = thread == null ? null : M4ReviewProjectorHelpers.Project(threads, threadKey,
-            new M4ActorContext(store.HostOwnerAccountId, "host", "host"));
+        var thread = threads.GetThread(threadKey, actor);
+        var projection = thread == null ? null : M4ReviewProjectorHelpers.Project(threads, threadKey, actor);
         return new M4ReadingCommandResult(
             Receipt: new M4CommandReceipt(
                 CommandId: stored.CommandId, ReceiptId: stored.ReceiptId, ThreadKey: threadKey,

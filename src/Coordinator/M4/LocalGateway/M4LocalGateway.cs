@@ -32,11 +32,13 @@ public sealed class M4LocalGateway : IDisposable
     private readonly M4ActorContext _actor;
     private readonly string _environmentId;
     private readonly string _workspacePath;
+    private int _producerIdleWaitCount;
     private bool _disposed;
 
     public string EnvironmentId => _environmentId;
     public M4ThreadCoordinator Threads => _threads;
     public M4ReadingCoordinator Reading => _reading;
+    internal int ProducerIdleWaitCount => Volatile.Read(ref _producerIdleWaitCount);
 
     public M4LocalGateway(string coordinatorDirectory, M4LocalTurnProvider? provider = null)
     {
@@ -127,6 +129,7 @@ public sealed class M4LocalGateway : IDisposable
                 continue;
             }
 
+            var madeProgress = false;
             foreach (var candidate in active)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -149,8 +152,9 @@ public sealed class M4LocalGateway : IDisposable
                         if (current is null || !current.ActiveWorkRunning ||
                             !string.Equals(current.Identity.ActiveSegment.NativeTurnId, nativeTurnId, StringComparison.Ordinal))
                             continue;
-                        _threads.AppendTurnDelta(candidate.ThreadKey, _actor, nativeTurnId, committedCount,
+                        var delta = _threads.AppendTurnDelta(candidate.ThreadKey, _actor, nativeTurnId, committedCount,
                             chunks[committedCount]);
+                        madeProgress |= delta != null && delta.Sequence > candidate.CurrentCursor;
                     }
                     finally
                     {
@@ -179,12 +183,19 @@ public sealed class M4LocalGateway : IDisposable
                         ChangedFilesCount: 0,
                         ArtifactsCount: 0,
                         EventSequence: terminalSequence);
-                    _threads.RecordCompletion(candidate.ThreadKey, _actor, "complete-" + nativeTurnId, completion);
+                    var result = _threads.RecordCompletion(candidate.ThreadKey, _actor, "complete-" + nativeTurnId, completion);
+                    madeProgress |= result.Receipt.Outcome == M4CommandOutcome.Applied;
                 }
                 finally
                 {
                     _gate.Release();
                 }
+            }
+
+            if (!madeProgress)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(50), cancellationToken);
+                Interlocked.Increment(ref _producerIdleWaitCount);
             }
         }
     }
@@ -326,8 +337,13 @@ public sealed class M4LocalGateway : IDisposable
                 prior.LocalThreadId != threadKey.LocalThreadId || prior.TargetId != completionId)
                 return Error("invalid_request", "command_id_reused", "This command ID was already used with a different operation or target.");
         }
+        else if (FindThreadReceipt(thread, commandId) is { } priorThread &&
+                 !ThreadReceiptMatches(thread, priorThread, "review_settled", completionId))
+        {
+            return Error("invalid_request", "command_id_reused", "This command ID was already used with a different operation or target.");
+        }
         var result = _reading.SettleReview(threadKey, _actor, commandId.ToString("D"), completionId);
-        return MutationResult(result.Receipt, result.Projection, result.Receipt.Outcome == M4CommandOutcome.Applied
+        return MutationResult(result.Receipt, result.Projection, result.Receipt.Outcome is M4CommandOutcome.Applied or M4CommandOutcome.Replayed
             ? "ok" : result.Receipt.Outcome == M4CommandOutcome.RejectedStale ? "stale_target" : "rejected");
     }
 
@@ -361,16 +377,21 @@ public sealed class M4LocalGateway : IDisposable
                 prior.TargetCompletionId is { } priorCompletion && priorCompletion != completionId)
                 return Error("invalid_request", "command_id_reused", "This command ID was already used with a different operation or target.");
         }
+        else if (FindThreadReceipt(thread, commandId) is { } priorThread &&
+                 !ThreadReceiptMatches(thread, priorThread, "settlement_undone", completionId))
+        {
+            return Error("invalid_request", "command_id_reused", "This command ID was already used with a different operation or target.");
+        }
         var result = _reading.UndoSettlement(threadKey, _actor, commandId.ToString("D"), settlementId, completionId);
         return MutationResult(result.Receipt, result.Projection,
-            result.Receipt.Outcome == M4CommandOutcome.Applied ? "ok" : "stale_target");
+            result.Receipt.Outcome is M4CommandOutcome.Applied or M4CommandOutcome.Replayed ? "ok" : "stale_target");
     }
 
     private M4LocalThreadSnapshot? BuildSnapshot(M4ThreadKey threadKey)
     {
         var thread = FindLocalThread(threadKey);
         if (thread == null) return null;
-        var view = _reading.OpenReadingView(threadKey, _actor);
+        var view = _reading.GetReadingViewSnapshot(threadKey, _actor);
         var latestCompletion = string.IsNullOrWhiteSpace(thread.LatestRootCompletionId)
             ? null
             : thread.RecordedCompletions.FirstOrDefault(completion => completion.CompletionId == thread.LatestRootCompletionId);
@@ -419,6 +440,20 @@ public sealed class M4LocalGateway : IDisposable
         var thread = _threads.GetThread(key, _actor);
         return thread != null && IsLocalThread(thread) ? thread : null;
     }
+
+    private static M4CommandReceipt? FindThreadReceipt(M4StoredThread thread, Guid commandId)
+    {
+        var dashed = commandId.ToString("D");
+        var compact = commandId.ToString("N");
+        return thread.SettledReceipts.FirstOrDefault(receipt =>
+            string.Equals(receipt.CommandId, dashed, StringComparison.Ordinal) ||
+            string.Equals(receipt.CommandId, compact, StringComparison.Ordinal));
+    }
+
+    private static bool ThreadReceiptMatches(M4StoredThread thread, M4CommandReceipt receipt,
+        string eventKind, string completionId) =>
+        thread.Events.Any(item => item.Sequence == receipt.ResultingCursor &&
+            item.EventKind == eventKind && item.CompletionId == completionId);
 
     private bool IsLocalThread(M4StoredThread thread) =>
         string.Equals(thread.ThreadKey.EnvironmentId, _environmentId, StringComparison.Ordinal) &&

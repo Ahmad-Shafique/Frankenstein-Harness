@@ -13,6 +13,7 @@ internal static class FixtureJournalConcurrencyContracts
             VerifyStaleWriteRejected(Path.Combine(root, "stale"), check);
             VerifyClientRevocation(Path.Combine(root, "revoked"), check);
             VerifyDuplicateReservation(Path.Combine(root, "duplicate"), check);
+            VerifySharedCommandCancellation(Path.Combine(root, "shared-cancellation"), check);
         }
         finally
         {
@@ -148,6 +149,61 @@ internal static class FixtureJournalConcurrencyContracts
             "duplicate slow commands produce one backend transition");
     }
 
+    private static void VerifySharedCommandCancellation(string directory, Action<bool, string> check)
+    {
+        var journal = CreateJournal(Path.Combine(directory, "one-waiter-cancels"));
+        var runner = new BarrierDockerRunner();
+        journal.DoctorDockerRunner = runner;
+        var command = new Command(Guid.NewGuid(), "/doctor");
+        using var firstCancellation = new CancellationTokenSource();
+        var first = journal.ExecuteAsync(command, cancellationToken: firstCancellation.Token);
+        Task<Reply>? second = null;
+        try
+        {
+            runner.Entered.Task.WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
+            second = journal.ExecuteAsync(command);
+            firstCancellation.Cancel();
+            var firstCancelled = false;
+            try { first.WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult(); }
+            catch (OperationCanceledException) { firstCancelled = true; }
+            runner.Release.TrySetResult();
+            var secondReply = second.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+            check(firstCancelled && secondReply.Readiness != null && journal.FindReceipt(command.Id) == secondReply &&
+                  !runner.Cancelled.Task.IsCompleted,
+                "the first shared-command caller can cancel its wait while the second receives the durable reply");
+        }
+        finally
+        {
+            runner.Release.TrySetResult();
+        }
+
+        var allCancelJournal = CreateJournal(Path.Combine(directory, "all-waiters-cancel"));
+        var allCancelRunner = new BarrierDockerRunner();
+        allCancelJournal.DoctorDockerRunner = allCancelRunner;
+        var retryCommand = new Command(Guid.NewGuid(), "/doctor");
+        using var cancellationA = new CancellationTokenSource();
+        using var cancellationB = new CancellationTokenSource();
+        var callerA = allCancelJournal.ExecuteAsync(retryCommand, cancellationToken: cancellationA.Token);
+        var callerB = allCancelJournal.ExecuteAsync(retryCommand, cancellationToken: cancellationB.Token);
+        allCancelRunner.Entered.Task.WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
+        cancellationA.Cancel();
+        cancellationB.Cancel();
+        var bothCancelled = false;
+        try { Task.WhenAll(callerA, callerB).WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult(); }
+        catch (OperationCanceledException) { bothCancelled = true; }
+        allCancelRunner.Cancelled.Task.WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
+        allCancelJournal.DoctorDockerRunner = new ImmediateDockerRunner();
+        Reply? retry = null;
+        for (var attempt = 0; attempt < 50 && retry == null; attempt++)
+        {
+            try { retry = allCancelJournal.ExecuteAsync(retryCommand).WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult(); }
+            catch (OperationCanceledException) { Thread.Sleep(10); }
+        }
+        check(bothCancelled && allCancelRunner.Cancelled.Task.IsCompleted && retry?.Readiness != null &&
+              allCancelJournal.FindReceipt(retryCommand.Id) == retry,
+            "shared work cancels after every waiter cancels and the command ID can be retried");
+    }
+
     private static FixtureJournal CreateJournal(string directory)
     {
         var journal = new FixtureJournal(directory);
@@ -162,13 +218,19 @@ internal static class FixtureJournalConcurrencyContracts
         private int invocations;
         public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Cancelled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public async Task<GitResult> RunAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken)
         {
             if (Interlocked.Increment(ref invocations) == 1)
             {
                 Entered.TrySetResult();
-                await Release.Task.WaitAsync(cancellationToken);
+                try { await Release.Task.WaitAsync(cancellationToken); }
+                catch (OperationCanceledException)
+                {
+                    Cancelled.TrySetResult();
+                    throw;
+                }
             }
             return arguments[0] == "version"
                 ? new(0, "24.0.7", "")

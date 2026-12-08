@@ -75,6 +75,14 @@ internal static class SupervisorContracts
         host.CorruptReadbackRole = null;
         var active = SupervisionPolicy.ActivateOrReconcile(profile, badReadback, host, "astra/xhigh");
         store.Save(active);
+        var staleNextPath = Path.Combine(directory, "store", "supervisor.json.next");
+        File.WriteAllText(staleNextPath, "stale temporary state");
+        var beforeAtomicRetry = store.Load();
+        store.Save(beforeAtomicRetry!);
+        var reopenedStore = new SupervisionStore(Path.Combine(directory, "store"));
+        check(reopenedStore.Load() == beforeAtomicRetry && File.Exists(staleNextPath),
+            "supervision saves atomically to the main state file and preserve recoverable state with a stale .next file");
+        File.Delete(staleNextPath);
         check(active.Phase == "active" && host.RegistrationCount == 2 &&
               host.ListJobs().Count(j => j.BuildId == "build-s01") == 2 &&
               active.StrategistJobId != null && active.LauncherJobId != null,

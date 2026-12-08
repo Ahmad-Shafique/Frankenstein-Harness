@@ -26,13 +26,7 @@ public sealed class SupervisionStore
 
     public void Save(BuildSupervisionState state)
     {
-        var temp = path + ".next";
-        using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
-        {
-            JsonSerializer.Serialize(stream, state);
-            stream.Flush(flushToDisk: true);
-        }
-        File.Move(temp, path, overwrite: true);
+        AtomicJsonFile.Write(path, JsonSerializer.SerializeToUtf8Bytes(state));
     }
 }
 

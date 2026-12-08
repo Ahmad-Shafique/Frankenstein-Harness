@@ -439,10 +439,15 @@ internal static class M4ThreadStateContracts
         var foreignActor = new M4ActorContext("acct-foreign", "client-foreign", "Foreign device", null, false);
         var foreign = coord.SubmitTurn(key, foreignActor, "cmd-denied-account", "should not reveal thread state",
             timestamp: t0.AddSeconds(2));
+        var missing = coord.SubmitTurn(new M4ThreadKey(EnvStudio, "thread-does-not-exist"), foreignActor,
+            "cmd-denied-missing", "should not reveal thread state", timestamp: t0.AddSeconds(3));
         check(revoked.Receipt is { Outcome: M4CommandOutcome.RejectedDenied, ReasonCode: "viewer_revoked",
                 ResultingGroup: null, ResultingCursor: null } && revoked.Projection == null &&
               foreign.Receipt is { Outcome: M4CommandOutcome.RejectedDenied, ReasonCode: "account_mismatch",
-                ResultingGroup: null, ResultingCursor: null } && foreign.Projection == null,
+                ResultingGroup: null, ResultingCursor: null } && foreign.Projection == null &&
+              missing.Receipt.Outcome == foreign.Receipt.Outcome &&
+              missing.Receipt.ReasonCode == foreign.Receipt.ReasonCode &&
+              missing.Receipt.ReasonDetail == foreign.Receipt.ReasonDetail && missing.Projection == null,
             "b1 revoked-viewer and account-mismatch denials expose no projection, group, or cursor");
 
         coord.RecordCompletion(key, OwnerDesktop, "cmd-auth-completion",

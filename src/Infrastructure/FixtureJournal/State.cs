@@ -38,7 +38,7 @@ public sealed partial class FixtureJournal
     private State state;
     private readonly object gate = new();
     private long stateRevision;
-    private readonly Dictionary<Guid, TaskCompletionSource<Reply>> activeIoCommands = [];
+    private readonly Dictionary<Guid, ActiveIoCommand> activeIoCommands = [];
 
     private readonly bool coding;
     private WorkQueue? workQueue;
@@ -92,13 +92,7 @@ public sealed partial class FixtureJournal
     }
     private void Save(State next)
     {
-        var temporary = path + ".next";
-        using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
-        {
-            JsonSerializer.Serialize(stream, next);
-            stream.Flush(flushToDisk: true);
-        }
-        File.Move(temporary, path, overwrite: true);
+        AtomicJsonFile.Write(path, JsonSerializer.SerializeToUtf8Bytes(next));
         state = next;
         stateRevision = checked(stateRevision + 1);
     }

@@ -468,6 +468,10 @@ public sealed class M4EnvironmentRegistry
             {
                 return new M4ActorAuthorization(false, "viewer_revoked", null);
             }
+            if (!string.Equals(viewer.ClientId, clientId, StringComparison.Ordinal))
+            {
+                return new M4ActorAuthorization(false, "client_mismatch", null);
+            }
             return new M4ActorAuthorization(true, null,
                 new M4ActorContext(accountId, clientId, viewer.DeviceLabel, viewer.ViewerTokenId, ViewerRevoked: false));
         }
