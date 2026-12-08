@@ -36,7 +36,7 @@ Status reflects the merged tree at `9456c6c`; a closing SHA names the lane merge
 | [AF-21](#af-21-documentation-evidence-and-binary-bloat-in-git) | Medium | Process / Hygiene | `docs/` is 73% of tracked bytes (11.27 MB), including 43 PNGs, duplicate images, a 502 KB `corehost.trace.log`, and 25 colliding `attempt-*.md` logs | `docs/evidence/`, `docs/design/` | In Progress |
 | [AF-22](#af-22-stale-and-self-contradictory-entrypoints-and-process-docs) | Medium | Process / Hygiene | `docs/BUILD-STATE.md` (529L) is 34 commits stale and chronologically scrambled; `AGENTS.md` mixes M1–M4 and has broken links | `AGENTS.md`, `docs/BUILD-STATE.md`, `docs/checkpoints/M4-ASSIGNMENTS.md` | Fixed (fe7c50e) |
 | [AF-23](#af-23-incomplete-product-rename-and-leftover-worktrees--artifacts) | Low | Process / Hygiene | `CustomHarness` remains in ZIPs, pipes, AppData, `@custom-harness/*`, and Android package ID; 4 stale/dirty worktrees, 29 MB `artifacts/`, missing `__pycache__/` in `.gitignore` | Repo-wide, `.gitignore` | In Progress |
-| [AF-24](#af-24-misaligned-rust-first-meta-build-skills-vendored-in-eng) | Low | Process / Hygiene | `eng/initiate-software-build` and `eng/software-build` (1,636 LOC) prescribe Rust defaults inside a C#/TS repo, contradict `scripts/roles.py`, and are unwired from verifiers | `eng/initiate-software-build/`, `eng/software-build/` | Open |
+| [AF-24](#af-24-misaligned-rust-first-meta-build-skills-vendored-in-eng) | Low | Process / Hygiene | `eng/initiate-software-build` and `eng/software-build` (1,636 LOC) prescribe Rust defaults inside a C#/TS repo, contradict `scripts/roles.py`, and are unwired from verifiers | `eng/initiate-software-build/`, `eng/software-build/` | Fixed (88492f6) |
 
 ---
 
