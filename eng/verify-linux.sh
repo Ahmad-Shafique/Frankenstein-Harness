@@ -18,21 +18,8 @@ if [[ ! -f "$REPO/Harness.sln" ]] || ! git -C "$REPO" rev-parse --show-toplevel 
   exit 2
 fi
 
-if [[ -n "${DOTNET:-}" ]]; then
-  if [[ -f "$DOTNET" && -x "$DOTNET" ]]; then
-    DOTNET_BIN=$DOTNET
-  elif command -v "$DOTNET" >/dev/null 2>&1; then
-    DOTNET_BIN=$(command -v "$DOTNET")
-  else
-    echo "FAIL DOTNET override is not executable or on PATH: $DOTNET" >&2
-    exit 127
-  fi
-elif command -v dotnet >/dev/null 2>&1; then
-  DOTNET_BIN=$(command -v dotnet)
-else
-  echo 'FAIL .NET SDK not found; set DOTNET to the pinned SDK executable or add dotnet to PATH.' >&2
-  exit 127
-fi
+source "$SCRIPT_DIR/resolve-dotnet.sh"
+resolve_pinned_dotnet "$REPO" || exit $?
 if [[ -n "${PYTHON:-}" ]]; then
   if [[ -f "$PYTHON" && -x "$PYTHON" ]]; then PYTHON_BIN=$PYTHON
   elif command -v "$PYTHON" >/dev/null 2>&1; then PYTHON_BIN=$(command -v "$PYTHON")

@@ -5,40 +5,44 @@ set -Eeuo pipefail
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$ROOT"
 
+SKIP_BROWSER=0
+while (($#)); do
+  case "$1" in
+    --skip-browser)
+      SKIP_BROWSER=1
+      shift
+      ;;
+    *)
+      echo "Usage: $0 [--skip-browser]" >&2
+      exit 2
+      ;;
+  esac
+done
+
 CURRENT_SUITE='startup'
 PASSED_SUITES=()
 CONTRACT_COUNTS=()
+PENDING_SUITES=()
 VERIFY_TEMP_DIR=''
 finish() {
   local rc=$?
   trap - EXIT
   if [[ -n "$VERIFY_TEMP_DIR" ]]; then rm -rf "$VERIFY_TEMP_DIR" || true; fi
   if (( rc == 0 )); then
-    printf 'SUMMARY verify-all=PASS suites=%s contracts=%s\n' "${PASSED_SUITES[*]}" "${CONTRACT_COUNTS[*]}"
+    printf 'SUMMARY verify-all=PASS suites=%s contracts=%s pending=%s\n' \
+      "${PASSED_SUITES[*]}" "${CONTRACT_COUNTS[*]}" "${PENDING_SUITES[*]:-none}"
   else
-    printf 'SUMMARY verify-all=FAIL suite=%s exit=%s passed=%s contracts=%s\n' \
-      "$CURRENT_SUITE" "$rc" "${PASSED_SUITES[*]:-none}" "${CONTRACT_COUNTS[*]:-none}"
+    printf 'SUMMARY verify-all=FAIL suite=%s exit=%s passed=%s contracts=%s pending=%s\n' \
+      "$CURRENT_SUITE" "$rc" "${PASSED_SUITES[*]:-none}" "${CONTRACT_COUNTS[*]:-none}" \
+      "${PENDING_SUITES[*]:-none}"
   fi
   exit "$rc"
 }
 trap finish EXIT
 
 CURRENT_SUITE='dotnet-discovery'
-if [[ -n "${DOTNET:-}" ]]; then
-  if [[ -f "$DOTNET" && -x "$DOTNET" ]]; then
-    DOTNET_BIN=$DOTNET
-  elif command -v "$DOTNET" >/dev/null 2>&1; then
-    DOTNET_BIN=$(command -v "$DOTNET")
-  else
-    echo "FAIL DOTNET override is not executable or on PATH: $DOTNET" >&2
-    exit 127
-  fi
-elif command -v dotnet >/dev/null 2>&1; then
-  DOTNET_BIN=$(command -v dotnet)
-else
-  echo 'FAIL .NET SDK not found; set DOTNET to the pinned SDK executable.' >&2
-  exit 127
-fi
+source "$ROOT/eng/resolve-dotnet.sh"
+resolve_pinned_dotnet "$ROOT"
 
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 MSBUILDDISABLENODEREUSE=1
 export TMPDIR=${TMPDIR:-/tmp}
@@ -56,13 +60,24 @@ if command -v cygpath >/dev/null 2>&1; then
 fi
 
 CURRENT_SUITE='browser-discovery'
+HAS_BROWSER=1
 if [[ "$(uname -s)" != MINGW* && "$(uname -s)" != MSYS* && "$(uname -s)" != CYGWIN* ]]; then
   export C1_BROWSER_NO_SANDBOX=${C1_BROWSER_NO_SANDBOX:-1}
 fi
-if browser_path=$(node integrations/t3/desktop-ui/tests/browser-test-support.mjs --resolve-browser 2>&1); then
+if (( SKIP_BROWSER )); then
+  if browser_path=$(node integrations/t3/desktop-ui/tests/browser-test-support.mjs --resolve-browser 2>&1); then
+    printf 'PENDING-BROWSER browser suites skipped by request; discovered %s\n' "$browser_path"
+  else
+    browser_message=${browser_path#FAIL }
+    printf 'PENDING-BROWSER browser suites skipped by request; %s\n' "$browser_message"
+  fi
+  HAS_BROWSER=0
+  PENDING_SUITES+=(PENDING-BROWSER)
+elif browser_path=$(node integrations/t3/desktop-ui/tests/browser-test-support.mjs --resolve-browser 2>&1); then
   export C1_BROWSER_PATH=$browser_path
 else
   printf '%s\n' "$browser_path" >&2
+  echo 'FAIL browser-discovery requires Chromium, Chrome, or Edge. Set C1_BROWSER_PATH or rerun with --skip-browser for non-browser suites.' >&2
   exit 127
 fi
 CURRENT_SUITE='ready'
@@ -132,8 +147,15 @@ run_contract m4-environments 76 "$DOTNET_BIN" "$CONTRACT_DLL" --m4-environments
 CURRENT_SUITE='m4-xunit-tests'
 XUNIT_RESULTS="$VERIFY_TEMP_DIR/m4-xunit-results"
 mkdir -p "$XUNIT_RESULTS"
+# VSTest starts its host under the out-of-tree build root. Copy only the M4
+# contract inputs it discovers by walking up from that working directory.
+mkdir -p "$BUILD_ROOT/docs/contracts" "$BUILD_ROOT/tests/fixtures/m4" \
+  "$BUILD_ROOT/src/Core/M4/Contracts"
+cp -R "$ROOT/docs/contracts/m4" "$BUILD_ROOT/docs/contracts/m4"
+cp -R "$ROOT/tests/fixtures/m4/contracts" "$BUILD_ROOT/tests/fixtures/m4/contracts"
+cp "$ROOT/src/Core/M4/Contracts/M4Contracts.cs" "$BUILD_ROOT/src/Core/M4/Contracts/M4Contracts.cs"
 run_capture m4-xunit-tests "$DOTNET_BIN" test tests/M4ContractTests --no-build --no-restore \
-  --logger trx --results-directory "$XUNIT_RESULTS"
+  "-p:FH_BUILD_ROOT=$BUILD_ROOT" --logger trx --results-directory "$XUNIT_RESULTS"
 
 # The one-argument ContractTests path runs the CSV-project branch in addition to
 # the default checks. Seed the fixture with the same tracked CSV shape as the
@@ -157,7 +179,14 @@ case "$(uname -s)" in
     ;;
 esac
 
-run_capture desktop-ui-browser-tests node --test --test-isolation=none integrations/t3/desktop-ui/tests/*.test.mjs
+if (( HAS_BROWSER )); then
+  run_capture desktop-ui-browser-tests node --test --experimental-test-isolation=none \
+    integrations/t3/desktop-ui/tests/*.test.mjs
+else
+  run_capture desktop-ui-browser-tests node --test --experimental-test-isolation=none \
+    integrations/t3/desktop-ui/tests/browser-test-support.test.mjs \
+    integrations/t3/desktop-ui/tests/focus-colors.test.mjs
+fi
 run_capture accessibility-tests node integrations/t3/accessibility/tests/run-tests.mjs
 
 run_capture audit-package-drift bash eng/audit-package-drift.sh
