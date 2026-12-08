@@ -286,7 +286,7 @@ internal sealed class M4Bridge : IDisposable
 
     private static bool IsValidBridgeShape(M4LocalRequest request)
     {
-        var keyRequired = request.Operation is "thread.get" or "turn.send" or "turn.poll" or
+        var keyRequired = request.Operation is "thread.get" or "turn.send" or "turn.poll" or "turn.interrupt" or
             "review.settle" or "decision.resolve" or "review.undo";
         if (keyRequired && (request.ThreadKey == null || string.IsNullOrWhiteSpace(request.ThreadKey.EnvironmentId) ||
             string.IsNullOrWhiteSpace(request.ThreadKey.LocalThreadId))) return false;
@@ -296,6 +296,7 @@ internal sealed class M4Bridge : IDisposable
             "thread.get" => request.ThreadKey != null,
             "turn.send" => request.ThreadKey != null && request.Prompt != null,
             "turn.poll" => request.ThreadKey != null && request.NativeTurnId != null && request.AfterSequence != null,
+            "turn.interrupt" => request.ThreadKey != null && !string.IsNullOrWhiteSpace(request.NativeTurnId),
             "review.settle" => request.ThreadKey != null && request.CompletionId != null,
             "decision.resolve" => request.ThreadKey != null && request.DecisionId != null && request.Approved != null,
             "review.undo" => request.ThreadKey != null && request.SettlementId != null && request.CompletionId != null,
@@ -383,6 +384,7 @@ internal sealed class M4Bridge : IDisposable
         "m4.create" => "thread.create",
         "m4.send" => "turn.send",
         "m4.poll" => "turn.poll",
+        "m4.interrupt" => "turn.interrupt",
         "m4.settle" => "review.settle",
         "m4.decision" => "decision.resolve",
         "m4.undo" => "review.undo",

@@ -257,6 +257,72 @@ test("New Thread sends its first draft and keeps transcript, progress and compos
   }
 });
 
+test("New Thread after an offline thread resets composer state and enables sending", async () => {
+  if (!browserExe) assert.fail("Chromium, Chrome, or Edge was not found on PATH; set C1_BROWSER_PATH to the browser executable.");
+  const { server, port } = await startStaticServer();
+  let browserProcess;
+  let cdp;
+  let profileDir;
+  const run = (expression) => evaluate(cdp, expression);
+  try {
+    profileDir = await mkdtemp(path.join(tmpdir(), "c1-empty-composer-"));
+    const debugPort = await unusedPort();
+    browserProcess = launchBrowser(debugPort, profileDir, "about:blank");
+    cdp = await connectBrowser(browserProcess, debugPort);
+    await setViewport(cdp, 1440, 900, 1, false);
+    await cdp.send("Page.navigate", { url: `http://127.0.0.1:${port}/?demo=1` });
+    await waitFor(() => run("Boolean(window.__ch)"), "empty-composer fixture UI");
+
+    await run(`(() => {
+      window.__ch.selectThread("env-studio-7f3a/thread-0001");
+      window.__ch.runScenario("disconnect");
+    })()`);
+    const offlineState = await run(`({
+      sendDisabled: document.querySelector("#send-btn").disabled,
+      statusHidden: document.querySelector("#composer-status").hidden,
+      statusText: document.querySelector("#composer-status").textContent,
+    })`);
+    assert.equal(offlineState.sendDisabled, true, "offline thread disables send button");
+    assert.equal(offlineState.statusHidden, false, "offline thread shows composer status");
+    assert.ok(offlineState.statusText.length > 0, "offline thread populates composer status text");
+
+    await clickVisible(cdp, "#new-thread");
+    const resetState = await run(`({
+      sendDisabled: document.querySelector("#send-btn").disabled,
+      statusHidden: document.querySelector("#composer-status").hidden,
+      statusText: document.querySelector("#composer-status").textContent,
+      bannerHidden: document.querySelector("#connection-banner").hidden,
+    })`);
+    assert.equal(resetState.sendDisabled, false, "New Thread re-enables send button");
+    assert.equal(resetState.statusHidden, true, "New Thread hides composer status");
+    assert.equal(resetState.statusText, "", "New Thread clears composer status text");
+    assert.equal(resetState.bannerHidden, true, "New Thread hides connection banner");
+
+    const draftText = "Recover composer after offline thread.";
+    await run(`(() => {
+      const input = document.querySelector("#composer-input");
+      input.value = ${JSON.stringify(draftText)};
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`);
+    await clickVisible(cdp, "#send-btn");
+    const sent = await run(`(() => {
+      const thread = window.__ch.store.threadsById.get(window.__ch.store.selectedKey);
+      return {
+        selected: window.__ch.store.selectedKey,
+        lifecycle: thread?.lifecycle ?? null,
+        message: thread?.messages.find((message) => message.kind === "user")?.text ?? null,
+        draft: document.querySelector("#composer-input").value,
+      };
+    })()`);
+    assert.ok(sent.selected, "clicking enabled send button creates and selects a thread");
+    assert.equal(sent.lifecycle, "working");
+    assert.equal(sent.message, draftText);
+    assert.equal(sent.draft, "");
+  } finally {
+    await cleanupBrowser(browserProcess, cdp, server, profileDir);
+  }
+});
+
 test("C1 narrow composer preserves recipient, offline status, draft, retry, and send target", async () => {
   if (!browserExe) assert.fail("Chromium, Chrome, or Edge was not found on PATH; set C1_BROWSER_PATH to the browser executable.");
   const { server, port } = await startStaticServer();

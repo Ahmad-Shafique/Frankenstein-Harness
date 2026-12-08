@@ -11,6 +11,8 @@ namespace Harness.Desktop;
 /// <summary>Applies validated CSS semantic roles to native windows opened by M4.</summary>
 internal static class M4NativeTheme
 {
+    public const string TextBrushKey = "M4AppearanceText";
+
     private static M4Appearance _current = M4Appearance.Default;
 
     public static void Apply(Window window) => Apply(window, _current);
@@ -24,9 +26,10 @@ internal static class M4NativeTheme
         var text = Brush(appearance.Text);
         var border = Brush(appearance.Border);
         var accent = Brush(appearance.Accent);
+        var resolvedText = highContrast ? SystemColors.WindowTextBrush : text;
 
         window.Background = highContrast ? SystemColors.WindowBrush : canvas;
-        window.Foreground = highContrast ? SystemColors.WindowTextBrush : text;
+        window.Foreground = resolvedText;
         AutomationProperties.SetHelpText(window, $"Appearance: {appearance.Appearance}; effective theme: {appearance.EffectiveTheme}");
 
         void Visit(DependencyObject parent)
@@ -37,7 +40,7 @@ internal static class M4NativeTheme
                 if (child is not DependencyObject dependency) continue;
                 if (dependency is TextBlock block)
                 {
-                    block.Foreground = highContrast ? SystemColors.WindowTextBrush : text;
+                    block.Foreground = resolvedText;
                 }
                 if (dependency is Control control)
                 {
@@ -72,6 +75,7 @@ internal static class M4NativeTheme
         }
 
         Visit(window);
+        window.Resources[TextBrushKey] = resolvedText;
         window.Resources["M4AppearanceAccent"] = highContrast ? SystemColors.HighlightBrush : accent;
     }
 
