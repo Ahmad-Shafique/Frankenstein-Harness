@@ -790,12 +790,35 @@ public sealed class M4ThreadCoordinator
                 thread.PendingQuestionIds.Length > 0 ||
                 thread.PendingRecoveryDecisionIds.Length > 0;
 
-            var matchesActiveSettlement = thread.ActiveSettlement != null &&
-                thread.ActiveSettlement.UndoneAt == null &&
+            var matchesSettlement = thread.ActiveSettlement != null &&
                 string.Equals(thread.ActiveSettlement.SettlementId, targetSettlementId, StringComparison.Ordinal) &&
                 string.Equals(thread.ActiveSettlement.ReviewedCompletionId, thread.LatestRootCompletionId, StringComparison.Ordinal) &&
                 (targetCompletionId == null ||
                  string.Equals(targetCompletionId, thread.ActiveSettlement.ReviewedCompletionId, StringComparison.Ordinal));
+
+            if (matchesSettlement && thread.ActiveSettlement!.UndoneAt == null &&
+                (thread.ActiveSettlement!.UndoExpiresAt is not { } undoExpiresAt || now > undoExpiresAt))
+            {
+                var expiredProjection = M4ReviewProjector.Project(thread, actor.AccountId);
+                var expiredReceipt = new M4CommandReceipt(
+                    CommandId: commandId,
+                    ReceiptId: nextReceiptId,
+                    ThreadKey: threadKey,
+                    Outcome: M4CommandOutcome.RejectedStale,
+                    Deduplicated: false,
+                    EffectApplied: false,
+                    OriginalCommandId: commandId,
+                    AppliedAt: now,
+                    ResultingGroup: expiredProjection.Group,
+                    ResultingCursor: thread.CurrentCursor,
+                    ReasonCode: "undo_expired",
+                    ReasonDetail: "Settlement can no longer be undone because its undo window expired.");
+                return (null, new M4ThreadCommandResult(expiredReceipt, expiredProjection));
+            }
+
+            var matchesActiveSettlement = matchesSettlement &&
+                thread.ActiveSettlement!.Undoable &&
+                thread.ActiveSettlement.UndoneAt == null;
 
             if (!matchesActiveSettlement || thread.ActiveWorkRunning || hasOutstandingDecisions)
             {
@@ -981,7 +1004,6 @@ public sealed class M4ThreadCoordinator
     {
         if (actor.ViewerRevoked)
         {
-            var proj = existing == null ? null : M4ReviewProjector.Project(existing, actor.AccountId);
             return new M4ThreadCommandResult(
                 new M4CommandReceipt(
                     CommandId: commandId,
@@ -992,11 +1014,11 @@ public sealed class M4ThreadCoordinator
                     EffectApplied: false,
                     OriginalCommandId: commandId,
                     AppliedAt: now,
-                    ResultingGroup: proj?.Group,
-                    ResultingCursor: existing?.CurrentCursor,
+                    ResultingGroup: null,
+                    ResultingCursor: null,
                     ReasonCode: "viewer_revoked",
                     ReasonDetail: "Viewer access has been revoked."),
-                proj);
+                null);
         }
 
         if (existing == null)
@@ -1020,7 +1042,6 @@ public sealed class M4ThreadCoordinator
 
         if (!string.Equals(actor.AccountId, existing.Identity.OwnerAccountId, StringComparison.Ordinal))
         {
-            var proj = M4ReviewProjector.Project(existing, actor.AccountId);
             return new M4ThreadCommandResult(
                 new M4CommandReceipt(
                     CommandId: commandId,
@@ -1031,16 +1052,15 @@ public sealed class M4ThreadCoordinator
                     EffectApplied: false,
                     OriginalCommandId: commandId,
                     AppliedAt: now,
-                    ResultingGroup: proj.Group,
-                    ResultingCursor: existing.CurrentCursor,
+                    ResultingGroup: null,
+                    ResultingCursor: null,
                     ReasonCode: "account_mismatch",
                     ReasonDetail: "Caller account does not own this thread."),
-                proj);
+                null);
         }
 
         if (!allowLegacyReadOnly && existing.Identity.LegacyReadOnly)
         {
-            var proj = M4ReviewProjector.Project(existing, actor.AccountId);
             return new M4ThreadCommandResult(
                 new M4CommandReceipt(
                     CommandId: commandId,
@@ -1051,11 +1071,11 @@ public sealed class M4ThreadCoordinator
                     EffectApplied: false,
                     OriginalCommandId: commandId,
                     AppliedAt: now,
-                    ResultingGroup: proj.Group,
-                    ResultingCursor: existing.CurrentCursor,
+                    ResultingGroup: null,
+                    ResultingCursor: null,
                     ReasonCode: "legacy_read_only",
                     ReasonDetail: "Legacy archived sessions are read-only; start a continuation thread instead."),
-                proj);
+                null);
         }
 
         // Exact commandId deduplication: replay the identical settled receipt with zero second effect.

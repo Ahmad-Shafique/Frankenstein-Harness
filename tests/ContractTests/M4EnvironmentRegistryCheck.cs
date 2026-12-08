@@ -23,6 +23,37 @@ internal static class M4EnvironmentRegistryCheck
         RunK0Vectors(fixtureRoot, check);
         var stateDirectory = Path.Combine(Path.GetTempPath(), $"harness-m4-environments-{Guid.NewGuid():N}");
         RunRegistryScenarios(stateDirectory, check);
+        VerifyApprovalCodes(Path.Combine(stateDirectory, "approval-code-csprng"), check);
+    }
+
+    private static void VerifyApprovalCodes(string root, Action<bool, string> check)
+    {
+        const string alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+        var request = new M4ViewerRegistrationRequest(
+            EnvironmentId: "env-same-approval-test",
+            AccountId: Owner,
+            ClientId: "client-same-approval-test",
+            DeviceLabel: "Same device fixture",
+            RequestedAt: T0.AddHours(1));
+
+        string RegisterIn(string directory)
+        {
+            var registry = new M4EnvironmentRegistry(directory);
+            registry.EnrollHost(new M4EnrollHostRequest(
+                EnvironmentId: request.EnvironmentId,
+                FriendlyName: "Approval test host",
+                OwnerAccountId: Owner,
+                EnrollmentSecret: "approval-test-secret",
+                RequireDeviceApproval: true,
+                EnrolledAt: T0));
+            return registry.RegisterViewer(request).ApprovalCode!;
+        }
+
+        var firstCode = RegisterIn(Path.Combine(root, "first"));
+        var secondCode = RegisterIn(Path.Combine(root, "second"));
+        check(firstCode.Length == 8 && secondCode.Length == 8 && firstCode != secondCode &&
+              firstCode.All(alphabet.Contains) && secondCode.All(alphabet.Contains),
+            "m4-environments same environment/client/time registrations receive distinct random 8-character approval codes from the restricted alphabet");
     }
 
     // ---- Part 1 · K0 fixture vectors for H1-relevant areas ----------------

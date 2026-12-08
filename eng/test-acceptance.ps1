@@ -11,7 +11,10 @@ $script:session = $null
 function Start-CoordinatorSession {
     $state = Join-Path $Evidence ('acceptance-state-' + [guid]::NewGuid().ToString('N'))
     $pipe = 'HarnessAcceptance.' + [guid]::NewGuid().ToString('N')
-    $server = Start-Process $dotnet -ArgumentList @('"' + $coordinator + '"','serve','"' + $state + '"',$pipe,'--steering-test') -PassThru -WindowStyle Hidden
+    $priorFixtureCompare = $env:HARNESS_FIXTURE_COMPARE
+    $env:HARNESS_FIXTURE_COMPARE = '1'
+    try { $server = Start-Process $dotnet -ArgumentList @('"' + $coordinator + '"','serve','"' + $state + '"',$pipe,'--steering-test') -PassThru -WindowStyle Hidden }
+    finally { $env:HARNESS_FIXTURE_COMPARE = $priorFixtureCompare }
     $script:session = @{ Server = $server; Pipe = $pipe; State = $state }
 }
 function Stop-CoordinatorSession {
@@ -210,7 +213,7 @@ try {
                     throw 'The completed handoff did not read as complete.'
                 }
                 $fresh = Send '/goal New scope after the handoff.'
-                if ("$fresh.Run.Id" -eq "$completedRunId") { throw 'The handoff leaked authority into the reader session.' }
+                if ($null -ne $fresh.Run -and $fresh.Run.Id -eq $completedRunId) { throw 'The handoff leaked authority into the reader session.' }
                 Stop-CoordinatorSession
             }
             'I set a delivery target, manual worker limit, and planning instructions' {
@@ -233,7 +236,10 @@ try {
                 $savedState = $script:session.State
                 Stop-CoordinatorSession
                 $pipe = 'HarnessAcceptance.' + [guid]::NewGuid().ToString('N')
-                $server = Start-Process $dotnet -ArgumentList @('"' + $coordinator + '"','serve','"' + $savedState + '"',$pipe,'--steering-test') -PassThru -WindowStyle Hidden
+                $priorFixtureCompare = $env:HARNESS_FIXTURE_COMPARE
+                $env:HARNESS_FIXTURE_COMPARE = '1'
+                try { $server = Start-Process $dotnet -ArgumentList @('"' + $coordinator + '"','serve','"' + $savedState + '"',$pipe,'--steering-test') -PassThru -WindowStyle Hidden }
+                finally { $env:HARNESS_FIXTURE_COMPARE = $priorFixtureCompare }
                 $script:session = @{ Server = $server; Pipe = $pipe; State = $savedState }
                 $null = Wait-Status { param($reply) $reply.Run.Id -eq $runId }
             }
@@ -252,16 +258,18 @@ try {
                 Stop-CoordinatorSession
             }
             'I run /compare across two configured routes within a shared token cap' {
-                $script:compareReply = Send '/compare fixture-planner/shared fixture-repair/shared 2 2500'
-                if (!$script:compareReply.Comparison -or $script:compareReply.Comparison.Trials.Count -ne 4) {
+                $script:compareReply = Send '/compare-fixture fixture-planner/shared fixture-repair/shared 2 2500'
+                if (!$script:compareReply.Comparison -or $script:compareReply.Comparison.Trials.Count -ne 4 -or
+                    !$script:compareReply.Message.StartsWith('SIMULATED')) {
                     throw "Expected 4 comparison trials across 2 routes; got: $($script:compareReply.Message)"
                 }
             }
             'the comparison report records separate trials, failure denominators, and unknown pricing' {
-                $report = (Send '/compare').Comparison
+                $comparisonInspection = Send '/compare'
+                $report = $comparisonInspection.Comparison
                 if (!$report -or !$report.BudgetCapRespected -or $report.Summaries.Count -ne 2 -or
                     $report.Summaries[0].SampleSize -ne 2 -or $report.Summaries[1].FailedCount -ne 1 -or
-                    !$report.Summaries[0].HasUnknownPrices) {
+                    !$report.Summaries[0].HasUnknownPrices -or !$comparisonInspection.Message.StartsWith('SIMULATED')) {
                     throw 'Comparison report did not record expected sample size, failure denominator, or unknown pricing.'
                 }
                 $null = Send "/cancel $runId"

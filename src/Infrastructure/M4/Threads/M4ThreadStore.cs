@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Harness.Core;
 using Harness.Core.M4.Contracts;
+using Harness.Infrastructure;
 
 namespace Harness.Infrastructure.M4.Threads;
 
@@ -554,10 +555,8 @@ public sealed class M4ThreadStore
 
     private void SaveDocumentLocked(M4ThreadStoreDocument next)
     {
-        var tmp = StorePath + ".tmp";
         var json = M4ContractJson.Serialize(next);
-        File.WriteAllText(tmp, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-        File.Move(tmp, StorePath, overwrite: true);
+        AtomicJsonFile.WriteText(StorePath, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
         document = next;
     }
 

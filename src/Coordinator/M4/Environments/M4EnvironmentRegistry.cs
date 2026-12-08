@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Harness.Core.M4.Contracts;
+using Harness.Infrastructure;
 
 // H1 card · durable coordinator-side environment/host registry (contract M4/1).
 //
@@ -91,9 +92,7 @@ public sealed class M4EnvironmentRegistry
 
     private void Save()
     {
-        var temporary = _statePath + ".tmp";
-        File.WriteAllText(temporary, JsonSerializer.Serialize(_state, PersistenceOptions));
-        File.Move(temporary, _statePath, overwrite: true);
+        AtomicJsonFile.WriteText(_statePath, JsonSerializer.Serialize(_state, PersistenceOptions));
     }
 
     // ---- identifiers / labels (exact M4/1 evaluator semantics) -----------
@@ -289,7 +288,7 @@ public sealed class M4EnvironmentRegistry
                     existing.ApprovalCode, existing.ApprovalCodeExpiresAt);
             }
 
-            var code = record.RequireDeviceApproval ? NewApprovalCode(request.EnvironmentId, request.ClientId, request.RequestedAt) : null;
+            var code = record.RequireDeviceApproval ? NewApprovalCode() : null;
             var expires = record.RequireDeviceApproval ? (DateTimeOffset?)request.RequestedAt + ApprovalCodeLifetime : null;
             var pending = new M4ViewerRecord(
                 ViewerTokenId: "pending-" + HashMaterial($"{request.EnvironmentId}|{request.ClientId}|{request.RequestedAt.UtcTicks}")[..16],
@@ -511,7 +510,7 @@ public sealed class M4EnvironmentRegistry
                 return new M4EnvironmentCommandResult(
                     Deny(envelope, nextReceiptId, "account_mismatch",
                         "Caller account does not own this environment.", now),
-                    RetainLocalDraft: false, record.LastConfirmedAt);
+                    RetainLocalDraft: false, HostLastConfirmedAt: null);
             }
             var hostLocal = envelope.Actor.ViewerTokenId == null;
             if (!hostLocal)
@@ -522,7 +521,14 @@ public sealed class M4EnvironmentRegistry
                     return new M4EnvironmentCommandResult(
                         Deny(envelope, nextReceiptId, "viewer_revoked",
                             "Viewer access has been revoked.", now),
-                        RetainLocalDraft: false, record.LastConfirmedAt);
+                        RetainLocalDraft: false, HostLastConfirmedAt: null);
+                }
+                if (!string.Equals(viewer.ClientId, envelope.Actor.ClientId, StringComparison.Ordinal))
+                {
+                    return new M4EnvironmentCommandResult(
+                        Deny(envelope, nextReceiptId, "client_mismatch",
+                            "Viewer token is bound to a different client.", now),
+                        RetainLocalDraft: false, HostLastConfirmedAt: null);
                 }
             }
 
@@ -652,13 +658,10 @@ public sealed class M4EnvironmentRegistry
         return (tokenId, hash, raw);
     }
 
-    private static string NewApprovalCode(string environmentId, string clientId, DateTimeOffset requestedAt)
+    private static string NewApprovalCode()
     {
-        var hex = HashMaterial($"m4-approve|{environmentId}|{clientId}|{requestedAt.UtcTicks}");
-        var code = new string(Enumerable.Range(0, 8)
-            .Select(i => Convert.ToInt32(hex.Substring(i * 2, 2), fromBase: 16) % ApprovalCodeAlphabet.Length)
-            .Select(index => ApprovalCodeAlphabet[index])
+        return new string(Enumerable.Range(0, 8)
+            .Select(_ => ApprovalCodeAlphabet[RandomNumberGenerator.GetInt32(ApprovalCodeAlphabet.Length)])
             .ToArray());
-        return code;
     }
 }
