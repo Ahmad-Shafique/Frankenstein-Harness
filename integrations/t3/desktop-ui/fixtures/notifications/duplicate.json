@@ -45,7 +45,7 @@
           },
           "accountId": "acct-owner-001",
           "eventSequence": 70,
-          "lockScreenTitle": "Custom Harness",
+          "lockScreenTitle": "Frankenstein Harness",
           "lockScreenBody": "A thread needs your approval.",
           "unlockedTitle": "Approval needed on Billing CSV export",
           "unlockedBody": "Approve writing invoices-2026-11.csv in billing-service?",

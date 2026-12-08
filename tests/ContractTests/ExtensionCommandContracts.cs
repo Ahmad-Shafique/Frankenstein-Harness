@@ -33,7 +33,7 @@ internal static class ExtensionCommandContracts
             "the registered /tasks command overrides the built-in branch with the identical read-only result");
 
         var version = journal.Execute(new(Guid.NewGuid(), "/version"));
-        check(version.Message == "Custom Harness test 1.2.3+fixture",
+        check(version.Message == "Frankenstein Harness test 1.2.3+fixture",
             "the registered /version command is dispatched purely through registration");
 
         var versionReplayId = Guid.NewGuid();

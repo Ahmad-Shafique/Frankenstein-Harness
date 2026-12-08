@@ -8,7 +8,7 @@ index 08f475f9..226ed7c1 100644
    development: {
 -    appName: "T3 Code Dev",
 -    scheme: "t3code-dev",
-+    appName: "Custom Harness Dev",
++    appName: "Frankenstein Harness Dev",
 +    scheme: "customharness-dev",
      iosBundleIdentifier: "com.t3tools.t3code.dev",
 -    androidPackage: "com.t3tools.t3code.dev",
@@ -22,7 +22,7 @@ index 08f475f9..226ed7c1 100644
    production: {
 -    appName: "T3 Code",
 -    scheme: "t3code",
-+    appName: "Custom Harness",
++    appName: "Frankenstein Harness",
 +    scheme: "customharness",
      iosBundleIdentifier: "com.t3tools.t3code",
 -    androidPackage: "com.t3tools.t3code",
@@ -49,7 +49,7 @@ index 08f475f9..226ed7c1 100644
    updates: {
 -    enabled: repoEnv.T3CODE_MOBILE_UPDATES_ENABLED !== "0",
 -    url: "https://u.expo.dev/d763fcb8-d37c-41ea-a773-b54a0ab4a454",
-+    // Custom Harness (N0 APP-IDENTITY field 10): no updates project yet — never point at upstream's.
++    // Frankenstein Harness (N0 APP-IDENTITY field 10): no updates project yet — never point at upstream's.
 +    enabled: false,
      checkAutomatically: "ON_LOAD",
      fallbackToCacheTimeout: 0,
@@ -66,7 +66,7 @@ index 08f475f9..226ed7c1 100644
 -        category: ["BROWSABLE", "DEFAULT"],
 -      },
 -    ],
-+    // Custom Harness (N0 APP-IDENTITY field 11): upstream app.t3.codes App Links removed
++    // Frankenstein Harness (N0 APP-IDENTITY field 11): upstream app.t3.codes App Links removed
 +    // until this project owns an assetlinks-published domain.
    },
    web: {
@@ -76,7 +76,7 @@ index 08f475f9..226ed7c1 100644
      },
      eas: {
 -      projectId: "d763fcb8-d37c-41ea-a773-b54a0ab4a454",
-+      // Custom Harness (N0 APP-IDENTITY field 13): upstream EAS project id removed.
++      // Frankenstein Harness (N0 APP-IDENTITY field 13): upstream EAS project id removed.
        observe: { endpointUrl: observeEndpointUrl },
      },
    },

@@ -37,7 +37,7 @@ internal sealed class M4DesktopWindow : Window
     public M4DesktopWindow(string pipeName, bool demoMode)
     {
         _demoMode = demoMode;
-        Title = "Custom Harness · T3 desktop workspace (C1)";
+        Title = "Frankenstein Harness · T3 desktop workspace (C1)";
         Width = 1440;
         Height = 860;
         MinWidth = 420;

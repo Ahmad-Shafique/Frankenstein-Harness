@@ -1,4 +1,4 @@
-# T3 Connect qualification under the Custom Harness app (card H1)
+# T3 Connect qualification under the Frankenstein Harness app (card H1)
 
 Decision record for account enrollment, host discovery, authorized reconnect and viewer
 revocation for Milestone 4. Card **H1** owns this file. Sources studied read-only at the
@@ -31,7 +31,7 @@ pilot), **M4-13 / M4-14** (second-device live journey). Contract: **M4/1**
 
 ## 2. Deployment-owner decision
 
-**Decision: Custom Harness qualifies the upstream Connect stack under its own configuration.**
+**Decision: Frankenstein Harness qualifies the upstream Connect stack under its own configuration.**
 The live upstream-hosted route is not available to a custom client:
 
 - Clients embed identity at **build time**: `T3CODE_CLERK_PUBLISHABLE_KEY`,
@@ -43,7 +43,7 @@ The live upstream-hosted route is not available to a custom client:
 - The plan-cap link is WorkOS-based on T3 Chat's side ("T3 Chat plan cap link",
   `06_t3-connect.md`) — again an external deployment.
 
-Consequently the applicable deployment owner is **the Custom Harness project itself** until
+Consequently the applicable deployment owner is **the Frankenstein Harness project itself** until
 a live deployment owner is named in the assignment ledger. What we run, per upstream's
 `02_connect-setup.md`:
 

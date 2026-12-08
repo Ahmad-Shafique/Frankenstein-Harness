@@ -381,7 +381,7 @@ function renderTranscript() {
   const thread = store.threadsById.get(store.selectedKey);
   renderedThreadKey = thread?.key ?? null;
 
-  els.title.textContent = thread ? thread.title : "Custom Harness";
+  els.title.textContent = thread ? thread.title : "Frankenstein Harness";
   els.title.title = thread?.title ?? "";
 
   if (!thread) {

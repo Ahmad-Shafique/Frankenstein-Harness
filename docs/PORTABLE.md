@@ -1,4 +1,4 @@
-# Custom Harness for Windows
+# Frankenstein Harness for Windows
 
 Install the .NET 9 Windows Desktop Runtime for your Windows architecture. Extract the entire ZIP to a folder. Run Start-Harness.ps1 from the extracted folder in Windows PowerShell. The launcher starts the coordinator independently and opens the M4 desktop view with its local UI assets. It stores fixture state in the current user's local application data.
 

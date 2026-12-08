@@ -13,7 +13,7 @@ public static class JournalTextCommands
         new("tasks", text => text == "/tasks", (text, run) => journal.InspectTasks(run));
 
     public static RegisteredTextCommand Version(string version) =>
-        new("version", text => text == "/version", (text, run) => new Reply($"Custom Harness {version}", run));
+        new("version", text => text == "/version", (text, run) => new Reply($"Frankenstein Harness {version}", run));
 
     public static RegisteredTextCommand Task(FixtureJournal journal) =>
         new("task", text => text == "/task" || text.StartsWith("/task ", StringComparison.Ordinal),

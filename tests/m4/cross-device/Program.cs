@@ -186,5 +186,5 @@ static string FindRepoRoot()
 {
     for (var path = new DirectoryInfo(Environment.CurrentDirectory); path != null; path = path.Parent)
         if (File.Exists(Path.Combine(path.FullName, "docs", "MILESTONE-4-RUNBOOK.md"))) return path.FullName;
-    throw new DirectoryNotFoundException("Could not locate the Custom Harness repo root.");
+    throw new DirectoryNotFoundException("Could not locate the Frankenstein Harness repo root.");
 }

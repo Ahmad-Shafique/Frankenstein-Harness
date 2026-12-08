@@ -40,7 +40,7 @@ DELIVERY.md                       FCM/relay prerequisites, permission matrix, BL
 - Recovery decisions ride the **approval** preference/channel (no fourth category — M4/1 has
   exactly three); failure surfaces inside completed_work as the body's outcome; signed-out
   reuses the M4/1 `suppress_revoked` action with `suppressReason: "signed_out"`.
-- Lock-screen public version is the constant **"Custom Harness / A thread needs your
+- Lock-screen public version is the constant **"Frankenstein Harness / A thread needs your
   attention."** (exactly; defense in depth: payload flag + constant + leak scan).
 - dedupeKey grammar **confirmed**: `<environmentId>/<localThreadId>/<decisionId|completionId>`.
 

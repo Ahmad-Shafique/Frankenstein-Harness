@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900" font-family="Segoe UI, Roboto, sans-serif">
 <desc>
-Custom Harness · V0 planning mockup · Desktop review state · LIGHT theme
+Frankenstein Harness · V0 planning mockup · Desktop review state · LIGHT theme
 Source proof: docs/design/milestone-4/review-light-dark.png (left window)
 Geometry: --ch-rail-width 264 · --ch-header-height 56 · --ch-measure 640 (max 680)
 Tokens used (light values from workflow/tokens.md):

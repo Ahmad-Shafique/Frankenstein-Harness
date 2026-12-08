@@ -1,10 +1,10 @@
-# APP-IDENTITY — project-owned Android identity for the Custom Harness companion
+# APP-IDENTITY — project-owned Android identity for the Frankenstein Harness companion
 
-Card **N0**. This file specifies the Android identity Custom Harness will ship and the exact
+Card **N0**. This file specifies the Android identity Frankenstein Harness will ship and the exact
 `app.config.ts` overlay fields needed to produce it. **No vendor file is edited**; the overlay
 is applied in the project-owned mobile workspace (N1's `integrations/t3/android/ui/` build
 inputs) as a copy-and-patch of the pinned `apps/mobile/app.config.ts` (the file reads repo-root
-scripts and assets, so Custom Harness carries its own copy next to its own workspace).
+scripts and assets, so Frankenstein Harness carries its own copy next to its own workspace).
 
 ## 1. Package / applicationId
 
@@ -33,8 +33,8 @@ Justification:
 
 ## 2. App display name
 
-- Release: **`Custom Harness`**
-- Development variant: **`Custom Harness Dev`**
+- Release: **`Frankenstein Harness`**
+- Development variant: **`Frankenstein Harness Dev`**
 
 (Android launcher label comes from `name` in `app.config.ts`; upstream already differentiates
 per variant.)
@@ -45,13 +45,13 @@ per variant.)
 
 Upstream scheme usage and how the swap maps:
 
-| Upstream usage | Where | Custom Harness mapping |
+| Upstream usage | Where | Frankenstein Harness mapping |
 |---|---|---|
 | `VARIANT_CONFIG.scheme` → Expo `scheme` config | `app.config.ts` | Set to `customharness` / `customharness-dev` |
 | Dev client launch `--scheme t3code-dev` | `package.json` scripts (`dev:client`) | `--scheme customharness-dev` |
 | Native notifications read the scheme at runtime: `Constants.expoConfig?.scheme` (`appScheme()` in `androidNotifications.ts`) passed into `native.configure(...)`; `AgentNotifications.kt` stores it and builds deep-link intents | `apps/mobile/src/features/agent-awareness/androidNotifications.ts`, `modules/t3-agent-notifications` | **No code change** — the scheme flows from config |
 | Thread deep links are path-only: `/threads/<environmentId>/<threadId>` (notification payloads, `notificationPayload.ts`) and joined with the app scheme via `Linking.createURL("/")+ "threads/..."` (`workspace-selection-store.ts`) | mobile src | **No change** — the path format and `/threads/` prefix are contract-level (K0) and stay |
-| HTTPS App Links: `intentFilters` autoVerify on `https://app.t3.codes/threads/` (`HOSTED_APP_HOST`), plus iOS `applinks:` domains | `app.config.ts` | **Remove the autoVerify intent filter from the first Custom Harness builds.** `app.t3.codes/.well-known/assetlinks.json` lists upstream package names, so auto-verification would fail anyway and the web-links fallback still works. Re-introduce App Links only when the project owns a domain whose `/.well-known/assetlinks.json` lists `com.customharness.mobile` + our signing cert SHA-256 (see SIGNING.md §6) |
+| HTTPS App Links: `intentFilters` autoVerify on `https://app.t3.codes/threads/` (`HOSTED_APP_HOST`), plus iOS `applinks:` domains | `app.config.ts` | **Remove the autoVerify intent filter from the first Frankenstein Harness builds.** `app.t3.codes/.well-known/assetlinks.json` lists upstream package names, so auto-verification would fail anyway and the web-links fallback still works. Re-introduce App Links only when the project owns a domain whose `/.well-known/assetlinks.json` lists `com.customharness.mobile` + our signing cert SHA-256 (see SIGNING.md §6) |
 | `expo-quick-actions` shortcuts and share targets | plugins | Keep as-is (they derive from the app package/scheme) |
 
 Cold-start tap routing (notification tap → `/threads/<env>/<thread>` → `navigate`) is scheme
@@ -64,7 +64,7 @@ Upstream baseline: `version: repoEnv.T3CODE_MOBILE_VERSION ?? "2.4.0"` and EAS p
 get whatever the Expo template puts in `AndroidManifest.xml`/`build.gradle` (versionName =
 config `version`, versionCode = template default **1**, unless overridden).
 
-Policy for Custom Harness (specified here, applied by the overlay below):
+Policy for Frankenstein Harness (specified here, applied by the overlay below):
 
 - **versionName**: project semver, start **`0.1.0`**; bump every distributed build
   (`MAJOR.MINOR.PATCH`, currently milestone-scoped). Do not reuse upstream's `2.4.0` line so
@@ -86,12 +86,12 @@ Fields to change relative to the pinned `apps/mobile/app.config.ts` (paths use t
 config's own structure). Everything not listed is inherited unchanged (plugins, minSdk 24,
 blockedPermissions, fonts, splash behavior, predictive back, local Android `.cjs` plugins).
 
-| # | Field (variant-scoped where noted) | Upstream value | Custom Harness value |
+| # | Field (variant-scoped where noted) | Upstream value | Frankenstein Harness value |
 |---|---|---|---|
-| 1 | `VARIANT_CONFIG.development.appName` | `"T3 Code Dev"` | `"Custom Harness Dev"` |
+| 1 | `VARIANT_CONFIG.development.appName` | `"T3 Code Dev"` | `"Frankenstein Harness Dev"` |
 | 2 | `VARIANT_CONFIG.development.scheme` | `"t3code-dev"` | `"customharness-dev"` |
 | 3 | `VARIANT_CONFIG.development.androidPackage` | `"com.t3tools.t3code.dev"` | `"com.customharness.mobile.dev"` |
-| 4 | `VARIANT_CONFIG.production.appName` | `"T3 Code"` | `"Custom Harness"` |
+| 4 | `VARIANT_CONFIG.production.appName` | `"T3 Code"` | `"Frankenstein Harness"` |
 | 5 | `VARIANT_CONFIG.production.scheme` | `"t3code"` | `"customharness"` |
 | 6 | `VARIANT_CONFIG.production.androidPackage` | `"com.t3tools.t3code"` | `"com.customharness.mobile"` |
 | 7 | `VARIANT_CONFIG.preview` | full entry | **Delete the variant** (and reject it in `resolveAppVariant` alongside `"production" | undefined` handling) |
@@ -104,7 +104,7 @@ blockedPermissions, fonts, splash behavior, predictive back, local Android `.cjs
 | 14 | `extra.relay.url` | `repoEnv.T3CODE_RELAY_URL ?? null` | Keep the mechanism; supply the H1-owned relay URL via the project `.env` (`T3CODE_RELAY_URL`) |
 | 15 | `extra.clerk.publishableKey` / `jwtTemplate` / `EXPO_PUBLIC_CLERK_GOOGLE_*` | upstream Clerk (`clerk.t3.codes`, `.env.example` values) | Project-owned Clerk instance via project `.env`, or leave unset for a signed-out local build |
 | 16 | `observeEndpointUrl` / `extra.eas.observe.endpointUrl` | `https://observe.invalid` without a relay (good default) | Keep `.invalid` default; repoint only if the project runs its own relay/observe endpoint |
-| 17 | Android brand assets: `android.adaptiveIcon.{backgroundColor,foregroundImage,monochromeImage}`, `androidSplashIcon`, `androidNotificationIcon`, `androidNotificationColor`, `config.icon` | upstream T3 art (`assets/…`) | Custom Harness art from V0 (replace the `BRAND_ASSET_PATHS` indirection with project asset paths); adaptive background `#000000` release default may be kept or recolored |
+| 17 | Android brand assets: `android.adaptiveIcon.{backgroundColor,foregroundImage,monochromeImage}`, `androidSplashIcon`, `androidNotificationIcon`, `androidNotificationColor`, `config.icon` | upstream T3 art (`assets/…`) | Frankenstein Harness art from V0 (replace the `BRAND_ASSET_PATHS` indirection with project asset paths); adaptive background `#000000` release default may be kept or recolored |
 | 18 | `config.owner` | `"pingdotgg"` | Remove or set to the project owner id |
 | 19 | iOS `bundleIdentifier` / `appleTeamId` / `associatedDomains` | `com.t3tools.t3code*`, `ARK85ZXQ4Z`, `applinks:…` | Out of N0 scope (Android-first) but must not be left at upstream values if iOS is ever built |
 | 20 | Dev scripts `--scheme` | `--scheme t3code-dev` | `--scheme customharness-dev` in the project's `dev:client` scripts |

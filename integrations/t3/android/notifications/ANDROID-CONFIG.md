@@ -38,7 +38,7 @@ binds. Upstream channel/permission inventory: N0's
 
 - Main notification: `visibility = PRIVATE`, so the lock screen shows the public version.
 - Public version (`setPublicVersion`): `visibility = PUBLIC`, and the strings are the
-  module constants — title **`Custom Harness`**, body **`A thread needs your attention.`**
+  module constants — title **`Frankenstein Harness`**, body **`A thread needs your attention.`**
   and nothing else. Never build public-version strings from payload fields; the constant is
   the guarantee (tests: `lock screen: no project, host, workspace, or id detail can leak`).
 - Unlocked content comes from the payload's `unlockedTitle`/`unlockedBody`, or from
@@ -63,10 +63,10 @@ binds. Upstream channel/permission inventory: N0's
 ## 5. Device registration payload (P1 preferences → relay)
 
 Upstream hard-codes all four relay flags to `true` (`registrationPayload.ts`, N0 §5).
-Custom Harness replaces them with the three stored preferences (+ upstream's
+Frankenstein Harness replaces them with the three stored preferences (+ upstream's
 `notifyOnFailure` tied to completed-work, see the receipt decision):
 
-| Custom Harness preference | Relay field |
+| Frankenstein Harness preference | Relay field |
 |---|---|
 | Approvals (incl. recovery decisions) | `notifyOnApproval` |
 | Questions | `notifyOnInput` |

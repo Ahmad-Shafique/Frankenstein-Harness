@@ -13,7 +13,7 @@ if ($LASTEXITCODE -ne 0 -or $actualPin -ne $expectedPin) {
 
 $configPath = Join-Path $root 'apps/mobile/app.config.ts'
 $config = [System.IO.File]::ReadAllText($configPath)
-$identityMarker = 'Custom Harness (N0 APP-IDENTITY field 10)'
+$identityMarker = 'Frankenstein Harness (N0 APP-IDENTITY field 10)'
 if (-not $config.Contains($identityMarker)) {
     $identityPatch = Join-Path $PSScriptRoot 'custom-harness-identity.patch'
     & F:\Tools\Git\cmd\git.exe -C $root apply --check $identityPatch
@@ -41,7 +41,7 @@ if (-not $config.Contains($pluginReference)) {
 }
 
 # expo-observe 58.0.19 requires an EAS project ID while its native module is created,
-# before the app can disable dispatching from JavaScript. Custom Harness intentionally
+# before the app can disable dispatching from JavaScript. Frankenstein Harness intentionally
 # has no EAS project yet. Keep the module available for the relay-backed integration,
 # but make it inert when the manifest has no project ID rather than crashing startup.
 $observePackagePath = Join-Path $root 'apps/mobile/node_modules/expo-observe/package.json'
@@ -54,7 +54,7 @@ if ($observePackage.version -ne '58.0.19') {
     throw "Expected expo-observe 58.0.19, found $($observePackage.version); review its missing-project behavior before patching."
 }
 $observeSource = [System.IO.File]::ReadAllText($observeSourcePath).Replace("`r`n", "`n")
-$observeMarker = '// Custom Harness: no EAS project; disable native dispatch until one is configured.'
+$observeMarker = '// Frankenstein Harness: no EAS project; disable native dispatch until one is configured.'
 if (-not $observeSource.Contains($observeMarker)) {
     $oldField = '  private val baseManager: BaseObservabilityManager'
     $newField = '  private val baseManager: BaseObservabilityManager?'
@@ -83,7 +83,7 @@ if (-not $observeSource.Contains($observeMarker)) {
     val projectId = manifest.projectId
     val baseUrl = manifest.baseUrl ?: OBSERVE_DEFAULT_BASE_URL
 
-    // Custom Harness: no EAS project; disable native dispatch until one is configured.
+    // Frankenstein Harness: no EAS project; disable native dispatch until one is configured.
     baseManager = projectId?.let {
       BaseObservabilityManager(
         context = context,
@@ -188,4 +188,4 @@ $mobilePackage = $mobilePackage.Substring(0, $buildFromSourceMatch.Index) +
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 [System.IO.File]::WriteAllText($mobilePackagePath, $mobilePackage, $utf8NoBom)
 
-Write-Output 'Custom Harness Android identity and signing plugin applied.'
+Write-Output 'Frankenstein Harness Android identity and signing plugin applied.'

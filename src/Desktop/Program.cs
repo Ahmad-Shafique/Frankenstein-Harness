@@ -93,7 +93,7 @@ internal static class Program
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         var window = new Window
         {
-            Title = "Custom Harness",
+            Title = "Frankenstein Harness",
             Width = 1080,
             Height = 680,
             MinWidth = 420,
@@ -639,7 +639,7 @@ internal static class Program
         using var tray = new Forms.NotifyIcon
         {
             Icon = System.Drawing.SystemIcons.Application,
-            Text = "Custom Harness",
+            Text = "Frankenstein Harness",
             Visible = true,
             ContextMenuStrip = new Forms.ContextMenuStrip()
         };
@@ -823,7 +823,7 @@ internal static class Program
                         _ => run.Steps == 20 ? "Harness finished" : "Harness working"
                     };
                     if (completed && !window.IsVisible && run.Lifecycle == RunLifecycle.Completed)
-                        tray.ShowBalloonTip(4000, "Custom Harness", "Run completed.", Forms.ToolTipIcon.Info);
+                        tray.ShowBalloonTip(4000, "Frankenstein Harness", "Run completed.", Forms.ToolTipIcon.Info);
                 }
                 else if (reply.Run is null && !selectedArchived)
                 {

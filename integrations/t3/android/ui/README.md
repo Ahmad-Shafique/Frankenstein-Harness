@@ -1,6 +1,6 @@
-# Custom Harness Android UI (N1)
+# Frankenstein Harness Android UI (N1)
 
-Inbox, reply/composer, model sheet, host details and thumb-zone review for the Custom Harness
+Inbox, reply/composer, model sheet, host details and thumb-zone review for the Frankenstein Harness
 Android companion. Built against:
 
 - **Contract:** `M4/1` — manifest SHA-256 `ab5716fd76db2329be1ebeb5c21130cadfe1dde0915f74a19eb0c6534c500581` (K0, integrated). Fixtures are read-only at `tests/fixtures/m4/contracts/`.
@@ -63,7 +63,7 @@ invariant, notifications deep links, identifiers display labels).
    contract; at integration it is hosted by the pinned T3 mobile bottom-sheet/menu family
    (`@expo/ui` Compose sheets + upstream's `withAndroidModernAlertDialog` /
    `withAndroidModernPopupMenu` config plugins, which remain in the N0 overlay). Provenance:
-   upstream native surface + Custom Harness tokens.
+   upstream native surface + Frankenstein Harness tokens.
 2. **Route line placement** — above the primary button per the reference; wraps to its own
    line at 200% (no truncation). Confirmed against states.md §5.
 3. **Undo placement** — Undo chip replaces the primary slot transiently after settle and

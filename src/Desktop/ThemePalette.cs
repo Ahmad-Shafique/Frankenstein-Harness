@@ -4,7 +4,7 @@ using System.Windows.Media;
 namespace Harness.Desktop;
 
 /// <summary>
-/// Shared high-contrast-aware visual palette for the Custom Harness WPF shell.
+/// Shared high-contrast-aware visual palette for the Frankenstein Harness WPF shell.
 /// Normal mode retains the warm canvas (#FBFCF8), charcoal text (#1E241E, ~15.5:1 contrast),
 /// muted metadata (#4A5248, ~7.7:1 contrast), and deep green accent (#145C42, ~7.9:1 contrast).
 /// Windows High Contrast mode switches automatically to SystemColors brushes.

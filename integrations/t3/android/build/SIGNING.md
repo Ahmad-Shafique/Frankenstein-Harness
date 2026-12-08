@@ -1,8 +1,8 @@
-# SIGNING — internal-distribution signing plan for the Custom Harness Android APK
+# SIGNING — internal-distribution signing plan for the Frankenstein Harness Android APK
 
 Card **N0**. Android-only. Target artifact: a release-mode, self-contained signed APK
 installable with `adb install -r`, run independently of any dev server (see §7).
-Upstream's `eas.json` uses EAS-managed keystores; Custom Harness signs **locally** with a
+Upstream's `eas.json` uses EAS-managed keystores; Frankenstein Harness signs **locally** with a
 project-owned keystore.
 
 ## 1. Keystore location and lifecycle
@@ -30,7 +30,7 @@ keytool -genkeypair -v ^
   -alias customharness ^
   -keyalg RSA -keysize 4096 -sigalg SHA256withRSA ^
   -validity 10000 ^
-  -dname "CN=Custom Harness Internal, OU=Custom Harness, O=Custom Harness, C=US"
+  -dname "CN=Frankenstein Harness Internal, OU=Frankenstein Harness, O=Frankenstein Harness, C=US"
 ```
 
 - Passwords: prompt (`keytool` will ask for keystore and key password) — never pass them as
@@ -142,7 +142,7 @@ it is a development artifact; the release signing policy applies to the distribu
   is the runbook N requirement: "install with `adb install -r <apk>`, disconnect from the
   development server".
 - **expo-updates policy:** upstream points `updates.url` at upstream's EAS project
-  (`https://u.expo.dev/d763fcb8-...`). Custom Harness builds set
+  (`https://u.expo.dev/d763fcb8-...`). Frankenstein Harness builds set
   `T3CODE_MOBILE_UPDATES_ENABLED=0` (upstream's documented switch) and remove the URL in the
   project overlay (APP-IDENTITY.md §5 field 10), so the APK never fetches foreign OTA
   bundles. `runtimeVersion` policy stays `fingerprint` for production — when the project later

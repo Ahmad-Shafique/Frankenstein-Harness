@@ -112,7 +112,7 @@ function approvalPayload(overrides = {}) {
     threadKey,
     accountId: owner,
     eventSequence: 30,
-    lockScreenTitle: "Custom Harness",
+    lockScreenTitle: "Frankenstein Harness",
     lockScreenBody: "A thread needs your approval.",
     unlockedTitle: "Approval needed on Billing CSV export",
     unlockedBody: "Approve writing invoices-2026-11.csv in billing-service?",
@@ -280,7 +280,7 @@ test("delivery: completed-work alert rides completedWorkEnabled independently", 
 test("lock screen: public version is exactly the constant generic string", () => {
   const spec = buildAndroidNotification(approvalPayload());
   assert.equal(spec.publicVersion.title, GENERIC_LOCK_SCREEN_TITLE);
-  assert.equal(spec.publicVersion.title, "Custom Harness");
+  assert.equal(spec.publicVersion.title, "Frankenstein Harness");
   assert.equal(spec.publicVersion.body, GENERIC_LOCK_SCREEN_BODY);
   assert.equal(spec.publicVersion.body, "A thread needs your attention.");
   assert.equal(spec.visibility, "private");

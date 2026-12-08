@@ -1,4 +1,4 @@
-# Android build inventory — Custom Harness mobile (T3-derived)
+# Android build inventory — Frankenstein Harness mobile (T3-derived)
 
 Card **N0** inventory of the pinned upstream T3 mobile workspace. All facts below were read
 from the vendor checkout at the verified pin; nothing in the vendor tree was modified.
@@ -87,16 +87,16 @@ Project-owned replacement values are specified in [APP-IDENTITY.md](APP-IDENTITY
 | CI build host reference | Ubuntu 24.04 runner, `NODE_OPTIONS=--max-old-space-size=8192`, Gradle user home + ccache on a sticky disk, one APK per ABI (`x86_64`, `arm64-v8a`) | `.github/workflows/mobile-dev-client.yml` |
 | Production ABI filter | `ORG_GRADLE_PROJECT_reactNativeArchitectures=armeabi-v7a,arm64-v8a` on EAS `production` | `eas.json` |
 | Android Gradle heap | `withAndroidGradleHeap.cjs` local plugin adjusts the Gradle JVM heap during prebuild | `apps/mobile/plugins/` |
-| Host OS for Custom Harness builds | Windows 10/11 x64 (this host). Upstream CI builds on Linux; the Gradle build itself is Windows-compatible. `expo run:android` scripts in `package.json` use `VAR=value` shell syntax — on Windows set env vars with `set`/`$env:` first, or run the two commands (`prebuild`, `run:android`) separately. | derived |
+| Host OS for Frankenstein Harness builds | Windows 10/11 x64 (this host). Upstream CI builds on Linux; the Gradle build itself is Windows-compatible. `expo run:android` scripts in `package.json` use `VAR=value` shell syntax — on Windows set env vars with `set`/`$env:` first, or run the two commands (`prebuild`, `run:android`) separately. | derived |
 
-## 5. Native modules the Custom Harness journey touches
+## 5. Native modules the Frankenstein Harness journey touches
 
 ### Expo native packages (from `apps/mobile/package.json`, Android-relevant)
 
 | Module | Version | Role in the journey |
 |---|---|---|
 | `expo-notifications` | ~58.1.9 | Permission request, `agent-alerts` channel, push token (`getDevicePushTokenAsync` → FCM), foreground behavior, tap responses (cold-start tap included) |
-| `expo-updates` | ~58.0.22 | OTA updates (EAS Updates, `runtimeVersion` appVersion/fingerprint). Upstream points at upstream's EAS project — must be disabled/repointed for Custom Harness builds |
+| `expo-updates` | ~58.0.22 | OTA updates (EAS Updates, `runtimeVersion` appVersion/fingerprint). Upstream points at upstream's EAS project — must be disabled/repointed for Frankenstein Harness builds |
 | `expo-dev-client` | ~58.0.21 | Development client launcher for Metro-based dev builds |
 | `expo-secure-store` | ~58.0.3 | Credentials/token storage (Clerk, relay credentials) |
 | `expo-sqlite` | ~58.0.18 | On-device persistence (preferences, DB) |
@@ -157,7 +157,7 @@ and command separately):
 ```
 
 From `apps/mobile/README.md`: the dev client is installed per fingerprint via
-`vp run mobile:install android [serial]` (upstream helper; on Custom Harness use
+`vp run mobile:install android [serial]` (upstream helper; on Frankenstein Harness use
 `expo run:android`/`adb install` directly — see [COLD-LAUNCH.md](COLD-LAUNCH.md)), and
 "Uses native modules so using Expo Go is not supported. You need to use the Expo Dev Client."
 
@@ -182,7 +182,7 @@ policy).
    which reads `<repo-root>/.env` then `.env.local` and maps `T3CODE_CLERK_PUBLISHABLE_KEY`,
    `T3CODE_CLERK_JWT_TEMPLATE`, `T3CODE_RELAY_URL`, mobile OTLP vars into
    `EXPO_PUBLIC_*`. Upstream `.env.example` notes Connect is "disabled in a fresh clone".
-   Custom Harness supplies its own values (or none for a signed-out build).
+   Frankenstein Harness supplies its own values (or none for a signed-out build).
 3. **Brand assets from repo root** (`scripts/lib/brand-assets.ts`): development/nightly/production
    icon sets under `assets/`; Android adaptive foreground `./assets/android-icon-foreground.png`,
    monochrome, splash and notification icons under `apps/mobile/assets/`.
@@ -213,13 +213,13 @@ policy).
    `T3CODE_MOBILE_VERSION ?? 2.4.0` → **2**) and the Apple speech file; preview/production
    OTA matching uses the fingerprint policy, development uses `appVersion`.
 
-## 8. Build entry points adopted by Custom Harness
+## 8. Build entry points adopted by Frankenstein Harness
 
 - Local Windows dev client: `expo prebuild --clean --platform android` + `expo run:android`
   (debug build, Metro on the LAN) — exact Windows invocation in [COLD-LAUNCH.md](COLD-LAUNCH.md).
 - Local release APK (internal distribution): `expo run:android --variant release` with the
   project signing overlay — [SIGNING.md](SIGNING.md).
-- No EAS cloud build is planned for Custom Harness internal distribution; if used later,
+- No EAS cloud build is planned for Frankenstein Harness internal distribution; if used later,
   profile `preview:dev` (APK) is the closest upstream shape.
 
 ## 9. Things upstream config forces us to change (summary)
@@ -231,6 +231,6 @@ policy).
 | `updates.url` `https://u.expo.dev/d763fcb8-d37c-41ea-a773-b54a0ab4a454` + `extra.eas.projectId` | Upstream's EAS project; our builds must not consume their OTA channels |
 | `clerk.t3.codes` relying party / `EXPO_PUBLIC_CLERK_*` | Upstream Clerk instance |
 | `app.t3.codes` App Links host | Domain owned by upstream; assetlinks must list our package |
-| `assets/*` brand icons | Upstream brand (V0 supplies Custom Harness art) |
+| `assets/*` brand icons | Upstream brand (V0 supplies Frankenstein Harness art) |
 
 Details and exact field diffs: [APP-IDENTITY.md](APP-IDENTITY.md).

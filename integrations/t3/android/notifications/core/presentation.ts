@@ -52,7 +52,7 @@ export function channelForCategory(_category: NotificationCategory): ChannelId {
 /* ------------------------------------------------------- lock-screen privacy */
 
 /** The ONLY strings the lock screen may ever show (P1 decision, exact). */
-export const GENERIC_LOCK_SCREEN_TITLE = "Custom Harness";
+export const GENERIC_LOCK_SCREEN_TITLE = "Frankenstein Harness";
 export const GENERIC_LOCK_SCREEN_BODY = "A thread needs your attention.";
 
 export interface AndroidNotificationSpec {

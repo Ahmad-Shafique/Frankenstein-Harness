@@ -43,7 +43,7 @@
           },
           "accountId": "acct-owner-001",
           "eventSequence": 42,
-          "lockScreenTitle": "Custom Harness",
+          "lockScreenTitle": "Frankenstein Harness",
           "lockScreenBody": "A thread finished its work.",
           "unlockedTitle": "Ready for review on Billing CSV export",
           "unlockedBody": "The overnight billing export finished and is ready for review.",

@@ -8,7 +8,7 @@
 |---|---|
 | Contract version | `M4/1` |
 | Manifest file | `docs/contracts/m4/manifest.sha256` (39 entries, LF, UTF-8 no BOM) |
-| **Manifest SHA-256 (the contract version SHA)** | `ab5716fd76db2329be1ebeb5c21130cadfe1dde0915f74a19eb0c6534c500581` |
+| **Manifest SHA-256 (the contract version SHA)** | `37970e5ba4b6aff0948dfb769f5e693d53a3baf9c6de99effc933cfcf191ba07` |
 | Hash recipe | SHA-256 over file bytes after BOM strip and CRLF→LF normalization (see `M4ContractHashing`) |
 | Published in | This README and the K0/01 receipt |
 | Verified by | `dotnet run --project tests/ContractTests -- --m4-contracts` |
@@ -71,7 +71,7 @@ Each fixture is a `M4/1` envelope: `contractVersion`, `area`, `caseClass`, `fixt
 
 ## How to consume
 
-1. **Commit to the version**: record `M4/1` + manifest SHA `ab5716fd76db2329be1ebeb5c21130cadfe1dde0915f74a19eb0c6534c500581` in your card's receipt.
+1. **Commit to the version**: record `M4/1` + manifest SHA `37970e5ba4b6aff0948dfb769f5e693d53a3baf9c6de99effc933cfcf191ba07` in your card's receipt.
 2. Parse fixtures into the C# types (or your own from the schemas) and assert your implementation's behavior against each fixture's `expectation`.
 3. Run the check: `dotnet run --project tests/ContractTests -- --m4-contracts` (optionally pass an explicit repo root: `--m4-contracts <repoRoot>`).
 4. UI cards (C1/N1/U1) can render fixture-driven states before the live bridge exists; driver cards (D1–D5) map native IDs into `M4ExecutionSegmentBinding` and emit cursor/keyed events; B1/R1 implement receipt and review semantics per the reference evaluators; H1 binds enrollment to `environmentId` stability; P1 implements dispatch per `EvaluateNotification`.

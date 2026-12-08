@@ -37,14 +37,14 @@ For the final walkthrough, give an evaluator a goal in their own words, for exam
 
 ## Where the graphics came from
 
-| Source frame | Concrete treatment in Custom Harness |
+| Source frame | Concrete treatment in Frankenstein Harness |
 |---|---|
 | **Claude Web May 2026 · 247 and 236** | The light screenshot pairs a warm paper canvas with a white composer. The dark screenshot pairs charcoal with a slightly lighter composer. Preserve that surface hierarchy across themes and use a hairline outline. Reserve the clay accent for a decision, focus or selection. |
 | **ChatGPT Web Mar 2026 · 043** | Follow the small user bubble, open assistant text and slim line of actions beneath the reply. Use a document outline for the artifact, two overlapping sheets for copy and an ellipsis for overflow. Keep provider identity in the harness selector. |
 | **ChatGPT Web Mar 2026 · 139** | On opening Changes, place the conversation beside the diff. Give the file its own header and line numbers, with added/deleted lines distinguished by signs and color. Closing Changes returns the space to the transcript. |
 | **Claude iOS Aug 2026 · 021 and 042** | Carry the compact composer actions and the model sheet's grab handle, generous rounded shoulders, dismiss control, row separators and selected checkmark into the narrow layout. Keep model access and the send control within reach when the keyboard opens. |
 
-Sampled directly from the supplied PNGs, the Claude light canvas/composer pair is `#FAF8F4` / `#FFFFFF` and the dark pair is `#252623` / `#30302E`. ChatGPT 043 uses `#FFFFFF` behind the assistant and `#F5F5F5` in the user bubble. The samples are starting points. Use semantic theme colors for text, focus and controls and check those combinations in the packaged UI. A short serif heading and the clay review button are proposed Custom Harness choices.
+Sampled directly from the supplied PNGs, the Claude light canvas/composer pair is `#FAF8F4` / `#FFFFFF` and the dark pair is `#252623` / `#30302E`. ChatGPT 043 uses `#FFFFFF` behind the assistant and `#F5F5F5` in the user bubble. The samples are starting points. Use semantic theme colors for text, focus and controls and check those combinations in the packaged UI. A short serif heading and the clay review button are proposed Frankenstein Harness choices.
 
 For icon delivery, use the pinned T3 family's existing file, copy, chevron, plus, arrow-up, stop, check, sun and moon vectors where available. Start at 16–20 px and use consistent stroke and padding. The model sheet and composer controls need accessible names. Display the actual harness's name when identifying the sender.
 

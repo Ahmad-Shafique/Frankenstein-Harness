@@ -1,4 +1,4 @@
-# Custom Harness
+# Frankenstein Harness
 
 A Windows-first desktop harness that runs several AI coding agents side by side
 behind one planner, with a review inbox on the desktop, in the browser and on

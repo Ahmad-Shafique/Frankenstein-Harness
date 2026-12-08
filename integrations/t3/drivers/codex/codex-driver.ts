@@ -163,7 +163,7 @@ export class CodexDriver {
     const init = await this.request("initialize", {
       clientInfo: {
         name: "custom-harness-m4-codex-driver",
-        title: "Custom Harness M4 Codex driver",
+        title: "Frankenstein Harness M4 Codex driver",
         version: "0.1.0",
       },
       capabilities: { experimentalApi: true, optOutNotificationMethods: null },

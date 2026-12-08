@@ -30,7 +30,7 @@ $legacyTarget = Join-Path ([Environment]::GetFolderPath('System')) 'WindowsPower
 $legacyArguments = '-NoProfile -NonInteractive -WindowStyle Hidden -File "{0}" -StateDirectory "{1}" -CoordinatorOnly' -f
     $launcher, $state.TrimEnd('\','/')
 $legacyShortcut = (New-Object -ComObject WScript.Shell).CreateShortcut(
-    (Join-Path $startup 'Custom Harness Coordinator.lnk'))
+    (Join-Path $startup 'Frankenstein Harness Coordinator.lnk'))
 $legacyShortcut.TargetPath = $legacyTarget
 $legacyShortcut.Arguments = $legacyArguments
 $legacyShortcut.WorkingDirectory = $unpacked

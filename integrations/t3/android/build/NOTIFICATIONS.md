@@ -1,4 +1,4 @@
-# NOTIFICATIONS — notification registration inventory for the Custom Harness Android client
+# NOTIFICATIONS — notification registration inventory for the Frankenstein Harness Android client
 
 Card **N0**. What the pinned upstream notification stack needs so P1 can "Reuse T3 Android
 alert channels and deep-link routing for three independent preferences". Sources read at the
@@ -44,7 +44,7 @@ preference-scoped channels.
 1. **FCM token:** `Notifications.getDevicePushTokenAsync()` returns the Firebase token on
    Android. This requires the **google-services plugin setup**: `t3-agent-notifications/build.gradle`
    depends on `com.google.firebase:firebase-messaging:25.0.1`, and `app.config.ts` accepts
-   `T3CODE_ANDROID_GOOGLE_SERVICES_FILE` → `android.googleServicesFile`. **Custom Harness must
+   `T3CODE_ANDROID_GOOGLE_SERVICES_FILE` → `android.googleServicesFile`. **Frankenstein Harness must
    register `com.customharness.mobile` (+ `.dev`) in its own Firebase project and supply that
    `google-services.json` at prebuild**, otherwise the build succeeds but token fetch fails and
    only local-channel notifications work.
@@ -67,7 +67,7 @@ preference-scoped channels.
    hash instead of the account id because FCM would see it. A wrong pairing, stale
    (>±10 min) `updated_at`, or unregistered state silently drops the push.
 5. **Force-stop caveat** (quoted): "Force-stopping T3 Code in Android system Settings pauses
-   push delivery until you reopen the app" — same applies to Custom Harness; document it for
+   push delivery until you reopen the app" — same applies to Frankenstein Harness; document it for
    the user.
 
 ## 4. Registration flow inventory (what the app does and when)
@@ -93,9 +93,9 @@ Upstream `registrationPayload.ts` currently **hard-codes all four relay flags to
 preferences: {
   liveActivitiesEnabled,
   notificationsEnabled: pushAvailable && input.notificationsEnabled,
-  notifyOnApproval: true,   // → Custom Harness "approvals"
-  notifyOnInput: true,      // → Custom Harness "questions"
-  notifyOnCompletion: true, // → Custom Harness "completed work"
+  notifyOnApproval: true,   // → Frankenstein Harness "approvals"
+  notifyOnInput: true,      // → Frankenstein Harness "questions"
+  notifyOnCompletion: true, // → Frankenstein Harness "completed work"
   notifyOnFailure: true,
 }
 ```
@@ -105,7 +105,7 @@ both the request and the stored registration, and `remoteRegistration.ts`'s regi
 signature includes them — **so per-preference toggles are a payload change, not a contract
 change**. P1's mapping:
 
-| Custom Harness preference (M4 runbook P) | Relay field | Notes |
+| Frankenstein Harness preference (M4 runbook P) | Relay field | Notes |
 |---|---|---|
 | Approvals | `notifyOnApproval` | Permission requests from the agent on the host |
 | Questions | `notifyOnInput` | Agent asks the user something |

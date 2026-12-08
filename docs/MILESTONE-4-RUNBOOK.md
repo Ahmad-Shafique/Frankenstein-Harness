@@ -7,7 +7,7 @@
 Give the designated coordinator this goal when you want implementation to resume. A user-selected worker count or a request for weekly-quota pacing can accompany it. The coordinator assigns individual cards to executors.
 
 ```text
-/goal Resume and complete Milestone 4 of Custom Harness. Read docs/BUILD-STATE.md and docs/checkpoints/M4-ASSIGNMENTS.md on local main before resuming existing claims. Follow docs/MILESTONE-4-PARALLEL.md. Default to two executor threads per assigned AI. Change the target or enable weekly-quota pacing only when I request it. Reuse workers for the next ready card.
+/goal Resume and complete Milestone 4 of Frankenstein Harness. Read docs/BUILD-STATE.md and docs/checkpoints/M4-ASSIGNMENTS.md on local main before resuming existing claims. Follow docs/MILESTONE-4-PARALLEL.md. Default to two executor threads per assigned AI. Change the target or enable weekly-quota pacing only when I request it. Reuse workers for the next ready card.
 
 Make Windows and Android design and ease of use the priority in docs/design/milestone-4/README.md. Finish when all 20 criteria in docs/MILESTONE-4.md have evidence, the Windows package and signed Android APK are verified, and desktop-to-phone review works across all five harnesses. Record blockers and continue independent work. Use drive F: for all new dependencies.
 ```

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900" font-family="Segoe UI, Roboto, sans-serif">
 <desc>
-Custom Harness · V0 planning mockup · Desktop review state · DARK theme
+Frankenstein Harness · V0 planning mockup · Desktop review state · DARK theme
 Source proof: docs/design/milestone-4/review-light-dark.png (right window)
 Identical geometry to desktop-review-light.svg; only token values swap (data-ch attributes name them).
 Tokens used (dark values from workflow/tokens.md):

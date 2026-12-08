@@ -35,7 +35,7 @@ internal sealed class M4HostWindow : Window
 
     public M4HostWindow(string pipeName)
     {
-        Title = "Custom Harness · T3 host spike (A0)";
+        Title = "Frankenstein Harness · T3 host spike (A0)";
         Width = 1240;
         Height = 820;
         MinWidth = 760;

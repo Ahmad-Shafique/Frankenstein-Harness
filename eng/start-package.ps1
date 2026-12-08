@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 $statePath = [IO.Path]::GetFullPath($StateDirectory)
 if ($SignIn) {
     if (![IO.Directory]::Exists($StartupDirectory)) { throw 'The Startup directory is unavailable.' }
-    $path = Join-Path $StartupDirectory 'Custom Harness Coordinator.lnk'
+    $path = Join-Path $StartupDirectory 'Frankenstein Harness Coordinator.lnk'
     $target = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot 'desktop/Desktop.exe'))
     $argsForShortcut = '--start-coordinator "{0}"' -f $statePath.TrimEnd('\','/')
     $legacyTarget = Join-Path ([Environment]::GetFolderPath('System')) 'WindowsPowerShell\v1.0\powershell.exe'

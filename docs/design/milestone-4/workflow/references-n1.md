@@ -62,7 +62,7 @@ interrupt are physically separated (M4-16).
 
 ## 3. Model sheet (`svg/phone-model-sheet.svg`)
 
-Composition from Claude iOS frames 021/042, restyled with Custom Harness tokens:
+Composition from Claude iOS frames 021/042, restyled with Frankenstein Harness tokens:
 
 1. **Behind**: current thread stays recognizable under a dimmed scrim (black ~40% over `--ch-canvas`). Draft and
    focus are preserved behind the sheet.

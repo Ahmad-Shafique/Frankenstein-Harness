@@ -1,5 +1,5 @@
 /**
- * Custom Harness Android theme tokens — the React Native column of
+ * Frankenstein Harness Android theme tokens — the React Native column of
  * `docs/design/milestone-4/workflow/tokens.md` (V0, binding for N1).
  *
  * Every value is the Android mapping of a `--ch-*` semantic token; component code must not

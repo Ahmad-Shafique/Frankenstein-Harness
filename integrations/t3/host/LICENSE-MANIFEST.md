@@ -18,7 +18,7 @@ Obligations on us when we reuse, adapt or redistribute any of it:
    Windows/Android products (see the notice file requirement in section 4).
 2. Keep our own additions documented as local adaptations
    ([MODULE-MANIFEST.md](MODULE-MANIFEST.md)) so downstream reviewers can tell
-   upstream bytes from Custom Harness changes.
+   upstream bytes from Frankenstein Harness changes.
 3. No other conditions. The license is permissive: use, copy, modify, merge,
    publish, distribute, sublicense and sell are all granted, with the software
    provided "AS IS" and no liability for the upstream authors.
@@ -36,7 +36,7 @@ domains (`t3.codes`, `app.t3.codes`) and store listings.
 
 For our fork:
 
-- **Use our own branding.** The Custom Harness identity stays on the shell,
+- **Use our own branding.** The Frankenstein Harness identity stays on the shell,
   window titles, icons, package metadata and store listings. Remove/replace T3
   wordmarks, logos and app icons wherever reused UI or the T3-derived Android
   client ships.
@@ -48,7 +48,7 @@ For our fork:
   code" is the permitted form. No T3 logos or wordmarks, no "T3" in our product
   name or domain, no implied official status.
 - Practical consequence already applied: the A0 spike and later C1 desktop UI
-  carry Custom Harness chrome and redraw or omit T3 brand glyphs; vendor
+  carry Frankenstein Harness chrome and redraw or omit T3 brand glyphs; vendor
   wordmarks and T3-specific artwork are not copied into our packages.
 
 ## 3. Upstream third-party license inventory

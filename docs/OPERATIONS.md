@@ -1,4 +1,4 @@
-# Running the Custom Harness
+# Running the Frankenstein Harness
 
 Operational reference for the Windows prototype. Kept out of `README.md` on
 purpose: the README describes the product, this page describes how to drive it.
