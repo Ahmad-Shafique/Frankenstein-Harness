@@ -8,8 +8,15 @@ import { announceTransition, modelRowAccessibleName } from "./announce.js";
 import { createFocusReturnManager } from "./accessibility/web/focus-return.js";
 import { createJumpController } from "./accessibility/web/jump-to-latest.js";
 import { createReducedMotionSwitch } from "./accessibility/web/reduced-motion.js";
+import { M4LocalGatewayClient } from "./local-gateway/client.js";
 import {
   createWorld,
+  createLocalWorld,
+  localThreadKey,
+  applyLocalList,
+  applyLocalSnapshot,
+  applyLocalPollPage,
+  applyLocalProjection,
   transitionSendTurn,
   transitionComplete,
   transitionDecision,
@@ -151,6 +158,7 @@ export function applyTheme(next) {
   const label = `Appearance: ${THEME_LABEL[next]} theme, activate to switch to ${THEME_LABEL[THEME_CYCLE[next]]}`;
   els.themeToggle.setAttribute("aria-label", label);
   els.themeToggle.setAttribute("title", label);
+  post({ type: "theme", theme: next, bridgeSession, sentAt: Date.now() });
 }
 
 function initTheme() {
@@ -175,22 +183,27 @@ els.themeToggle.addEventListener("click", () => {
 
 const vscode = window.chrome?.webview;
 let bridgeSession = null;
+const demoMode = new URLSearchParams(window.location.search).get("demo") === "1";
+const liveMode = Boolean(vscode) && !demoMode;
+const gatewayClient = vscode ? new M4LocalGatewayClient(vscode, {
+  onSession(session) {
+    bridgeSession = session;
+    post({ type: "theme", theme: document.documentElement.dataset.theme ?? "system", bridgeSession, sentAt: Date.now() });
+  },
+}) : null;
+let pendingCreate = null;
+const pendingLocalMutations = new Map();
+const activePolls = new Map();
 
 function post(message) {
   if (!vscode) return;
   vscode.postMessage(message);
 }
 
-if (vscode) {
-  vscode.addEventListener("message", (event) => {
-    const msg = event.data ?? {};
-    if (msg.type === "hello-ack") {
-      bridgeSession = msg.bridgeSession;
-    } else if (msg.type === "scenario-ack") {
-      toast(`Host drove scenario ${msg.id}`);
-    }
-  });
-}
+if (vscode) vscode.addEventListener("message", (event) => {
+  const msg = event.data ?? {};
+  if (msg.type === "scenario-ack") toast(`Host drove scenario ${msg.id}`);
+});
 
 /* ============================ toasts ============================ */
 
@@ -200,6 +213,247 @@ function toast(text) {
   node.textContent = text;
   els.toastRegion.appendChild(node);
   window.setTimeout(() => node.remove(), 3600);
+}
+
+function localRequestId() {
+  return globalThis.crypto?.randomUUID?.() ?? `m4-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+function setGatewayUnavailable(unavailable) {
+  if (!store?.localMode) return;
+  store.gatewayUnavailable = unavailable;
+  renderAll();
+}
+
+async function requestLocalRead(operation, payload = {}) {
+  if (!gatewayClient) throw new Error("The local bridge is unavailable.");
+  try {
+    await gatewayClient.ready;
+    const result = await gatewayClient.request(operation, payload);
+    setGatewayUnavailable(false);
+    return result;
+  } catch (error) {
+    setGatewayUnavailable(true);
+    throw error;
+  }
+}
+
+async function applyLiveMutation(operation, payload, result) {
+  if (!store?.localMode) return;
+  if (operation === "thread.create") {
+    const thread = applyLocalSnapshot(store, result.snapshot, result);
+    if (thread) {
+      if (store.localDraft) thread.draft = store.localDraft;
+      store.localDraft = "";
+      store.selectedKey = thread.key;
+      store.gatewayUnavailable = false;
+      renderAll();
+      els.composerInput.value = thread.draft ?? "";
+      els.composerInput.focus({ preventScroll: true });
+      saveWorkspaceState();
+    }
+    return;
+  }
+
+  const key = localThreadKey(payload.threadKey);
+  const thread = store.threadsById.get(key);
+  if (!thread) return;
+  store.gatewayUnavailable = false;
+  if (operation === "turn.send") {
+    applyLocalProjection(thread, result.submission?.projection ?? result.projection);
+    const currentText = store.selectedKey === key ? els.composerInput.value.trim() : thread.draft;
+    if (currentText === payload.prompt) {
+      thread.draft = "";
+      if (store.selectedKey === key) {
+        els.composerInput.value = "";
+        autoresize();
+      }
+      saveWorkspaceState();
+    }
+    renderAll();
+    announceTransition(thread.title, "t1-working");
+    const submission = result.submission;
+    if (submission) {
+      void loadLocalThread(key, { announceCompletion: true }).then(() =>
+        startLocalPolling(key, submission.nativeTurnId, submission.startCursor));
+    }
+    return;
+  }
+
+  applyLocalProjection(thread, result.projection);
+  renderAll();
+  if (operation === "review.settle") {
+    if (result.receipt?.outcome === "applied" || result.receipt?.outcome === "replayed") {
+      if (thread.instance?.capabilities?.some((item) => item.capability === "undo_settlement")) showUndoChip(thread);
+      announceTransition(thread.title, "t3-settled");
+      document.querySelector(".undo-chip")?.focus();
+    }
+  } else if (operation === "decision.resolve") {
+    void loadLocalThread(key);
+    if (payload.approved) announceTransition(thread.title, "t1-working");
+  } else if (operation === "review.undo") {
+    toast("Settlement undone — the result is back in Needs attention");
+    announceTransition(thread.title, "t2-ready");
+  }
+}
+
+async function runLocalMutation(operation, payload, requestId = localRequestId()) {
+  if (!gatewayClient) throw new Error("The local bridge is unavailable.");
+  const entry = { id: requestId, operation, payload: { ...payload } };
+  pendingLocalMutations.set(requestId, entry);
+  try {
+    await gatewayClient.ready;
+    const result = await gatewayClient.request(operation, payload, { requestId });
+    pendingLocalMutations.delete(requestId);
+    await applyLiveMutation(operation, payload, result);
+    return result;
+  } catch (error) {
+    if (!error.uncertain) pendingLocalMutations.delete(requestId);
+    setGatewayUnavailable(true);
+    if (error.result?.status === "stale_target") {
+      toast("The thread changed — its current review state was kept.");
+      void loadLocalThread(localThreadKey(payload.threadKey));
+    } else if (!error.uncertain) {
+      toast(error.result?.reason ?? error.message ?? "The local operation was refused.");
+    }
+    throw error;
+  }
+}
+
+async function retryLocalMutation(requestId) {
+  const entry = pendingLocalMutations.get(requestId);
+  if (!entry || !gatewayClient) return null;
+  try {
+    const result = await gatewayClient.retry(requestId);
+    pendingLocalMutations.delete(requestId);
+    await applyLiveMutation(entry.operation, entry.payload, result);
+    if (pendingCreate?.id === requestId) pendingCreate = null;
+    return result;
+  } catch (error) {
+    if (!error.uncertain) pendingLocalMutations.delete(requestId);
+    setGatewayUnavailable(true);
+    throw error;
+  }
+}
+
+async function createLocalThread() {
+  if (pendingCreate) {
+    if (gatewayClient?.uncertain.has(pendingCreate.id)) return retryLocalMutation(pendingCreate.id);
+    return pendingCreate.promise;
+  }
+  const pending = { id: localRequestId(), promise: null };
+  pendingCreate = pending;
+  pending.promise = runLocalMutation("thread.create", {}, pending.id)
+    .then((result) => {
+      if (pendingCreate === pending) pendingCreate = null;
+      return result;
+    })
+    .catch((error) => {
+      if (!error.uncertain && pendingCreate === pending) pendingCreate = null;
+      throw error;
+    });
+  return pending.promise;
+}
+
+async function loadLocalThread(key, { announceCompletion = false } = {}) {
+  const before = store?.threadsById.get(key);
+  const hadPendingReview = before?.pendingReview === true;
+  const [environmentId, ...localIdParts] = key.split("/");
+  const threadKey = before?.threadKey ?? (localIdParts.length > 0
+    ? { environmentId, localThreadId: localIdParts.join("/") } : null);
+  const result = await requestLocalRead("thread.get", { threadKey });
+  const thread = applyLocalSnapshot(store, result.snapshot, result);
+  if (!thread) return null;
+  if (store.selectedKey === key) {
+    renderAll();
+    const scrollTop = threadScroll.get(key);
+    if (Number.isFinite(scrollTop)) els.transcript.scrollTop = scrollTop;
+  }
+  if (announceCompletion && !hadPendingReview && thread.pendingReview &&
+      thread.announcedCompletionId !== thread.latestRootCompletionId) {
+    thread.announcedCompletionId = thread.latestRootCompletionId;
+    announceTransition(thread.title, "t2-ready");
+  }
+  return thread;
+}
+
+async function startLocalPolling(key, nativeTurnId, afterSequence) {
+  const pollKey = `${key}:${nativeTurnId}`;
+  if (activePolls.has(pollKey)) return activePolls.get(pollKey);
+  const loop = (async () => {
+    let cursor = afterSequence;
+    while (store?.localMode && !gatewayClient?.disposed) {
+      try {
+        const result = await requestLocalRead("turn.poll", {
+          threadKey: store.threadsById.get(key)?.threadKey ?? {
+            environmentId: key.split("/")[0], localThreadId: key.split("/")[1],
+          }, nativeTurnId, afterSequence: cursor, pageSize: 8,
+        });
+        const page = result.poll;
+        if (!page) break;
+        const thread = store.threadsById.get(key);
+        const hadPendingReview = thread?.pendingReview === true;
+        const updated = applyLocalPollPage(store, page);
+        if (!updated) break;
+        cursor = page.nextCursor;
+        if (store.selectedKey === key) renderAll();
+        if (updated.pendingReview && !hadPendingReview &&
+            updated.announcedCompletionId !== updated.latestRootCompletionId) {
+          updated.announcedCompletionId = updated.latestRootCompletionId;
+          announceTransition(updated.title, "t2-ready");
+        }
+        if (page.done) break;
+        if (!page.events?.length && !page.hasMore) await new Promise((resolve) => setTimeout(resolve, 100));
+      } catch (error) {
+        if (error.result?.status === "resync_required" || error.result?.status === "out_of_range") {
+          const snapshot = await loadLocalThread(key, { announceCompletion: true });
+          if (!snapshot) break;
+          cursor = snapshot.cursor;
+          continue;
+        }
+        break;
+      }
+    }
+  })().finally(() => activePolls.delete(pollKey));
+  activePolls.set(pollKey, loop);
+  return loop;
+}
+
+async function refreshLocalWorld({ restore = false } = {}) {
+  const result = await requestLocalRead("thread.list");
+  const selectedKey = store.selectedKey;
+  applyLocalList(store, result);
+  if (selectedKey && store.threadsById.has(selectedKey)) store.selectedKey = selectedKey;
+  else if (restore) restoreWorkspaceState();
+  if (!store.selectedKey) {
+    const first = result.sidebar?.needsAttention?.[0] ?? result.sidebar?.working?.[0] ?? result.sidebar?.settled?.[0];
+    if (first) store.selectedKey = localThreadKey(first.threadKey);
+  }
+  if (store.selectedKey) {
+    const thread = await loadLocalThread(store.selectedKey, { announceCompletion: false });
+    if (thread?.activeNativeTurnId) {
+      const submitted = thread.events.find((event) => event.eventKind === "turn_submitted" && event.nativeTurnId === thread.activeNativeTurnId);
+      void startLocalPolling(thread.key, thread.activeNativeTurnId, Math.max(0, (submitted?.sequence ?? 1) - 1));
+    }
+  } else {
+    renderAll();
+  }
+  store.gatewayUnavailable = false;
+  renderAll();
+  return result;
+}
+
+async function retryLocalConnection() {
+  if (!store?.localMode || !gatewayClient) return;
+  try {
+    for (const id of [...pendingLocalMutations.keys()]) {
+      if (gatewayClient.uncertain.has(id)) await retryLocalMutation(id);
+    }
+    await refreshLocalWorld();
+  } catch {
+    setGatewayUnavailable(true);
+    toast("Still reconnecting to the local host.");
+  }
 }
 
 /* ============================ hover card ============================ */
@@ -378,6 +632,14 @@ function selectThread(key) {
   if (thread?.pendingDecision && els.transcript.scrollHeight > els.transcript.clientHeight) {
     els.transcript.scrollTop = els.transcript.scrollHeight;
   }
+  if (store.localMode) {
+    void loadLocalThread(key).then((snapshot) => {
+      if (snapshot?.activeNativeTurnId) {
+        const submitted = snapshot.events.find((event) => event.eventKind === "turn_submitted" && event.nativeTurnId === snapshot.activeNativeTurnId);
+        void startLocalPolling(key, snapshot.activeNativeTurnId, Math.max(0, (submitted?.sequence ?? 1) - 1));
+      }
+    }).catch(() => setGatewayUnavailable(true));
+  }
 }
 
 /* ============================ transcript ============================ */
@@ -437,7 +699,7 @@ function renderTranscript() {
     label.textContent = `Reviewed · Settled · completion ${thread.reviewedCompletionId}`;
     note.appendChild(label);
     const completionId = thread.reviewedCompletionId;
-    if (thread.completion?.completionId === completionId) {
+    if (!store.localMode && thread.completion?.completionId === completionId) {
       const reopen = document.createElement("button");
       reopen.type = "button";
       reopen.className = "btn outline small reopen-review";
@@ -651,9 +913,11 @@ function openOverflowMenu(thread, anchor, recoveryCompletionId) {
     { label: "Copy transcript", action: () => navigator.clipboard?.writeText(thread.messages.map((m) => m.text ?? "").join("\n")).then(() => toast("Transcript copied"), () => {}) },
     { label: "Copy thread key", action: () => navigator.clipboard?.writeText(thread.key).then(() => toast("Thread key copied"), () => {}) },
   ];
-  items.push(recoveryCompletionId
-    ? { label: "Reopen review", action: () => doRecoverReview(thread.key, recoveryCompletionId) }
-    : { label: "Open file location", action: () => toast("Demo: file location is not wired in the fixture client") });
+  if (!store.localMode) {
+    items.push(recoveryCompletionId
+      ? { label: "Reopen review", action: () => doRecoverReview(thread.key, recoveryCompletionId) }
+      : { label: "Open file location", action: () => toast("Demo: file location is not wired in the fixture client") });
+  }
   openMenu(anchor, "Thread options", items);
 }
 
@@ -679,12 +943,14 @@ function renderEmptyState() {
   els.jumpLatest.hidden = true;
   updateRecipientLine(null);
   updateHeaderChips(null);
+  updateBanner(null);
   // states.md §2: focus lands on the composer on first paint; empty-state copy is above it.
 }
 
 function renderProgressLine(thread) {
   const running = thread?.lifecycle === "working" && thread.connection !== "offline" && thread.connection !== "reconnecting";
   els.progressLine.hidden = !running;
+  els.stopBtn.hidden = store.localMode;
   if (running) {
     els.progressText.textContent = thread.streamProgress ?? thread.reason ?? "Working…";
     els.stopBtn.disabled = thread.instance?.capabilities?.some(
@@ -707,6 +973,7 @@ function renderComposerState(thread) {
   // No aria-disabled on the form: it inherits to every descendant in the
   // accessibility tree. Send carries the offline gate; the draft stays usable.
   els.composerInput.value = thread?.draft ?? "";
+  if (!thread && store.localMode) els.composerInput.value = store.localDraft ?? "";
   autoresize();
 }
 
@@ -718,7 +985,8 @@ function updateRecipientLine(thread) {
   if (thread) {
     const modelDisplay = thread.instance?.models?.find((m) => m.modelId === thread.modelId)?.displayName ?? thread.modelId;
     target = thread.pendingDecision?.kind === "question" ? `${harnessName(thread.harnessKind)}` : "planner";
-    routeTail = `${harnessName(thread.harnessKind)} · ${modelDisplay} · ${thread.hostLabel}`;
+    const harnessDisplay = store.localMode ? (thread.instance?.displayName ?? "Local deterministic") : harnessName(thread.harnessKind);
+    routeTail = `${harnessDisplay} · ${modelDisplay} · ${thread.hostLabel}`;
   }
   els.recipientTarget.textContent = target;
   // The adjacent @ chip names the recipient; keep the route details concise
@@ -733,23 +1001,26 @@ function offlineSuffix(thread) {
 }
 
 function updateBanner(thread) {
-  const disconnected = thread && (thread.connection === "offline" || thread.connection === "reconnecting");
+  const gatewayUnavailable = store?.localMode && store.gatewayUnavailable;
+  const disconnected = gatewayUnavailable || (thread && (thread.connection === "offline" || thread.connection === "reconnecting"));
   els.banner.hidden = !disconnected;
   if (disconnected) {
-    els.bannerText.textContent = `Reconnecting to ${thread.hostLabel}…`;
-    els.bannerMeta.textContent = `· Last confirmed ${shortTime(thread.lastSeenAt) || "22:15"}`;
+    els.bannerText.textContent = gatewayUnavailable ? "Reconnecting to this device…" : `Reconnecting to ${thread.hostLabel}…`;
+    els.bannerMeta.textContent = `· Last confirmed ${shortTime(thread?.lastSeenAt) || "just now"}`;
   }
 }
 
 function updateHeaderChips(thread) {
   const instance = thread?.instance ?? store.instances.get("inst-codex-studio");
   const model = instance?.models?.find((m) => m.modelId === (thread?.modelId ?? instance?.models?.find((m) => m.isDefault)?.modelId));
-  els.harnessLabel.textContent = harnessName(instance?.harnessKind ?? "codex");
+  els.harnessLabel.textContent = store.localMode ? "Local" : harnessName(instance?.harnessKind ?? "codex");
   els.modelLabel.textContent = model?.displayName ?? "—";
   els.harnessPicker.setAttribute("aria-label", `Harness: ${harnessName(instance?.harnessKind ?? "codex")}, change harness`);
   els.modelPicker.setAttribute(
     "aria-label",
     `Model: ${model?.displayName ?? "unknown"}${model?.availability === "unavailable" ? ", unavailable" : ""}, change model`);
+  els.harnessPicker.disabled = store.localMode;
+  els.modelPicker.disabled = store.localMode;
 }
 
 /* ============================ review actions ============================ */
@@ -767,6 +1038,14 @@ function doRecoverReview(key, completionId) {
 }
 
 function doSettle(thread) {
+  if (store.localMode) {
+    if (!thread.completion?.completionId) return;
+    void runLocalMutation("review.settle", {
+      threadKey: thread.threadKey,
+      completionId: thread.completion.completionId,
+    }).catch(() => {});
+    return;
+  }
   const result = transitionSettle(store, thread.key, thread.completion.completionId);
   if (result.stale) {
     toast("Older result — the newer review stays pending");
@@ -801,6 +1080,15 @@ function showUndoChip(thread) {
     const target = store.threadsById.get(key);
     clearUndoChip();
     if (!target) return;
+    if (store.localMode) {
+      const settlementId = target.activeSettlementId;
+      const completionId = target.reviewedCompletionId ?? target.latestRootCompletionId;
+      if (!settlementId || !completionId) return;
+      void runLocalMutation("review.undo", {
+        threadKey: target.threadKey, settlementId, completionId,
+      }).catch(() => {});
+      return;
+    }
     const undo = transitionUndoSettle(store, key);
     if (undo.accepted === false) {
       const message = undo.reason === "newer_decision"
@@ -823,6 +1111,14 @@ function clearUndoChip() {
 }
 
 function resolveDecision(thread, approve) {
+  if (store.localMode) {
+    const decisionId = thread.pendingDecision?.decisionId;
+    if (!decisionId) return;
+    void runLocalMutation("decision.resolve", {
+      threadKey: thread.threadKey, decisionId, approved: approve,
+    }).catch(() => {});
+    return;
+  }
   transitionResolveDecision(store, thread.key, approve);
   renderAll();
   // U1: announce the resulting working state briefly.
@@ -842,6 +1138,7 @@ els.composerInput.addEventListener("input", () => {
   autoresize();
   const thread = store.threadsById.get(store.selectedKey);
   if (thread) thread.draft = els.composerInput.value;
+  else if (store.localMode) store.localDraft = els.composerInput.value;
   saveWorkspaceState();
 });
 
@@ -853,6 +1150,10 @@ els.composer.addEventListener("submit", (event) => {
 function sendDraft() {
   const text = els.composerInput.value.trim();
   if (!text) return;
+  if (store.localMode) {
+    void sendLocalDraft(text).catch(() => {});
+    return;
+  }
   let thread = store.threadsById.get(store.selectedKey);
   if (!thread && store.selectedKey === null) thread = createThreadFromDraft(text);
   if (!thread) return;
@@ -873,7 +1174,24 @@ function sendDraft() {
   announceTransition(thread.title, "t1-working");
 }
 
+async function sendLocalDraft(text) {
+  let thread = store.threadsById.get(store.selectedKey);
+  if (!thread) {
+    store.localDraft = text;
+    await createLocalThread();
+    thread = store.threadsById.get(store.selectedKey);
+  }
+  if (!thread) return;
+  if (thread.lifecycle === "working") {
+    toast("This thread already has an active turn — your draft was kept.");
+    return;
+  }
+  thread.draft = text;
+  await runLocalMutation("turn.send", { threadKey: thread.threadKey, prompt: text });
+}
+
 els.stopBtn.addEventListener("click", () => {
+  if (store.localMode) return;
   const thread = store.threadsById.get(store.selectedKey);
   if (!thread || thread.lifecycle !== "working") return;
   // A stop or failure needing disposition stays visible for review (states.md).
@@ -904,6 +1222,10 @@ els.jumpLatest.addEventListener("click", () => {
 /* ============================ banner / retry ============================ */
 
 els.bannerRetry.addEventListener("click", () => {
+  if (store.localMode) {
+    void retryLocalConnection();
+    return;
+  }
   const thread = store.threadsById.get(store.selectedKey);
   if (!thread) return;
   transitionReconnect(store, thread.key);
@@ -1629,6 +1951,20 @@ function createThreadFromDraft(text) {
 }
 
 function newThread() {
+  if (store.localMode) {
+    const hadThread = Boolean(store.selectedKey);
+    saveCurrentWorkspaceState();
+    if (hadThread) {
+      store.localDraft = "";
+      els.composerInput.value = "";
+    } else {
+      store.localDraft = els.composerInput.value;
+    }
+    store.selectedKey = null;
+    renderAll();
+    void createLocalThread().catch(() => {});
+    return;
+  }
   store.selectedKey = null;
   renderAll();
   saveWorkspaceState();
@@ -1756,8 +2092,8 @@ async function boot() {
     return;
   }
   try {
-    store = createWorld();
-    restoreWorkspaceState();
+    store = liveMode ? createLocalWorld() : createWorld();
+    if (!liveMode) restoreWorkspaceState();
     renderAll();
     if (store.selectedKey) {
       els.transcript.scrollTop = threadScroll.get(store.selectedKey) ?? els.transcript.scrollHeight;
@@ -1772,6 +2108,18 @@ async function boot() {
   els.composerInput.focus({ preventScroll: true });
 
   post({ type: "hello", contract: CONTRACT_VERSION, manifestSha: CONTRACT_MANIFEST_SHA, sentAt: Date.now() });
+  post({ type: "theme", theme: document.documentElement.dataset.theme ?? "system", bridgeSession, sentAt: Date.now() });
+  if (liveMode) {
+    try {
+      await gatewayClient.ready;
+      await refreshLocalWorld({ restore: true });
+      if (store.selectedKey) els.composerInput.focus({ preventScroll: true });
+    } catch (error) {
+      store.gatewayUnavailable = true;
+      renderAll();
+      toast(`Local host unavailable: ${error.message}`);
+    }
+  }
 
   // Smoke/automation surface.
   window.__ch = {
@@ -1789,10 +2137,12 @@ async function boot() {
         reason: reasonLineOf(t), hostLabel: t.hostLabel, connection: t.connection,
       })),
       selected: store.selectedKey,
+      liveMode,
     }),
   };
 }
 
 wireStatic();
 window.addEventListener("pagehide", saveCurrentWorkspaceState);
+window.addEventListener("pagehide", () => gatewayClient?.dispose());
 boot();

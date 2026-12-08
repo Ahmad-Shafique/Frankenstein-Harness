@@ -20,13 +20,13 @@ if ((args.Length == 3 || args.Length == 4) && args[0] == "serve" &&
     (args.Length == 3 || args[3] == "--steering-test"))
 {
     CoordinatorProcessLifetime.Bind();
-    return await FixtureServer.RunAsync(args[1], args[2], steeringTest: args.Length == 4);
+    return await FixtureServer.RunAsync(args[1], args[2], steeringTest: args.Length == 4, enableM4LocalGateway: true);
 }
 
 if (args is ["serve", var directory, var pipe, "--assistance-cdp", var assistanceCdp])
 {
     CoordinatorProcessLifetime.Bind();
-    return await FixtureServer.RunAsync(directory, pipe, assistanceCdp: assistanceCdp);
+    return await FixtureServer.RunAsync(directory, pipe, assistanceCdp: assistanceCdp, enableM4LocalGateway: true);
 }
 
 if (args is ["serve-project-fixture", var fixtureDirectory, var fixturePipe, "--hold-before-ref" or "--hold-after-ref"])

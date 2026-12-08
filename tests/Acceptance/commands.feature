@@ -39,3 +39,11 @@ Feature: Coordinator commands keep the active run consistent
     Given a selected CSV project is waiting for planner repair
     When I run /compare across two configured routes within a shared token cap
     Then the comparison report records separate trials, failure denominators, and unknown pricing
+
+  Scenario: Stream and settle a local M4 thread across coordinator restart
+    Given a clean local M4 coordinator is running
+    When I create and send a local M4 turn
+    And I poll its ordered streamed transcript
+    And I settle the displayed local completion
+    And I restart and reload the local M4 coordinator
+    Then the same local M4 thread reloads as settled

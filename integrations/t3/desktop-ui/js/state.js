@@ -190,6 +190,260 @@ export function createWorld() {
   return store;
 }
 
+/** Empty live world; thread content is populated only from the host's M4 snapshots and events. */
+export function createLocalWorld() {
+  return {
+    hosts: new Map(),
+    instances: new Map(),
+    displayLabels: new Map(),
+    selectedKey: null,
+    drawerOpen: false,
+    drawerTab: "changes",
+    connectionLostAt: null,
+    threadsById: new Map(),
+    localMode: true,
+    route: null,
+    host: null,
+    localDraft: "",
+  };
+}
+
+export function localThreadKey(threadKey) {
+  return `${threadKey?.environmentId ?? ""}/${threadKey?.localThreadId ?? ""}`;
+}
+
+function localLifecycle(projection) {
+  if (projection?.group === "needs_attention") return "attention";
+  if (projection?.group === "settled") return "settled";
+  return "working";
+}
+
+function applyLocalHostAndRoute(store, host, route) {
+  if (host) {
+    const mappedHost = {
+      environmentId: host.environmentId,
+      friendlyName: host.friendlyName,
+      displayLabel: host.displayLabel,
+      ownerAccountId: host.ownerAccountId,
+      connectionStatus: host.connectionStatus,
+      isCurrentDevice: host.isCurrentDevice,
+      lastSeenAt: host.lastConfirmedAt,
+    };
+    store.host = mappedHost;
+    store.hosts.set(host.environmentId, mappedHost);
+    store.displayLabels.set(host.environmentId, host.displayLabel);
+  }
+  if (route) {
+    store.route = route;
+    store.instances.set(route.harnessInstanceId, {
+      harnessInstanceId: route.harnessInstanceId,
+      environmentId: host?.environmentId ?? store.host?.environmentId,
+      harnessKind: route.harnessKind,
+      displayName: route.displayName,
+      accountAlias: route.accountAlias,
+      bridgeStatus: "ready",
+      capabilities: (route.capabilities ?? []).map((capability) => ({ capability, status: "available" })),
+      models: [{
+        modelId: route.modelId,
+        displayName: route.modelDisplayName,
+        availability: "available",
+        isDefault: true,
+        supportsNextTurnSwitch: false,
+        requiresFreshSession: false,
+      }],
+    });
+  }
+}
+
+function localThreadFromRow(store, row, previous = null) {
+  const key = localThreadKey(row.threadKey);
+  const host = store.hosts.get(row.threadKey.environmentId) ?? store.host;
+  const instance = store.instances.get(row.activeSegment?.harnessInstanceId) ?? [...store.instances.values()][0] ?? null;
+  const thread = previous ?? {
+    messages: [], draft: "", appliedSequences: new Set(), events: [],
+    pendingDecision: null, completion: null,
+  };
+  thread.key = key;
+  thread.threadKey = row.threadKey;
+  thread.title = row.title;
+  thread.workspacePath = row.workspacePath;
+  thread.segment = row.activeSegment ?? null;
+  thread.harnessInstanceId = row.activeSegment?.harnessInstanceId ?? instance?.harnessInstanceId;
+  thread.instance = instance;
+  thread.harnessKind = instance?.harnessKind ?? row.activeSegment?.harnessKind ?? "codex";
+  thread.harnessDisplay = instance?.displayName ?? "Local deterministic";
+  thread.modelId = row.activeSegment?.effectiveModelId ?? instance?.models?.[0]?.modelId ?? null;
+  thread.host = host;
+  thread.hostLabel = host?.displayLabel ?? "This device";
+  thread.isCurrentDevice = host?.isCurrentDevice === true;
+  thread.connection = host?.connectionStatus ?? "online";
+  thread.lastSeenAt = host?.lastSeenAt ?? null;
+  thread.cursor = row.currentCursor ?? 0;
+  thread.updatedAt = row.updatedAt;
+  applyLocalProjection(thread, row.projection);
+  return thread;
+}
+
+export function applyLocalList(store, reply) {
+  applyLocalHostAndRoute(store, reply?.host, reply?.route);
+  const sidebar = reply?.sidebar;
+  if (!sidebar) return;
+  const prior = store.threadsById;
+  const next = new Map();
+  for (const section of ["needsAttention", "working", "settled"]) {
+    for (const row of sidebar[section] ?? []) {
+      const key = localThreadKey(row.threadKey);
+      next.set(key, localThreadFromRow(store, row, prior.get(key) ?? null));
+    }
+  }
+  store.threadsById = next;
+  if (store.selectedKey && !next.has(store.selectedKey)) store.selectedKey = null;
+}
+
+export function applyLocalProjection(thread, projection) {
+  if (!thread || !projection) return;
+  thread.lifecycle = localLifecycle(projection);
+  thread.attentionReason = projection.attentionReason ?? null;
+  thread.pendingReview = projection.pendingReview === true;
+  thread.pendingReviewCount = projection.pendingReviewCount ?? 0;
+  thread.latestRootCompletionId = projection.latestRootCompletionId ?? null;
+  thread.reviewedCompletionId = projection.reviewedCompletionId ?? null;
+  thread.activeSettlementId = projection.activeSettlement?.settlementId ?? null;
+  thread.reason = thread.lifecycle === "working" ? "Local deterministic response" : null;
+}
+
+function applyLocalEvent(thread, event) {
+  const sequence = event.sequence;
+  if (!Number.isSafeInteger(sequence) || thread.appliedSequences.has(sequence)) return false;
+  thread.appliedSequences.add(sequence);
+  thread.events.push(event);
+  thread.events.sort((a, b) => a.sequence - b.sequence);
+  thread.cursor = Math.max(thread.cursor ?? 0, sequence);
+
+  if (event.eventKind === "turn_submitted") {
+    thread.messages.push({ kind: "user", text: event.summary, nativeTurnId: event.nativeTurnId, sequence });
+    thread.activeNativeTurnId = event.nativeTurnId;
+    thread.activePrompt = event.summary;
+    return true;
+  }
+  if (event.eventKind === "turn_delta") {
+    let assistant = thread.messages.find((message) => message.kind === "stream" && message.nativeTurnId === event.nativeTurnId)
+      ?? thread.messages.find((message) => message.kind === "assistant" && message.nativeTurnId === event.nativeTurnId);
+    if (!assistant) {
+      assistant = { kind: "stream", text: "", nativeTurnId: event.nativeTurnId };
+      thread.messages.push(assistant);
+    }
+    assistant.text += event.summary;
+    return true;
+  }
+  if (event.eventKind === "root_completed") {
+    let assistant = thread.messages.find((message) => message.nativeTurnId === event.nativeTurnId &&
+      (message.kind === "stream" || message.kind === "assistant"));
+    if (!assistant) {
+      assistant = { kind: "assistant", text: event.summary, nativeTurnId: event.nativeTurnId };
+      thread.messages.push(assistant);
+    } else {
+      assistant.kind = "assistant";
+      assistant.text = event.summary;
+    }
+    thread.activeNativeTurnId = null;
+    thread.completion = {
+      completionId: event.completionId,
+      nativeTurnId: event.nativeTurnId,
+      heading: "The local response is ready.",
+      summary: event.summary,
+      changedFiles: [],
+    };
+    return true;
+  }
+  if (event.eventKind === "approval_requested" || event.eventKind === "question_requested" ||
+      event.eventKind === "recovery_decision_requested") {
+    const kind = event.eventKind === "approval_requested" ? "approval"
+      : event.eventKind === "question_requested" ? "question" : "recovery_decision";
+    thread.pendingDecision = { kind, decisionId: event.decisionId, question: event.summary };
+    return true;
+  }
+  if (event.eventKind === "decision_approved" || event.eventKind === "decision_denied") {
+    thread.pendingDecision = null;
+    thread.messages.push({ kind: "note", text: event.summary });
+    return true;
+  }
+  if (event.eventKind === "review_settled") thread.reviewedCompletionId = event.completionId;
+  if (event.eventKind === "settlement_undone") thread.reviewedCompletionId = null;
+  return true;
+}
+
+export function applyLocalSnapshot(store, snapshot, reply = {}) {
+  if (!snapshot?.threadKey) return null;
+  applyLocalHostAndRoute(store, reply.host, reply.route);
+  const key = localThreadKey(snapshot.threadKey);
+  const existing = store.threadsById.get(key);
+  const thread = existing ?? {
+    messages: [], draft: "", appliedSequences: new Set(), events: [],
+    pendingDecision: null, completion: null,
+  };
+  thread.key = key;
+  thread.threadKey = snapshot.threadKey;
+  thread.title = snapshot.title;
+  thread.workspacePath = snapshot.workspacePath;
+  thread.segment = snapshot.activeSegment;
+  thread.harnessInstanceId = snapshot.activeSegment?.harnessInstanceId ?? store.route?.harnessInstanceId;
+  thread.instance = store.instances.get(thread.harnessInstanceId) ?? [...store.instances.values()][0] ?? null;
+  thread.harnessKind = thread.instance?.harnessKind ?? snapshot.activeSegment?.harnessKind ?? "codex";
+  thread.harnessDisplay = thread.instance?.displayName ?? "Local deterministic";
+  thread.modelId = snapshot.activeSegment?.effectiveModelId ?? thread.instance?.models?.[0]?.modelId ?? null;
+  thread.host = store.hosts.get(snapshot.threadKey.environmentId) ?? store.host;
+  thread.hostLabel = thread.host?.displayLabel ?? "This device";
+  thread.isCurrentDevice = thread.host?.isCurrentDevice === true;
+  thread.connection = thread.host?.connectionStatus ?? "online";
+  thread.lastSeenAt = thread.host?.lastSeenAt ?? null;
+  thread.cursor = snapshot.throughCursor ?? 0;
+  thread.reading = snapshot.reading ?? null;
+  thread.appliedSequences = new Set();
+  thread.events = [];
+  thread.messages = [];
+  thread.pendingDecision = null;
+  thread.completion = null;
+  thread.activeNativeTurnId = snapshot.activeNativeTurnId ?? null;
+  thread.activePrompt = snapshot.activePrompt ?? null;
+  for (const event of [...(snapshot.events ?? [])].sort((a, b) => a.sequence - b.sequence)) applyLocalEvent(thread, event);
+  if (snapshot.latestCompletion) {
+    const completion = snapshot.latestCompletion;
+    thread.completion = {
+      completionId: completion.completionId,
+      nativeTurnId: completion.nativeTurnId,
+      heading: "The local response is ready.",
+      summary: completion.summary,
+      changedFiles: [],
+    };
+  }
+  if (snapshot.pendingDecision) {
+    thread.pendingDecision = {
+      kind: snapshot.pendingDecision.kind,
+      decisionId: snapshot.pendingDecision.decisionId,
+      question: snapshot.pendingDecision.summary,
+      verb: "Approve",
+      declineVerb: "Deny",
+    };
+  }
+  applyLocalProjection(thread, snapshot.projection);
+  store.threadsById.set(key, thread);
+  return thread;
+}
+
+export function applyLocalPollPage(store, page) {
+  const thread = store.threadsById.get(localThreadKey(page?.threadKey));
+  if (!thread || !page) return null;
+  let terminalApplied = false;
+  for (const event of [...(page.events ?? [])].sort((a, b) => a.sequence - b.sequence)) {
+    applyLocalEvent(thread, event);
+    if (event.eventKind === "root_completed" && event.nativeTurnId === page.nativeTurnId) terminalApplied = true;
+  }
+  thread.cursor = Math.max(thread.cursor ?? 0, page.nextCursor ?? 0);
+  if (terminalApplied) applyLocalProjection(thread, page.projection);
+  return thread;
+}
+
 /* ---------------- transitions (states.md T1–T7) ---------------- */
 
 export function transitionSendTurn(store, threadKey, text) {

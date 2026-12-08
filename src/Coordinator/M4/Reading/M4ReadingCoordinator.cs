@@ -484,7 +484,7 @@ public sealed class M4ReadingCoordinator
             EffectiveReadPosition: null,
             RestartsNativeWork: settled.RestartsNativeWork,
             SettlementId: settled.Projection?.ActiveSettlement?.SettlementId),
-            commandId, "settle_review", threadKey, now);
+            commandId, "settle_review", threadKey, now, targetId: expectedCompletionId);
     }
 
     /// <summary>
@@ -520,7 +520,8 @@ public sealed class M4ReadingCoordinator
         if (reviewedCompletionId == null)
         {
             return Persist(Reject(threadKey, commandId, receiptId, now,
-                M4CommandOutcome.RejectedUnavailable, "unknown_settlement"), commandId, "undo_settlement", threadKey, now);
+                M4CommandOutcome.RejectedUnavailable, "unknown_settlement"), commandId, "undo_settlement", threadKey, now,
+                targetId: settlementId, targetCompletionId: expectedCompletionId);
         }
 
         // Racer convergence: another client's undo already landed for this exact settlement.
@@ -532,7 +533,8 @@ public sealed class M4ReadingCoordinator
         {
             return Persist(Reject(threadKey, commandId, receiptId, now,
                 M4CommandOutcome.RejectedStale, "already_undone",
-                M4ReviewProjectorHelpers.Project(threads, threadKey, actor)), commandId, "undo_settlement", threadKey, now);
+                M4ReviewProjectorHelpers.Project(threads, threadKey, actor)), commandId, "undo_settlement", threadKey, now,
+                targetId: settlementId, targetCompletionId: expectedCompletionId ?? reviewedCompletionId);
         }
 
         // Permanent bars, checked BEFORE expiry: completion beats undo; decisions beat undo.
@@ -544,20 +546,23 @@ public sealed class M4ReadingCoordinator
         {
             return Persist(Reject(threadKey, commandId, receiptId, now,
                 M4CommandOutcome.RejectedStale, "newer_completion_present",
-                M4ReviewProjectorHelpers.Project(threads, threadKey, actor)), commandId, "undo_settlement", threadKey, now);
+                M4ReviewProjectorHelpers.Project(threads, threadKey, actor)), commandId, "undo_settlement", threadKey, now,
+                targetId: settlementId, targetCompletionId: expectedCompletionId ?? reviewedCompletionId);
         }
         if (thread.PendingApprovalIds.Length > 0 || thread.PendingQuestionIds.Length > 0 ||
             thread.PendingRecoveryDecisionIds.Length > 0)
         {
             return Persist(Reject(threadKey, commandId, receiptId, now,
                 M4CommandOutcome.RejectedStale, "newer_decision_present",
-                M4ReviewProjectorHelpers.Project(threads, threadKey, actor)), commandId, "undo_settlement", threadKey, now);
+                M4ReviewProjectorHelpers.Project(threads, threadKey, actor)), commandId, "undo_settlement", threadKey, now,
+                targetId: settlementId, targetCompletionId: expectedCompletionId ?? reviewedCompletionId);
         }
         if (thread.ActiveWorkRunning)
         {
             return Persist(Reject(threadKey, commandId, receiptId, now,
                 M4CommandOutcome.RejectedStale, "newer_work_running",
-                M4ReviewProjectorHelpers.Project(threads, threadKey, actor)), commandId, "undo_settlement", threadKey, now);
+                M4ReviewProjectorHelpers.Project(threads, threadKey, actor)), commandId, "undo_settlement", threadKey, now,
+                targetId: settlementId, targetCompletionId: expectedCompletionId ?? reviewedCompletionId);
         }
 
         // HARD expiry boundary (B1 question answered): a late client cannot undo after the window.
@@ -569,7 +574,8 @@ public sealed class M4ReadingCoordinator
         {
             return Persist(Reject(threadKey, commandId, receiptId, now,
                 M4CommandOutcome.RejectedStale, "undo_expired",
-                M4ReviewProjectorHelpers.Project(threads, threadKey, actor)), commandId, "undo_settlement", threadKey, now);
+                M4ReviewProjectorHelpers.Project(threads, threadKey, actor)), commandId, "undo_settlement", threadKey, now,
+                targetId: settlementId, targetCompletionId: expectedCompletionId ?? reviewedCompletionId);
         }
 
         var undone = threads.UndoSettlement(threadKey, actor, commandId, settlementId,
@@ -589,7 +595,8 @@ public sealed class M4ReadingCoordinator
             undone.Receipt, undone.Projection,
             EffectiveReadPosition: null,
             RestartsNativeWork: false),
-            commandId, "undo_settlement", threadKey, now);
+            commandId, "undo_settlement", threadKey, now, targetId: settlementId,
+            targetCompletionId: expectedCompletionId ?? reviewedCompletionId);
     }
 
     /// <summary>
@@ -749,7 +756,7 @@ public sealed class M4ReadingCoordinator
             Projection: projection, EffectiveReadPosition: null);
 
     private M4ReadingCommandResult Persist(M4ReadingCommandResult result, string commandId, string kind,
-        M4ThreadKey threadKey, DateTimeOffset now)
+        M4ThreadKey threadKey, DateTimeOffset now, string? targetId = null, string? targetCompletionId = null)
     {
         store.Update(doc =>
         {
@@ -760,7 +767,7 @@ public sealed class M4ReadingCoordinator
                 EnvironmentId: threadKey.EnvironmentId, LocalThreadId: threadKey.LocalThreadId,
                 AdjudicatedAt: now, EffectApplied: result.Receipt.EffectApplied,
                 ResultingSequence: result.Receipt.ResultingCursor, ResultingGroup: result.Receipt.ResultingGroup?.ToString(),
-                ReasonCode: result.Receipt.ReasonCode);
+                ReasonCode: result.Receipt.ReasonCode, TargetId: targetId, TargetCompletionId: targetCompletionId);
             return (doc with { Receipts = [.. doc.Receipts, receipt] }, 0);
         });
         return result;

@@ -72,7 +72,9 @@ public sealed record M4ReadingReceipt(
     bool EffectApplied,
     long? ResultingSequence,
     string? ResultingGroup,
-    string? ReasonCode);
+    string? ReasonCode,
+    string? TargetId = null,
+    string? TargetCompletionId = null);
 
 /// <summary>Persistent Settled recovery marker: a settled item re-opened as review WITHOUT unsetting or restarting native work.</summary>
 public sealed record M4ReopenedReview(

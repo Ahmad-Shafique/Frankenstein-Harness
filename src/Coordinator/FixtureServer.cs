@@ -2,13 +2,16 @@ using Harness.Providers;
 using System.IO.Pipes;
 using System.Text.Json;
 using Harness.Core;
+using Harness.Core.M4.LocalGateway;
 using Harness.Infrastructure;
+using Harness.Coordinator.M4.LocalGateway;
 
 internal static class FixtureServer
 {
     public static async Task<int> RunAsync(string directory, string pipeName, string? csvRepository = null, string? scratch = null, string? hold = null,
         Func<ProviderConnection, IModelConnection>? providerFactory = null, CancellationToken serverToken = default,
-        bool steeringTest = false, string? assistanceCdp = null, ISandboxExecutionBackend? sandboxBackend = null)
+        bool steeringTest = false, string? assistanceCdp = null, ISandboxExecutionBackend? sandboxBackend = null,
+        bool enableM4LocalGateway = false, M4LocalTurnProvider? localTurnProvider = null)
     {
         Directory.CreateDirectory(directory);
         using var singleton = new FileStream(
@@ -48,11 +51,13 @@ internal static class FixtureServer
         var sandbox = sandboxBackend ?? new DockerSandboxBackend();
         var providers = new ProviderCommands(journal, Connect, providerFactories.Contains);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(serverToken);
+        using var localGateway = enableM4LocalGateway ? new M4LocalGateway(directory, localTurnProvider) : null;
         await providers.RefreshConfiguredAsync(stop.Token);
         using var runStop = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
         var progress = csvRepository == null
             ? TickAsync(journal, directory, Connect, extensions, sandbox, hold, steeringTest, stop.Token)
             : RunCodingAsync(journal, csvRepository, scratch!, hold, steeringTest, extensions, runStop.Token, stop.Token);
+        var localProducer = localGateway?.RunProducerAsync(stop.Token);
         try
         {
             while (true)
@@ -61,10 +66,19 @@ internal static class FixtureServer
                     PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 using var iteration = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
                 var connect = pipe.WaitForConnectionAsync(iteration.Token);
-                if (await Task.WhenAny(progress, connect) == progress)
+                var completed = localProducer == null
+                    ? await Task.WhenAny(progress, connect)
+                    : await Task.WhenAny(progress, localProducer, connect);
+                if (completed == progress)
                 {
                     await iteration.CancelAsync();
                     await progress;
+                }
+                if (localProducer != null && completed == localProducer)
+                {
+                    await iteration.CancelAsync();
+                    await localProducer;
+                    throw new InvalidOperationException("The M4 local producer stopped before coordinator shutdown.");
                 }
                 await connect;
                 iteration.CancelAfter(TimeSpan.FromSeconds(5));
@@ -76,7 +90,7 @@ internal static class FixtureServer
                     if (line != null && JsonSerializer.Deserialize<Command>(line) is { } command)
                     {
                         iteration.CancelAfter(TimeSpan.FromSeconds(30));
-                        var reply = await DispatchCommandAsync(journal, extensions, providers, command, iteration.Token, assistance, sandbox);
+                        var reply = await DispatchCommandAsync(journal, extensions, providers, command, iteration.Token, assistance, sandbox, localGateway);
                         if (reply.Run is { Lifecycle: RunLifecycle.Cancelled } cancelled)
                         {
                             if (csvRepository != null) await runStop.CancelAsync();
@@ -96,13 +110,32 @@ internal static class FixtureServer
             await stop.CancelAsync();
             try { await progress; }
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+            if (localProducer != null)
+            {
+                try { await localProducer; }
+                catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+            }
         }
     }
 
     internal static async Task<Reply> DispatchCommandAsync(FixtureJournal journal, ExtensionRuntime extensions,
         ProviderCommands providers, Command command, CancellationToken cancellationToken, AssistanceRuntime? assistance = null,
-        ISandboxExecutionBackend? sandboxBackend = null)
+        ISandboxExecutionBackend? sandboxBackend = null, M4LocalGateway? localGateway = null)
     {
+        if (command.M4 != null)
+        {
+            if (command.Text.Length != 0 || command.SelectProject != null || command.EditProject != null ||
+                command.SaveProfile != null || command.LoadPlanningSkill != null || command.ExpectedRunId != null)
+                return new Reply("M4 operation cannot be mixed with legacy command inputs.", journal.Snapshot(),
+                    M4: new M4LocalReply(false, "invalid_request", "mixed_command", "Typed M4 operations must not include legacy inputs."));
+            if (localGateway == null)
+                return new Reply("M4 local gateway is unavailable.", journal.Snapshot(),
+                    M4: new M4LocalReply(false, "unavailable", "gateway_disabled", "The local M4 gateway is not enabled for this coordinator."));
+            var m4 = await localGateway.ExecuteAsync(command.Id, command.M4, cancellationToken);
+            return new Reply(m4.Success ? "M4 local operation completed." : "M4 local operation refused.",
+                journal.Snapshot(), M4: m4);
+        }
+
         var text = command.Text.TrimStart();
         if (command.SelectProject == null && (text == "/sandbox" || text.StartsWith("/sandbox ", StringComparison.Ordinal)))
         {
