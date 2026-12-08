@@ -87,16 +87,28 @@ internal static class FixtureServer
                 try
                 {
                     var line = await reader.ReadLineAsync(iteration.Token);
-                    if (line != null && JsonSerializer.Deserialize<Command>(line) is { } command)
+                    if (line != null)
                     {
-                        iteration.CancelAfter(TimeSpan.FromSeconds(30));
-                        var reply = await DispatchCommandAsync(journal, extensions, providers, command, iteration.Token, assistance, sandbox, localGateway);
-                        if (reply.Run is { Lifecycle: RunLifecycle.Cancelled } cancelled)
+                        Reply? reply = null;
+                        if (HasUnexpectedInterruptArgument(line))
                         {
-                            if (csvRepository != null) await runStop.CancelAsync();
-                            else await journal.NotifyProjectCancellation(cancelled.Id);
+                            reply = new Reply("M4 local operation refused.", journal.Snapshot(),
+                                M4: new M4LocalReply(false, "invalid_request", "unexpected_argument",
+                                    "The operation contains an unsupported argument."));
                         }
-                        await writer.WriteLineAsync(JsonSerializer.Serialize(reply).AsMemory(), iteration.Token);
+                        else if (JsonSerializer.Deserialize<Command>(line) is { } command)
+                        {
+                            iteration.CancelAfter(TimeSpan.FromSeconds(30));
+                            reply = await DispatchCommandAsync(journal, extensions, providers, command, iteration.Token,
+                                assistance, sandbox, localGateway);
+                            if (reply.Run is { Lifecycle: RunLifecycle.Cancelled } cancelled)
+                            {
+                                if (csvRepository != null) await runStop.CancelAsync();
+                                else await journal.NotifyProjectCancellation(cancelled.Id);
+                            }
+                        }
+                        if (reply != null)
+                            await writer.WriteLineAsync(JsonSerializer.Serialize(reply).AsMemory(), iteration.Token);
                     }
                 }
                 catch (Exception error) when (error is OperationCanceledException or JsonException or IOException)
@@ -116,6 +128,24 @@ internal static class FixtureServer
                 catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
             }
         }
+    }
+
+    private static bool HasUnexpectedInterruptArgument(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        if (document.RootElement.ValueKind != JsonValueKind.Object ||
+            !document.RootElement.TryGetProperty("M4", out var request) ||
+            request.ValueKind != JsonValueKind.Object ||
+            !request.TryGetProperty("Operation", out var operation) ||
+            operation.ValueKind != JsonValueKind.String || operation.GetString() != "turn.interrupt")
+            return false;
+
+        var knownFields = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Operation", "ThreadKey", "NativeTurnId", "Prompt", "AfterSequence", "PageSize",
+            "CompletionId", "DecisionId", "Approved", "SettlementId"
+        };
+        return request.EnumerateObject().Any(property => !knownFields.Contains(property.Name));
     }
 
     internal static async Task<Reply> DispatchCommandAsync(FixtureJournal journal, ExtensionRuntime extensions,

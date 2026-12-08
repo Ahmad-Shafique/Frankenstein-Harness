@@ -100,6 +100,7 @@ public sealed class M4LocalGateway : IDisposable
                 "turn.send" => SendTurn(operationId, request.ThreadKey!, request.Prompt!),
                 "turn.poll" => PollTurn(request.ThreadKey!, request.NativeTurnId!, request.AfterSequence!.Value,
                     request.PageSize ?? 50),
+                "turn.interrupt" => InterruptTurn(operationId, request.ThreadKey!, request.NativeTurnId!),
                 "review.settle" => SettleReview(operationId, request.ThreadKey!, request.CompletionId!),
                 "decision.resolve" => ResolveDecision(operationId, request.ThreadKey!, request.DecisionId!, request.Approved!.Value),
                 "review.undo" => UndoReview(operationId, request.ThreadKey!, request.SettlementId!, request.CompletionId!),
@@ -309,7 +310,9 @@ public sealed class M4LocalGateway : IDisposable
             return Error("thread_not_found", replay.DenialReasonCode ?? "thread_not_found", "The local thread does not exist.");
 
         var matching = replay.Events.Where(ev => string.Equals(ev.NativeTurnId, nativeTurnId, StringComparison.Ordinal)).ToArray();
-        var terminal = thread.Events.FirstOrDefault(ev => ev.EventKind is ("root_completed" or "child_completed") &&
+        var terminal = thread.Events.FirstOrDefault(ev =>
+            (ev.EventKind is "root_completed" or "child_completed" ||
+             ev.EventKind == "recovery_decision_requested" && ev.Summary == "Stopped") &&
             string.Equals(ev.NativeTurnId, nativeTurnId, StringComparison.Ordinal));
         var projection = _threads.GetProjection(threadKey, _actor)!;
         var page = new M4LocalPollPage(
@@ -325,6 +328,33 @@ public sealed class M4LocalGateway : IDisposable
             Events: matching,
             Projection: projection);
         return new M4LocalReply(true, "ok", Route: RouteMetadata(), Poll: page, Projection: projection);
+    }
+
+    private M4LocalReply InterruptTurn(Guid commandId, M4ThreadKey threadKey, string nativeTurnId)
+    {
+        var thread = FindLocalThread(threadKey);
+        if (thread == null) return Error("thread_not_found", "thread_not_found", "The local thread does not exist.");
+
+        if (FindThreadReceipt(thread, commandId) is { } prior)
+        {
+            if (!ThreadReceiptMatchesTurnInterrupt(thread, prior, nativeTurnId))
+                return Error("invalid_request", "command_id_reused", "This command ID was already used with a different operation or target.");
+            return MutationResult(prior with
+                {
+                    Outcome = M4CommandOutcome.Replayed,
+                    Deduplicated = true,
+                    EffectApplied = false
+                }, _threads.GetProjection(threadKey, _actor), "ok");
+        }
+
+        var result = _threads.InterruptTurn(threadKey, _actor, commandId.ToString("D"), nativeTurnId);
+        var status = result.Receipt.Outcome switch
+        {
+            M4CommandOutcome.Applied or M4CommandOutcome.Replayed => "ok",
+            M4CommandOutcome.RejectedStale => "stale_target",
+            _ => "rejected"
+        };
+        return MutationResult(result.Receipt, result.Projection, status);
     }
 
     private M4LocalReply SettleReview(Guid commandId, M4ThreadKey threadKey, string completionId)
@@ -455,6 +485,12 @@ public sealed class M4LocalGateway : IDisposable
         thread.Events.Any(item => item.Sequence == receipt.ResultingCursor &&
             item.EventKind == eventKind && item.CompletionId == completionId);
 
+    private static bool ThreadReceiptMatchesTurnInterrupt(M4StoredThread thread, M4CommandReceipt receipt,
+        string nativeTurnId) =>
+        thread.Events.Any(item => item.Sequence == receipt.ResultingCursor &&
+            item.EventKind == "recovery_decision_requested" && item.Summary == "Stopped" &&
+            string.Equals(item.NativeTurnId, nativeTurnId, StringComparison.Ordinal));
+
     private bool IsLocalThread(M4StoredThread thread) =>
         string.Equals(thread.ThreadKey.EnvironmentId, _environmentId, StringComparison.Ordinal) &&
         string.Equals(thread.Identity.OwnerAccountId, OwnerAccountId, StringComparison.Ordinal) &&
@@ -489,7 +525,7 @@ public sealed class M4LocalGateway : IDisposable
         "This device",
         ModelId,
         "Local deterministic",
-        ["start_session", "submit_turn", "stream_events", "approval_decision", "mark_reviewed_and_settle", "undo_settlement"]);
+        ["start_session", "submit_turn", "stream_events", "approval_decision", "interrupt", "mark_reviewed_and_settle", "undo_settlement"]);
 
     private static M4LocalReply Submission(M4ThreadKey key, string turnId, long cursor,
         M4CommandReceipt receipt, M4ThreadReviewProjection? projection) =>
@@ -513,6 +549,7 @@ public sealed class M4LocalGateway : IDisposable
             "thread.get" => ["threadKey"],
             "turn.send" => ["threadKey", "prompt"],
             "turn.poll" => ["threadKey", "nativeTurnId", "afterSequence", "pageSize"],
+            "turn.interrupt" => ["threadKey", "nativeTurnId"],
             "review.settle" => ["threadKey", "completionId"],
             "decision.resolve" => ["threadKey", "decisionId", "approved"],
             "review.undo" => ["threadKey", "settlementId", "completionId"],
@@ -538,6 +575,7 @@ public sealed class M4LocalGateway : IDisposable
             "turn.send" => HasKey() && !string.IsNullOrWhiteSpace(request.Prompt) && request.Prompt.Length <= MaximumPromptLength,
             "turn.poll" => HasKey() && !string.IsNullOrWhiteSpace(request.NativeTurnId) && request.NativeTurnId.Length <= 200 &&
                 request.AfterSequence is >= 0 and <= MaximumSafeCursor && request.PageSize is null or (>= 1 and <= MaximumPageSize),
+            "turn.interrupt" => HasKey() && !string.IsNullOrWhiteSpace(request.NativeTurnId) && request.NativeTurnId.Length <= 200,
             "review.settle" => HasKey() && !string.IsNullOrWhiteSpace(request.CompletionId) && request.CompletionId.Length <= 200,
             "decision.resolve" => HasKey() && !string.IsNullOrWhiteSpace(request.DecisionId) && request.DecisionId.Length <= 200 && request.Approved != null,
             "review.undo" => HasKey() && !string.IsNullOrWhiteSpace(request.SettlementId) && request.SettlementId.Length <= 200 &&

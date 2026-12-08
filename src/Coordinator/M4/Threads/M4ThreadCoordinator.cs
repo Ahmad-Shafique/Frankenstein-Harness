@@ -341,6 +341,99 @@ public sealed class M4ThreadCoordinator
         });
     }
 
+    /// <summary>Stops the currently active native turn and records its disposition durably.</summary>
+    public M4ThreadCommandResult InterruptTurn(
+        M4ThreadKey threadKey,
+        M4ActorContext actor,
+        string commandId,
+        string nativeTurnId,
+        string? receiptIdOverride = null,
+        DateTimeOffset? timestamp = null)
+    {
+        if (string.IsNullOrWhiteSpace(nativeTurnId))
+            throw new ArgumentException("Native turn ID is required.", nameof(nativeTurnId));
+
+        var now = timestamp ?? clock();
+        var nextReceiptId = receiptIdOverride ?? $"rcpt-{idGenerator()}";
+
+        return store.UpdateThread(threadKey, existing =>
+        {
+            if (TryGateCommand(existing, threadKey, actor, commandId, nextReceiptId, now,
+                    allowLegacyReadOnly: false) is { } gated)
+                return (null, gated);
+
+            var thread = existing!;
+            if (!thread.ActiveWorkRunning ||
+                !string.Equals(thread.Identity.ActiveSegment.NativeTurnId, nativeTurnId, StringComparison.Ordinal))
+            {
+                var projection = M4ReviewProjector.Project(thread, actor.AccountId);
+                var staleReceipt = new M4CommandReceipt(
+                    CommandId: commandId,
+                    ReceiptId: nextReceiptId,
+                    ThreadKey: threadKey,
+                    Outcome: M4CommandOutcome.RejectedStale,
+                    Deduplicated: false,
+                    EffectApplied: false,
+                    OriginalCommandId: commandId,
+                    AppliedAt: now,
+                    ResultingGroup: projection.Group,
+                    ResultingCursor: thread.CurrentCursor,
+                    ReasonCode: "stale_fence",
+                    ReasonDetail: "The requested native turn is no longer active.");
+                return (null, new M4ThreadCommandResult(staleReceipt, projection));
+            }
+
+            var nextSequence = thread.CurrentCursor + 1;
+            var decisionId = $"stopped-{commandId}";
+            var ev = new M4ThreadEvent(
+                ThreadKey: threadKey,
+                Sequence: nextSequence,
+                SegmentId: thread.Identity.ActiveSegment.SegmentId,
+                EventKind: "recovery_decision_requested",
+                Summary: "Stopped",
+                RecordedAt: now,
+                NativeTurnId: nativeTurnId,
+                DecisionId: decisionId);
+            var updatedSegment = thread.Identity.ActiveSegment with
+            {
+                NativeTurnId = null,
+                SegmentCursor = nextSequence
+            };
+            var updated = thread with
+            {
+                Identity = thread.Identity with { ActiveSegment = updatedSegment },
+                ActiveWorkRunning = false,
+                PendingApprovalIds = [],
+                PendingQuestionIds = [],
+                PendingRecoveryDecisionIds = [decisionId],
+                EarliestAvailableSequence = thread.EarliestAvailableSequence == 0
+                    ? nextSequence
+                    : thread.EarliestAvailableSequence,
+                CurrentCursor = nextSequence,
+                Events = [.. thread.Events, ev],
+                UpdatedAt = now
+            };
+
+            var resultingProjection = M4ReviewProjector.Project(updated, actor.AccountId);
+            var receipt = new M4CommandReceipt(
+                CommandId: commandId,
+                ReceiptId: nextReceiptId,
+                ThreadKey: threadKey,
+                Outcome: M4CommandOutcome.Applied,
+                Deduplicated: false,
+                EffectApplied: true,
+                OriginalCommandId: commandId,
+                AppliedAt: now,
+                ResultingGroup: resultingProjection.Group,
+                ResultingCursor: nextSequence,
+                ReasonCode: "stopped",
+                ReasonDetail: "Stopped");
+
+            updated = updated with { SettledReceipts = [.. updated.SettledReceipts, receipt] };
+            return (updated, new M4ThreadCommandResult(receipt, resultingProjection));
+        });
+    }
+
     public M4ThreadCommandResult RecordDecisionRequested(
         M4ThreadKey threadKey,
         M4ActorContext actor,

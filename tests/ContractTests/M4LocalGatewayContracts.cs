@@ -1,3 +1,4 @@
+using System.IO.Pipes;
 using System.Net.Sockets;
 using System.Text.Json;
 using Harness.Coordinator;
@@ -14,6 +15,7 @@ internal static class M4LocalGatewayContracts
     public static async Task RunAsync(Action<bool, string> check)
     {
         await VerifyReadSnapshotDoesNotWriteAndIdleProducerYieldsAsync(check);
+        await VerifyInterruptAsync(check);
         try
         {
             await RunPipeAsync(check);
@@ -22,6 +24,154 @@ internal static class M4LocalGatewayContracts
         {
             Console.WriteLine("PENDING m4-local named-pipe round trip: this Linux sandbox denies Unix socket bind/connect; running the same gateway and durable-store contract in process.");
             await RunInProcessAsync(check);
+        }
+    }
+
+    private static async Task VerifyInterruptAsync(Action<bool, string> check)
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"harness-m4-local-interrupt-{Guid.NewGuid():N}");
+        var secondChunkStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseSecondChunk = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondChunkReturned = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var providerCallsAfterSecondChunk = 0;
+        var stop = new CancellationTokenSource();
+        M4LocalGateway? gateway = null;
+        Task? producer = null;
+        var provider = new M4LocalTurnProvider(async (index, cancellationToken) =>
+        {
+            if (index == 1)
+            {
+                secondChunkStarted.TrySetResult();
+                try { await releaseSecondChunk.Task.WaitAsync(cancellationToken); }
+                finally { secondChunkReturned.TrySetResult(); }
+            }
+            else if (index > 1)
+            {
+                Interlocked.Increment(ref providerCallsAfterSecondChunk);
+            }
+        });
+
+        async Task<M4LocalReply> ExecuteAsync(M4LocalGateway target, Guid id, M4LocalRequest request) =>
+            await target.ExecuteAsync(id, request, stop.Token);
+
+        async Task<M4LocalThreadSnapshot> WaitForSnapshotAsync(M4LocalGateway target,
+            M4ThreadKey key, Func<M4LocalThreadSnapshot, bool> predicate)
+        {
+            var deadline = DateTimeOffset.UtcNow.AddSeconds(12);
+            M4LocalThreadSnapshot? latest = null;
+            while (DateTimeOffset.UtcNow < deadline)
+            {
+                latest = (await ExecuteAsync(target, Guid.NewGuid(), new M4LocalRequest("thread.get", key))).Snapshot;
+                if (latest != null && predicate(latest)) return latest;
+                await Task.Delay(20);
+            }
+            throw new TimeoutException($"Timed out waiting for interrupt state; cursor={latest?.ThroughCursor}.");
+        }
+
+        try
+        {
+            Directory.CreateDirectory(root);
+            gateway = new M4LocalGateway(root, provider);
+            producer = gateway.RunProducerAsync(stop.Token);
+            var created = await ExecuteAsync(gateway, Guid.NewGuid(), new M4LocalRequest("thread.create"));
+            var key = created.Snapshot!.ThreadKey;
+            const string prompt = "Stop this local turn while its next chunk is held.";
+            var submitted = await ExecuteAsync(gateway, Guid.NewGuid(),
+                new M4LocalRequest("turn.send", key, Prompt: prompt));
+            var nativeTurnId = submitted.Submission!.NativeTurnId;
+            await secondChunkStarted.Task.WaitAsync(TimeSpan.FromSeconds(12));
+            var beforeInterrupt = await ExecuteAsync(gateway, Guid.NewGuid(), new M4LocalRequest("thread.get", key));
+            var cursorBeforeInterrupt = beforeInterrupt.Snapshot!.ThroughCursor;
+
+            var staleTurn = await ExecuteAsync(gateway, Guid.NewGuid(),
+                new M4LocalRequest("turn.interrupt", key, "stale-native-turn"));
+            var afterStaleTurn = await ExecuteAsync(gateway, Guid.NewGuid(), new M4LocalRequest("thread.get", key));
+            var missingTurnId = await ExecuteAsync(gateway, Guid.NewGuid(),
+                new M4LocalRequest("turn.interrupt", ThreadKey: key));
+            var missingArguments = await ExecuteAsync(gateway, Guid.NewGuid(), new M4LocalRequest("turn.interrupt"));
+            var extraArgument = await ExecuteAsync(gateway, Guid.NewGuid(),
+                new M4LocalRequest("turn.interrupt", key, nativeTurnId, Prompt: "not accepted"));
+            var foreignThread = await ExecuteAsync(gateway, Guid.NewGuid(),
+                new M4LocalRequest("turn.interrupt", new M4ThreadKey("env-foreign", key.LocalThreadId), nativeTurnId));
+            var unknownThread = await ExecuteAsync(gateway, Guid.NewGuid(),
+                new M4LocalRequest("turn.interrupt", new M4ThreadKey(key.EnvironmentId, "missing-thread"), nativeTurnId));
+            check(staleTurn.Status == "stale_target" && staleTurn.ReasonCode == "stale_fence" &&
+                afterStaleTurn.Snapshot?.ThroughCursor == cursorBeforeInterrupt &&
+                afterStaleTurn.Snapshot.ActiveNativeTurnId == nativeTurnId &&
+                afterStaleTurn.Snapshot.Projection == beforeInterrupt.Snapshot.Projection &&
+                missingTurnId is { Status: "invalid_request", ReasonCode: "invalid_arguments" } &&
+                missingArguments is { Status: "invalid_request", ReasonCode: "invalid_arguments" } &&
+                extraArgument is { Status: "invalid_request", ReasonCode: "unexpected_argument" } &&
+                foreignThread.Status == "thread_not_found" && unknownThread.Status == "thread_not_found",
+                "m4-local interrupt rejects stale, malformed, foreign, and unknown targets without changing thread state");
+
+            var interruptId = Guid.NewGuid();
+            var interrupted = await ExecuteAsync(gateway, interruptId,
+                new M4LocalRequest("turn.interrupt", key, nativeTurnId));
+            releaseSecondChunk.TrySetResult();
+            await secondChunkReturned.Task.WaitAsync(TimeSpan.FromSeconds(12));
+            var stopped = await WaitForSnapshotAsync(gateway, key, snapshot =>
+                snapshot.ActiveNativeTurnId == null && snapshot.Events.Any(item =>
+                    item.EventKind == "recovery_decision_requested" && item.NativeTurnId == nativeTurnId));
+            await Task.Delay(150);
+            var stoppedAgain = await ExecuteAsync(gateway, Guid.NewGuid(), new M4LocalRequest("thread.get", key));
+            var pollAfterDelta = await ExecuteAsync(gateway, Guid.NewGuid(), new M4LocalRequest("turn.poll", key,
+                nativeTurnId, AfterSequence: cursorBeforeInterrupt, PageSize: 8));
+            var terminalPoll = await ExecuteAsync(gateway, Guid.NewGuid(), new M4LocalRequest("turn.poll", key,
+                nativeTurnId, AfterSequence: stopped.ThroughCursor, PageSize: 8));
+            var staleAfterStop = await ExecuteAsync(gateway, Guid.NewGuid(),
+                new M4LocalRequest("turn.interrupt", key, nativeTurnId));
+            check(interrupted is { Success: true, Status: "ok", Projection.Group: M4ThreadGroup.NeedsAttention,
+                    Projection.AttentionReason: M4AttentionReason.RecoveryDecision,
+                    Projection.ActiveWorkRunning: false } &&
+                interrupted.Receipt is { Outcome: M4CommandOutcome.Applied, ReasonCode: "stopped", ReasonDetail: "Stopped" } &&
+                stopped.PendingDecision is { Kind: "recovery_decision", Summary: "Stopped" } &&
+                stopped.Projection.Group == M4ThreadGroup.NeedsAttention && stopped.Projection.AttentionReason == M4AttentionReason.RecoveryDecision &&
+                stopped.Events.Count(item => item.EventKind == "turn_delta") == 1 &&
+                stoppedAgain.Snapshot?.ThroughCursor == stopped.ThroughCursor &&
+                stopped.ActiveSegment.NativeTurnId == null &&
+                stoppedAgain.Snapshot.Events.All(item => item.EventKind != "root_completed") &&
+                Volatile.Read(ref providerCallsAfterSecondChunk) == 0 &&
+                pollAfterDelta.Poll is { Done: true } && pollAfterDelta.Poll.Events.All(item => item.EventKind != "turn_delta") &&
+                terminalPoll.Poll is { Done: true, Events.Length: 0 } && staleAfterStop.Status == "stale_target",
+                "m4-local interrupt stops provider output, exposes Stopped attention and ends polling without normal completion");
+
+            var originalCursor = stopped.ThroughCursor;
+            var originalReceiptId = interrupted.Receipt!.ReceiptId;
+            var originalReceiptTime = interrupted.Receipt.AppliedAt;
+            await stop.CancelAsync();
+            try { await producer; }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+            producer = null;
+            gateway.Dispose();
+            gateway = null;
+
+            using var reloaded = new M4LocalGateway(root, provider);
+            var replay = await reloaded.ExecuteAsync(interruptId, new M4LocalRequest("turn.interrupt", key, nativeTurnId), default);
+            var afterReplay = await reloaded.ExecuteAsync(Guid.NewGuid(), new M4LocalRequest("thread.get", key), default);
+            var reusedId = await reloaded.ExecuteAsync(interruptId,
+                new M4LocalRequest("turn.interrupt", key, "different-native-turn"), default);
+            check(replay is { Success: true, Status: "ok", Receipt.Outcome: M4CommandOutcome.Replayed,
+                    Receipt.Deduplicated: true, Receipt.EffectApplied: false,
+                    Receipt.ReasonCode: "stopped", Receipt.ReasonDetail: "Stopped" } &&
+                replay.Receipt.ReceiptId == originalReceiptId && replay.Receipt.AppliedAt == originalReceiptTime &&
+                afterReplay.Snapshot?.ThroughCursor == originalCursor &&
+                afterReplay.Snapshot?.ActiveNativeTurnId == null &&
+                reusedId is { Status: "invalid_request", ReasonCode: "command_id_reused" },
+                "m4-local interrupt retry after reload returns the durable receipt without applying a second effect");
+        }
+        finally
+        {
+            releaseSecondChunk.TrySetResult();
+            if (producer != null)
+            {
+                await stop.CancelAsync();
+                try { await producer; }
+                catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+            }
+            gateway?.Dispose();
+            stop.Dispose();
+            try { Directory.Delete(root, recursive: true); } catch { }
         }
     }
 
@@ -350,10 +500,19 @@ internal static class M4LocalGatewayContracts
 
             var invalidPage = await M4Async(Guid.NewGuid(), new M4LocalRequest("turn.poll", key,
                 submission.NativeTurnId, AfterSequence: 0, PageSize: 0));
+            var unknownPipeArgument = await SendRawM4Async(pipe, Guid.NewGuid(), new
+            {
+                Operation = "turn.interrupt",
+                ThreadKey = key,
+                NativeTurnId = submission.NativeTurnId,
+                Unrecognized = "reject me"
+            });
             var foreign = await M4Async(Guid.NewGuid(), new M4LocalRequest("thread.get",
                 new M4ThreadKey("env-not-local", key.LocalThreadId)));
-            check(!invalidPage.Success && invalidPage.ReasonCode == "invalid_arguments" && foreign.Status == "thread_not_found",
-                "m4-local validates bounded page sizes and scopes reads to its synthetic environment");
+            check(!invalidPage.Success && invalidPage.ReasonCode == "invalid_arguments" &&
+                unknownPipeArgument.M4 is { Status: "invalid_request", ReasonCode: "unexpected_argument" } &&
+                foreign.Status == "thread_not_found",
+                "m4-local validates bounded cursors and arguments and scopes reads to its synthetic environment");
 
             var other = await M4Async(Guid.NewGuid(), new M4LocalRequest("thread.create"));
             var wrongTurn = await M4Async(Guid.NewGuid(), new M4LocalRequest("turn.poll", other.Snapshot!.ThreadKey,
@@ -497,6 +656,39 @@ internal static class M4LocalGatewayContracts
             foreach (var gate in stepGates) gate.Dispose();
             stop.Dispose();
             try { Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
+
+    private static async Task<Reply> SendRawM4Async(string pipeName, Guid commandId, object request)
+    {
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(5);
+        NamedPipeClientStream pipe;
+        while (true)
+        {
+            pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+            try
+            {
+                await pipe.ConnectAsync(500);
+                break;
+            }
+            catch (Exception error) when (error is IOException or TimeoutException)
+            {
+                await pipe.DisposeAsync();
+                if (DateTimeOffset.UtcNow >= deadline) throw;
+                await Task.Delay(50);
+            }
+        }
+
+        await using (pipe)
+        {
+            using var reader = new StreamReader(pipe, leaveOpen: true);
+            await using var writer = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true };
+            var command = $"{{\"Id\":\"{commandId:D}\",\"Text\":\"\",\"M4\":{JsonSerializer.Serialize(request)}}}";
+            await writer.WriteLineAsync(command);
+            var line = await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5))
+                ?? throw new IOException("Coordinator closed without an interrupt reply.");
+            return JsonSerializer.Deserialize<Reply>(line)
+                ?? throw new InvalidDataException("The local gateway returned an empty pipe reply.");
         }
     }
 }

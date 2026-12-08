@@ -1,125 +1,24 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { once } from "node:events";
-import { createServer } from "node:http";
-import { createServer as createNetServer } from "node:net";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import {
+  cleanupBrowser,
+  connectBrowser,
+  startBrowser,
+  startStaticServer,
+  unusedPort,
+  waitFor,
+} from "./harness/cdp-harness.mjs";
+import { resolveBrowserExecutable } from "./browser-test-support.mjs";
+import { M4GatewayError, M4LocalGatewayClient } from "../js/local-gateway/client.js";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const desktopUiRoot = path.resolve(testDir, "..");
-const browserExe = process.env.C1_BROWSER_PATH || "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
-const browserArgs = process.env.C1_BROWSER_NO_SANDBOX === "1" ? ["--no-sandbox"] : [];
-
-function mimeType(filePath) {
-  if (filePath.endsWith(".html")) return "text/html; charset=utf-8";
-  if (filePath.endsWith(".css")) return "text/css; charset=utf-8";
-  if (filePath.endsWith(".js") || filePath.endsWith(".mjs")) return "text/javascript; charset=utf-8";
-  if (filePath.endsWith(".json")) return "application/json; charset=utf-8";
-  return "application/octet-stream";
-}
-
-async function unusedPort() {
-  const server = createNetServer();
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const port = server.address().port;
-  await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
-  return port;
-}
-
-async function serveUi() {
-  const server = createServer(async (request, response) => {
-    try {
-      const url = new URL(request.url ?? "/", "http://127.0.0.1");
-      const relative = decodeURIComponent(url.pathname).replace(/^\/+/, "") || "index.html";
-      const file = path.resolve(desktopUiRoot, relative);
-      if (file !== desktopUiRoot && !file.startsWith(`${desktopUiRoot}${path.sep}`)) {
-        response.writeHead(403).end("Forbidden");
-        return;
-      }
-      const body = await readFile(file);
-      response.writeHead(200, { "Content-Type": mimeType(file), "Cache-Control": "no-store" });
-      response.end(body);
-    } catch {
-      if (!response.headersSent) response.writeHead(404);
-      response.end("Not found");
-    }
-  });
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  return { server, port: server.address().port };
-}
-
-async function waitFor(predicate, label, timeoutMs = 15000) {
-  const deadline = Date.now() + timeoutMs;
-  let lastError;
-  while (Date.now() < deadline) {
-    try {
-      const result = await predicate();
-      if (result) return result;
-    } catch (error) { lastError = error; }
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  throw new Error(`Timed out waiting for ${label}${lastError ? `: ${lastError.message}` : ""}`);
-}
-
-function makeCdp(url) {
-  const socket = new WebSocket(url);
-  const pending = new Map();
-  let serial = 0;
-  socket.addEventListener("message", (event) => {
-    const message = JSON.parse(String(event.data));
-    if (message.id === undefined) return;
-    const call = pending.get(message.id);
-    if (!call) return;
-    pending.delete(message.id);
-    clearTimeout(call.timer);
-    if (message.error) call.reject(new Error(message.error.message));
-    else call.resolve(message.result ?? {});
-  });
-  return {
-    socket,
-    async connect() {
-      if (socket.readyState === WebSocket.OPEN) return;
-      await new Promise((resolve, reject) => {
-        socket.addEventListener("open", resolve, { once: true });
-        socket.addEventListener("error", reject, { once: true });
-      });
-    },
-    send(method, params = {}) {
-      const id = ++serial;
-      return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => { pending.delete(id); reject(new Error(`CDP timeout: ${method}`)); }, 10000);
-        pending.set(id, { resolve, reject, timer });
-        socket.send(JSON.stringify({ id, method, params }));
-      });
-    },
-    close() { socket.close(); },
-  };
-}
-
-async function attachBrowser(process, port) {
-  let spawnError;
-  process.once("error", (error) => { spawnError = error; });
-  await waitFor(async () => {
-    if (spawnError) throw spawnError;
-    if (process.exitCode !== null || process.signalCode !== null) throw new Error("Browser exited before DevTools started.");
-    const response = await fetch(`http://127.0.0.1:${port}/json/list`);
-    return response.ok ? response.json() : false;
-  }, "browser DevTools target");
-  const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-  const target = targets.find((item) => item.type === "page");
-  assert.ok(target?.webSocketDebuggerUrl, "browser exposes a page target");
-  const cdp = makeCdp(target.webSocketDebuggerUrl);
-  await cdp.connect();
-  await cdp.send("Page.enable");
-  await cdp.send("Runtime.enable");
-  return cdp;
-}
+const browserExe = await resolveBrowserExecutable();
+const extraBrowserArgs = process.env.C1_BROWSER_NO_SANDBOX === "1" ? ["--no-sandbox"] : [];
 
 async function evaluate(cdp, expression) {
   const response = await cdp.send("Runtime.evaluate", {
@@ -127,19 +26,6 @@ async function evaluate(cdp, expression) {
   });
   if (response.exceptionDetails) throw new Error(response.exceptionDetails.exception?.description ?? "Browser evaluation failed");
   return response.result?.value;
-}
-
-async function cleanup(browser, cdp, server, profile) {
-  if (browser && browser.exitCode === null && browser.signalCode === null) {
-    if (cdp?.socket.readyState === WebSocket.OPEN) {
-      cdp.socket.send(JSON.stringify({ id: 999999, method: "Browser.close" }));
-      try { await once(browser, "exit", { signal: AbortSignal.timeout(3000) }); } catch { /* terminate below */ }
-    }
-    if (browser.exitCode === null && browser.signalCode === null) browser.kill("SIGKILL");
-  }
-  cdp?.close();
-  await new Promise((resolve) => { server.closeAllConnections(); server.close(() => resolve()); });
-  await rm(profile, { recursive: true, force: true, maxRetries: 4, retryDelay: 250 });
 }
 
 const host = {
@@ -264,18 +150,14 @@ function listResult(settled) {
 }
 
 test("local gateway drives create, streamed review, settle acknowledgement, and reload recovery", async (t) => {
-  if (process.platform !== "win32" && !process.env.C1_BROWSER_PATH) assert.fail("Set C1_BROWSER_PATH to the installed headless browser.");
-  const { server, port } = await serveUi();
+  const { server, port } = await startStaticServer(desktopUiRoot, { cacheControl: "no-store" });
   const profile = await mkdtemp(path.join(tmpdir(), "m4-local-browser-"));
   const debugPort = await unusedPort();
-  const browser = spawn(browserExe, [
-    ...browserArgs, "--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions",
-    `--remote-debugging-port=${debugPort}`, `--user-data-dir=${profile}`, "about:blank",
-  ], { stdio: "ignore", windowsHide: true });
+  const browser = startBrowser(browserExe, debugPort, profile, "about:blank", extraBrowserArgs);
   let cdp;
-  t.after(() => cleanup(browser, cdp, server, profile));
+  t.after(() => cleanupBrowser(browser, cdp, server, profile));
 
-  cdp = await attachBrowser(browser, debugPort);
+  cdp = await connectBrowser(browser, debugPort);
   const stub = `(() => {
     const listeners = new Set();
     const dispatch = (data) => { for (const listener of listeners) listener({ data }); };
@@ -408,7 +290,28 @@ test("local gateway drives create, streamed review, settle acknowledgement, and 
   }, projection: settledProjection });
   await waitFor(() => run("window.__ch.store.threadsById.get(window.__ch.store.selectedKey).lifecycle === 'settled'"), "settlement acknowledgement");
   assert.equal(await run("document.querySelector('#count-settled').textContent"), "1");
-  assert.ok((await outbox()).some((message) => message.type === "theme" && message.theme), "theme is posted to the bridge");
+  const assertValidThemePayload = (message, expectedSession) => {
+    assert.equal(message.theme, undefined, "legacy malformed theme property must not be sent");
+    assert.ok(["system", "light", "dark"].includes(message.appearance), `unexpected appearance: ${message.appearance}`);
+    assert.ok(["light", "dark"].includes(message.effectiveTheme), `unexpected effectiveTheme: ${message.effectiveTheme}`);
+    assert.equal(message.bridgeSession, expectedSession);
+    assert.deepEqual(
+      Object.keys(message.colors ?? {}).sort(),
+      ["accent", "border", "canvas", "secondaryText", "surface", "text"],
+    );
+    for (const [key, value] of Object.entries(message.colors)) {
+      assert.match(value, /^#[0-9a-f]{6}$/i, `color ${key} must be #RRGGBB`);
+    }
+  };
+  const initialThemeMessages = (await outbox()).filter((message) => message.type === "theme");
+  assert.equal(initialThemeMessages.length, 1, "exactly one valid theme message is sent on initial connect");
+  assertValidThemePayload(initialThemeMessages[0], "session-one");
+  await run("window.__ch.applyTheme('dark')");
+  const afterToggleThemeMessages = (await outbox()).filter((message) => message.type === "theme");
+  assert.equal(afterToggleThemeMessages.length, 2, "toggling theme emits one additional theme message");
+  assertValidThemePayload(afterToggleThemeMessages[1], "session-one");
+  assert.equal(afterToggleThemeMessages[1].appearance, "dark");
+  assert.equal(afterToggleThemeMessages[1].effectiveTheme, "dark");
 
   // Deliver an old-page poll callback after reload under a new bridge session.
   await run("localStorage.setItem('m4-test-session', 'session-two')");
@@ -439,4 +342,190 @@ test("local gateway drives create, streamed review, settle acknowledgement, and 
   assert.equal(recovered.staleCreated, null, "late response from the detached bridge session cannot create a row");
   assert.equal(await run("window.__ch.store.threadsById.get(window.__ch.store.selectedKey).appliedSequences.size"), 5,
     "snapshot reload applies each persisted event sequence once");
+  const reloadedThemeMessages = (await outbox()).filter((message) => message.type === "theme");
+  assert.equal(reloadedThemeMessages.length, 1, "exactly one valid theme message is sent after reload");
+  assertValidThemePayload(reloadedThemeMessages[0], "session-two");
+});
+
+test("M4LocalGatewayClient dispatches turn.interrupt as m4.interrupt and surfaces accepted or refused replies", async () => {
+  const listeners = new Set();
+  const sent = [];
+  const webview = {
+    postMessage(message) { sent.push(message); },
+    addEventListener(type, listener) { if (type === "message") listeners.add(listener); },
+    removeEventListener(type, listener) { if (type === "message") listeners.delete(listener); },
+  };
+  const dispatch = (data) => { for (const listener of listeners) listener({ data }); };
+
+  const client = new M4LocalGatewayClient(webview);
+  dispatch({ type: "hello-ack", bridgeSession: "session-unit" });
+  await client.ready;
+
+  const acceptedPromise = client.request("turn.interrupt", { threadKey, nativeTurnId });
+  assert.equal(sent.length, 1);
+  const firstMsg = sent[0];
+  assert.equal(firstMsg.type, "m4.interrupt");
+  assert.equal(firstMsg.operation, "turn.interrupt");
+  assert.equal(firstMsg.bridgeSession, "session-unit");
+  assert.deepEqual(firstMsg.threadKey, threadKey);
+  assert.equal(firstMsg.nativeTurnId, nativeTurnId);
+  assert.ok(firstMsg.requestId);
+  assert.equal(typeof firstMsg.sentAt, "number");
+
+  dispatch({
+    type: "m4-ack",
+    requestId: firstMsg.requestId,
+    operation: "turn.interrupt",
+    bridgeSession: "session-unit",
+    result: { success: true, status: "ok", reason: "Stop acknowledged." },
+  });
+  const accepted = await acceptedPromise;
+  assert.equal(accepted.success, true);
+  assert.equal(accepted.status, "ok");
+
+  const refusedPromise = client.request("turn.interrupt", { threadKey, nativeTurnId });
+  assert.equal(sent.length, 2);
+  const secondMsg = sent[1];
+  dispatch({
+    type: "m4-ack",
+    requestId: secondMsg.requestId,
+    operation: "turn.interrupt",
+    bridgeSession: "session-unit",
+    result: {
+      success: false,
+      status: "unknown_operation",
+      reason: "The requested M4 operation is not supported.",
+    },
+  });
+  await assert.rejects(
+    refusedPromise,
+    (error) => error instanceof M4GatewayError && error.uncertain === false && error.result?.status === "unknown_operation",
+  );
+  client.dispose();
+});
+
+test("live-mode Stop button dispatches m4.interrupt and handles refusal and acceptance cleanly", async (t) => {
+  const { server, port } = await startStaticServer(desktopUiRoot, { cacheControl: "no-store" });
+  const profile = await mkdtemp(path.join(tmpdir(), "m4-local-stop-"));
+  const debugPort = await unusedPort();
+  const browser = startBrowser(browserExe, debugPort, profile, "about:blank", extraBrowserArgs);
+  let cdp;
+  t.after(() => cleanupBrowser(browser, cdp, server, profile));
+
+  cdp = await connectBrowser(browser, debugPort);
+  const stub = `(() => {
+    const listeners = new Set();
+    const dispatch = (data) => { for (const listener of listeners) listener({ data }); };
+    window.__m4Outbox = [];
+    window.__m4Dispatch = dispatch;
+    const webview = {
+      postMessage(message) {
+        window.__m4Outbox.push(message);
+        if (message.type === "hello") setTimeout(() => dispatch({ type: "hello-ack", bridgeSession: "session-stop" }), 0);
+      },
+      addEventListener(type, listener) { if (type === "message") listeners.add(listener); },
+      removeEventListener(type, listener) { if (type === "message") listeners.delete(listener); },
+    };
+    try { window.chrome = { ...(window.chrome || {}), webview }; } catch { }
+    if (!window.chrome?.webview) Object.defineProperty(window.chrome, "webview", { value: webview, configurable: true });
+  })()`;
+  await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: stub });
+  await cdp.send("Page.navigate", { url: `http://127.0.0.1:${port}/` });
+  const run = (expression) => evaluate(cdp, expression);
+  const outbox = () => run("window.__m4Outbox");
+  const waitOperation = async (operation, occurrence = 0) => waitFor(async () => {
+    const matches = (await outbox()).filter((message) => message.operation === operation);
+    return matches[occurrence] ?? null;
+  }, `operation ${operation} #${occurrence}`);
+  const ack = (request, result) => run(`window.__m4Dispatch(${JSON.stringify({
+    type: "m4-ack",
+    requestId: request.requestId,
+    operation: request.operation,
+    bridgeSession: request.bridgeSession,
+    result,
+  })})`);
+
+  const list = await waitOperation("thread.list");
+  const workingRow = {
+    threadKey,
+    title: "Working stop thread",
+    hostLabel: "This device",
+    route,
+    projection: projection("working"),
+    currentCursor: 1,
+    updatedAt: "2026-12-08T10:00:01Z",
+  };
+  await ack(list, {
+    success: true,
+    status: "ok",
+    host,
+    route,
+    sidebar: { needsAttention: [], working: [workingRow], settled: [] },
+  });
+  const get = await waitOperation("thread.get");
+  await ack(get, {
+    success: true,
+    status: "ok",
+    host,
+    route,
+    snapshot: {
+      threadKey,
+      title: "Working stop thread",
+      hostLabel: "This device",
+      route,
+      projection: projection("working"),
+      activeNativeTurnId: nativeTurnId,
+      latestRootCompletionId: null,
+      latestCompletionId: null,
+      pendingDecision: null,
+      pendingSettlement: null,
+      events: [],
+      nextCursor: 1,
+    },
+  });
+
+  await waitFor(() => run(`(() => {
+    const progress = document.querySelector('#progress-line');
+    const stop = document.querySelector('#stop-btn');
+    const key = window.__ch?.store?.selectedKey;
+    const thread = key ? window.__ch.store.threadsById.get(key) : null;
+    if (thread && !thread.activeNativeTurnId) thread.activeNativeTurnId = ${JSON.stringify(nativeTurnId)};
+    return Boolean(progress && !progress.hidden && stop && !stop.hidden && !stop.disabled);
+  })()`), "visible enabled Stop button in live mode");
+
+  await run("document.querySelector('#stop-btn').click()");
+  const interrupt1 = await waitOperation("turn.interrupt", 0);
+  assert.equal(interrupt1.type, "m4.interrupt");
+  assert.equal(interrupt1.operation, "turn.interrupt");
+  assert.equal(interrupt1.bridgeSession, "session-stop");
+  assert.deepEqual(interrupt1.threadKey, threadKey);
+  assert.equal(interrupt1.nativeTurnId, nativeTurnId);
+  assert.ok(interrupt1.requestId);
+
+  const refusalReason = "The requested M4 operation is not supported.";
+  await ack(interrupt1, {
+    success: false,
+    status: "unknown_operation",
+    reason: refusalReason,
+  });
+  await waitFor(() => run(`Array.from(document.querySelectorAll('.toast')).some((node) => node.textContent.includes(${JSON.stringify(refusalReason)}))`),
+    "coordinator refusal toast");
+  assert.equal(await run("window.__ch.store.gatewayUnavailable"), false, "protocol refusal does not mark gateway unavailable");
+  assert.equal(await run("document.querySelector('#connection-banner').hidden"), true, "protocol refusal does not show reconnect banner");
+
+  await run("document.querySelector('#stop-btn').click()");
+  const interrupt2 = await waitOperation("turn.interrupt", 1);
+  await ack(interrupt2, {
+    success: true,
+    status: "ok",
+    projection: projection("needs_attention", { attentionReason: "decision" }),
+  });
+  await waitFor(() => run("window.__ch.store.threadsById.get(window.__ch.store.selectedKey)?.lifecycle === 'attention'"),
+    "attention lifecycle after accepted stop");
+  assert.equal(await run("document.querySelector('#progress-line').hidden"), true, "progress line hides once stopped");
+  assert.equal(
+    await run("Array.from(document.querySelectorAll('.toast')).some((node) => node.textContent.includes('Stop acknowledged by the local host.'))"),
+    true,
+    "accepted stop surfaces acknowledgement toast",
+  );
 });
