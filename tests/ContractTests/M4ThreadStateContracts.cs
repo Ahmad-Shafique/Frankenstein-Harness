@@ -68,7 +68,7 @@ internal static class M4ThreadStateContracts
         }
     }
 
-    private static void VerifyAtomicJsonFile(string directory, Action<bool, string> check)
+    internal static void VerifyAtomicJsonFile(string directory, Action<bool, string> check)
     {
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, "document.json");
@@ -80,7 +80,7 @@ internal static class M4ThreadStateContracts
             "b1 atomic JSON file round-trips valid JSON and leaves no temporary file");
     }
 
-    private static void VerifyLegacyActiveAndArchiveMigration(string root, Action<bool, string> check)
+    internal static void VerifyLegacyActiveAndArchiveMigration(string root, Action<bool, string> check)
     {
         // Part A: 2 archived runs + 1 active running run.
         var journalDir = Path.Combine(root, "active-running");
@@ -179,7 +179,7 @@ internal static class M4ThreadStateContracts
             "b1 active completed legacy run preserves one pending review across restart while archives stay settled");
     }
 
-    private static void VerifyInterruptedMigrationRetry(string root, Action<bool, string> check)
+    internal static void VerifyInterruptedMigrationRetry(string root, Action<bool, string> check)
     {
         var sourceDir = Path.Combine(root, "source");
         SeedLegacyJournal(sourceDir, completeActiveRun: true);
@@ -241,7 +241,7 @@ internal static class M4ThreadStateContracts
             "b1 retried migration converges byte-for-byte to clean migration with zero duplicate threads or reviews");
     }
 
-    private static void VerifyConcurrentThreadsAndIsolation(string root, Action<bool, string> check)
+    internal static void VerifyConcurrentThreadsAndIsolation(string root, Action<bool, string> check)
     {
         var t0 = new DateTimeOffset(2026, 12, 4, 16, 0, 0, TimeSpan.Zero);
         var store = new M4ThreadStore(root, EnvStudio, OwnerAccount);
@@ -322,7 +322,7 @@ internal static class M4ThreadStateContracts
             "b1 revoked viewer is refused sidebar access");
     }
 
-    private static void VerifyUpstreamAutoSettleHoldAndPersistence(string root, Action<bool, string> check)
+    internal static void VerifyUpstreamAutoSettleHoldAndPersistence(string root, Action<bool, string> check)
     {
         var t0 = new DateTimeOffset(2026, 12, 4, 17, 0, 0, TimeSpan.Zero);
         var key = new M4ThreadKey(EnvStudio, "thread-hold");
@@ -369,7 +369,7 @@ internal static class M4ThreadStateContracts
             "b1 explicit mark_reviewed_and_settle releases pending-review hold cleanly");
     }
 
-    private static void VerifyApprovalSurvivesSettlingDistinctResult(string root, Action<bool, string> check)
+    internal static void VerifyApprovalSurvivesSettlingDistinctResult(string root, Action<bool, string> check)
     {
         var t0 = new DateTimeOffset(2026, 12, 4, 18, 0, 0, TimeSpan.Zero);
         var key = new M4ThreadKey(EnvStudio, "thread-approval-survives");
@@ -423,7 +423,7 @@ internal static class M4ThreadStateContracts
             "b1 denying a decision keeps the denial visible in needs_attention for review");
     }
 
-    private static void VerifyAuthorizationDenialsUndoExpiryAndClientBinding(string root, Action<bool, string> check)
+    internal static void VerifyAuthorizationDenialsUndoExpiryAndClientBinding(string root, Action<bool, string> check)
     {
         var t0 = new DateTimeOffset(2026, 12, 4, 18, 30, 0, TimeSpan.Zero);
         var key = new M4ThreadKey(EnvStudio, "thread-denial-expiry");
@@ -493,9 +493,11 @@ internal static class M4ThreadStateContracts
             "b1 a viewer token cannot dispatch as another ClientId and the denial exposes no environment or thread state");
     }
 
-    private static void VerifyK0ReviewVectorsAgainstRealCoordinator(string root, string fixtureRoot, Action<bool, string> check)
+    internal static void VerifyK0ReviewVectorsAgainstRealCoordinator(string root, string fixtureRoot,
+        Action<bool, string> check, string? selectedCase = null)
     {
-        foreach (var caseName in new[] { "active", "completion", "stale", "duplicate", "denied" })
+        foreach (var caseName in new[] { "active", "completion", "stale", "duplicate", "denied" }
+                     .Where(name => selectedCase == null || name == selectedCase))
         {
             var path = Path.Combine(fixtureRoot, "review", $"{caseName}.json");
             var fixture = M4ContractJson.Deserialize<M4ContractFixture<M4ReviewScenarioInput, M4ReviewExpectation>>(
@@ -566,9 +568,11 @@ internal static class M4ThreadStateContracts
         }
     }
 
-    private static void VerifyK0IdempotencyVectorsAgainstRealCoordinator(string root, string fixtureRoot, Action<bool, string> check)
+    internal static void VerifyK0IdempotencyVectorsAgainstRealCoordinator(string root, string fixtureRoot,
+        Action<bool, string> check, string? selectedCase = null)
     {
-        foreach (var caseName in new[] { "active", "completion", "stale", "duplicate", "denied" })
+        foreach (var caseName in new[] { "active", "completion", "stale", "duplicate", "denied" }
+                     .Where(name => selectedCase == null || name == selectedCase))
         {
             var path = Path.Combine(fixtureRoot, "idempotency", $"{caseName}.json");
             var fixture = M4ContractJson.Deserialize<M4ContractFixture<M4IdempotencyScenarioInput, M4IdempotencyExpectation>>(
@@ -581,21 +585,18 @@ internal static class M4ThreadStateContracts
             var store = new M4ThreadStore(caseDir, cmd.ThreadKey.EnvironmentId, input.HostOwnerAccountId);
             var coord = new M4ThreadCoordinator(store, () => cmd.IssuedAt);
 
-            // Seed the minimal pre-state implied by the fixture's receipt semantics. K0 idempotency
-            // fixtures describe the expected receipt (and resulting group) but not full review state;
-            // the persisted projector derives the sidebar group from rich state, so seed exactly what
-            // the command's fence/dedup path needs: a pending decision only when this command resolves
-            // it, no pending decision when the fence must reject, and no unreviewed completion unless
-            // the expected post-group is Settled.
-            var fenceRejected = cmd.ExpectedDecisionId != null &&
-                !string.Equals(cmd.ExpectedDecisionId, input.CurrentPendingDecisionId, StringComparison.Ordinal);
-            var approvals = fenceRejected
-                ? Array.Empty<string>()
-                : input.CurrentPendingDecisionId == null ? Array.Empty<string>() : new[] { input.CurrentPendingDecisionId };
+            // The input contains a simplified current group and the live pending decision, while the
+            // persisted projector derives its own group from the actual pending-decision record.
+            // In particular, the stale vector says currentGroup=Working but names dec-0007 as live
+            // and sends a delayed command for dec-0005. Seed the live decision; never infer pre-state
+            // from the expected post-command group.
+            var approvals = input.CurrentPendingDecisionId is { } currentDecision
+                ? new[] { currentDecision }
+                : Array.Empty<string>();
             var seedState = new M4ThreadReviewState(
                 ThreadKey: cmd.ThreadKey,
                 HostOwnerAccountId: input.HostOwnerAccountId,
-                ActiveWorkRunning: expected.ResultingGroup == M4ThreadGroup.Working || approvals.Length > 0,
+                ActiveWorkRunning: input.CurrentGroup == M4ThreadGroup.Working || input.CurrentPendingDecisionId != null,
                 PendingApprovalIds: approvals,
                 PendingQuestionIds: [],
                 PendingRecoveryDecisionIds: [],
@@ -603,7 +604,10 @@ internal static class M4ThreadStateContracts
                 CurrentCursor: input.CurrentCursor,
                 SettledReceipts: input.SettledReceipts,
                 LatestRootCompletionId: input.CurrentLatestCompletionId,
-                ReviewedCompletionId: expected.ResultingGroup == M4ThreadGroup.Settled ? null : input.CurrentLatestCompletionId);
+                ReviewedCompletionId: input.CurrentLatestCompletionId != null &&
+                    (input.CurrentGroup != M4ThreadGroup.NeedsAttention || input.CurrentPendingDecisionId != null)
+                    ? input.CurrentLatestCompletionId
+                    : null);
 
             coord.SeedFromReviewState(seedState, title: fixture.FixtureId);
 
@@ -611,24 +615,53 @@ internal static class M4ThreadStateContracts
             var reopenedCoord = new M4ThreadCoordinator(
                 new M4ThreadStore(caseDir, cmd.ThreadKey.EnvironmentId, input.HostOwnerAccountId),
                 () => cmd.IssuedAt);
+            var beforeThread = reopenedCoord.GetThread(cmd.ThreadKey, cmd.Actor)!;
+            var beforeProjection = reopenedCoord.GetProjection(cmd.ThreadKey, cmd.Actor)!;
             var res = reopenedCoord.ExecuteCommand(cmd, receiptIdOverride: input.NextGeneratedReceiptId);
 
+            if (caseName == "stale")
+            {
+                check(input.CurrentGroup == M4ThreadGroup.Working && input.CurrentPendingDecisionId == "dec-0007" &&
+                      cmd.ExpectedDecisionId == "dec-0005" && beforeProjection.Group == M4ThreadGroup.NeedsAttention &&
+                      beforeProjection.AttentionReason == M4AttentionReason.ApprovalNeeded,
+                    "persisted stale-decision setup keeps the K0 Working input while projecting live dec-0007 as Needs attention");
+                var afterCoord = new M4ThreadCoordinator(
+                    new M4ThreadStore(caseDir, cmd.ThreadKey.EnvironmentId, input.HostOwnerAccountId),
+                    () => cmd.IssuedAt);
+                var afterThread = afterCoord.GetThread(cmd.ThreadKey, cmd.Actor)!;
+                var afterProjection = afterCoord.GetProjection(cmd.ThreadKey, cmd.Actor)!;
+                check(res.Receipt is { Outcome: M4CommandOutcome.RejectedStale, ReceiptId: "rcpt-2101-x",
+                          ReasonCode: "stale_fence", EffectApplied: false, ResultingCursor: 58,
+                          ResultingGroup: M4ThreadGroup.NeedsAttention } &&
+                      afterProjection.Group == beforeProjection.Group &&
+                      afterThread.CurrentCursor == beforeThread.CurrentCursor &&
+                      afterThread.PendingApprovalIds.SequenceEqual(["dec-0007"]) &&
+                      afterThread.SettledReceipts.SequenceEqual(beforeThread.SettledReceipts) &&
+                      afterThread.SettledReceipts.All(receipt => receipt.CommandId != cmd.CommandId),
+                    "persisted stale decision preserves the live decision, cursor and receipt ledger while returning its fenced receipt");
+            }
+
+            var expectedPersistedGroup = caseName == "stale"
+                ? M4ThreadGroup.NeedsAttention
+                : expected.ResultingGroup;
             check(res.Receipt.Outcome == expected.Outcome &&
                   res.Receipt.ReceiptId == expected.ExpectedReceiptId &&
                   res.Receipt.Deduplicated == expected.Deduplicated &&
                   res.Receipt.EffectApplied == expected.EffectApplied &&
                   (res.Receipt.Outcome == M4CommandOutcome.RejectedDenied
                       ? res.Projection == null && res.Receipt.ResultingGroup == null && res.Receipt.ResultingCursor == null
-                      : res.Receipt.ResultingGroup == expected.ResultingGroup &&
+                      : res.Receipt.ResultingGroup == expectedPersistedGroup &&
                         res.Receipt.ResultingCursor == expected.ResultingCursor) &&
                   res.Receipt.ReasonCode == expected.ReasonCode,
                 $"b1 K0 idempotency vector passes on persisted coordinator: idempotency/{caseName}");
         }
     }
 
-    private static void VerifyK0CursorVectorsAgainstRealCoordinator(string root, string fixtureRoot, Action<bool, string> check)
+    internal static void VerifyK0CursorVectorsAgainstRealCoordinator(string root, string fixtureRoot,
+        Action<bool, string> check, string? selectedCase = null)
     {
-        foreach (var caseName in new[] { "active", "completion", "stale", "duplicate", "denied" })
+        foreach (var caseName in new[] { "active", "completion", "stale", "duplicate", "denied" }
+                     .Where(name => selectedCase == null || name == selectedCase))
         {
             var path = Path.Combine(fixtureRoot, "cursor", $"{caseName}.json");
             var fixture = M4ContractJson.Deserialize<M4ContractFixture<M4CursorScenarioInput, M4CursorExpectation>>(
@@ -685,7 +718,7 @@ internal static class M4ThreadStateContracts
         }
     }
 
-    private static void VerifyPostRestartDuplicateAndStaleRace(string root, Action<bool, string> check)
+    internal static void VerifyPostRestartDuplicateAndStaleRace(string root, Action<bool, string> check)
     {
         var t0 = new DateTimeOffset(2026, 12, 4, 19, 0, 0, TimeSpan.Zero);
         var key = new M4ThreadKey(EnvStudio, "thread-race");

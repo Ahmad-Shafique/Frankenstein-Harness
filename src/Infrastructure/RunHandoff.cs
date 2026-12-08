@@ -12,6 +12,9 @@ namespace Harness.Infrastructure;
 /// slash-separated; every listed file carries its byte count and SHA-256. Inspection is read-only and
 /// grants no execution authority over the exported run.
 /// </summary>
+internal sealed record HandoffExportStage(HandoffManifest Manifest, string TargetDirectory,
+    string StagingDirectory, bool DestinationWasEmpty);
+
 public static class RunHandoff
 {
     /// <summary>Writes the bundle for the run recorded in the journal state and returns its manifest.</summary>
@@ -29,6 +32,120 @@ public static class RunHandoff
         File.WriteAllBytes(Path.Combine(targetDirectory, HandoffProtocol.ManifestFileName),
             Encoding.UTF8.GetBytes(JsonSerializer.Serialize(manifest)));
         return manifest;
+    }
+
+    /// <summary>Captures and writes a complete bundle in a unique sibling directory for later CAS promotion.</summary>
+    internal static async Task<HandoffExportStage> PrepareExportAsync(FixtureJournal.State state, string journalPath,
+        string targetDirectory, CancellationToken cancellationToken)
+    {
+        var target = Path.GetFullPath(targetDirectory);
+        var parent = Path.GetDirectoryName(target) ?? throw new IOException("Handoff target has no parent directory.");
+        Directory.CreateDirectory(parent);
+        var destinationWasEmpty = CheckDestination(target);
+        var staging = target + ".staging-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            var (manifest, redactedJournal, payloads) = await ComposeAsync(state, journalPath, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            Directory.CreateDirectory(staging);
+            var journalFile = Path.Combine(staging, HandoffProtocol.JournalDirectoryName, Path.GetFileName(journalPath));
+            Directory.CreateDirectory(Path.GetDirectoryName(journalFile)!);
+            await File.WriteAllBytesAsync(journalFile, redactedJournal, cancellationToken);
+            foreach (var (relativePath, content) in payloads)
+                await File.WriteAllBytesAsync(Path.Combine(staging, relativePath), content, cancellationToken);
+            var manifestPath = Path.Combine(staging, HandoffProtocol.ManifestFileName);
+            await File.WriteAllBytesAsync(manifestPath, Encoding.UTF8.GetBytes(JsonSerializer.Serialize(manifest)), cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            return new(manifest, target, staging, destinationWasEmpty);
+        }
+        catch
+        {
+            DiscardExportStage(staging);
+            throw;
+        }
+    }
+
+    /// <summary>Revalidates the original destination condition and promotes the completed sibling staging directory.</summary>
+    internal static HandoffManifest PromoteExport(HandoffExportStage stage)
+    {
+        var destinationIsEmpty = CheckDestination(stage.TargetDirectory);
+        if (destinationIsEmpty != stage.DestinationWasEmpty)
+            throw new IOException("Handoff target changed while the bundle was being prepared; retry with an empty target.");
+
+        if (!stage.DestinationWasEmpty)
+        {
+            Directory.Move(stage.StagingDirectory, stage.TargetDirectory);
+            return stage.Manifest;
+        }
+
+        var backup = stage.TargetDirectory + ".empty-" + Guid.NewGuid().ToString("N");
+        Directory.Move(stage.TargetDirectory, backup);
+        try
+        {
+            Directory.Move(stage.StagingDirectory, stage.TargetDirectory);
+        }
+        catch
+        {
+            if (!Directory.Exists(stage.TargetDirectory) && Directory.Exists(backup))
+                Directory.Move(backup, stage.TargetDirectory);
+            throw;
+        }
+        try { Directory.Delete(backup); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        return stage.Manifest;
+    }
+
+    internal static void DiscardExportStage(string stagingDirectory)
+    {
+        try { if (Directory.Exists(stagingDirectory)) Directory.Delete(stagingDirectory, recursive: true); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    private static bool CheckDestination(string target)
+    {
+        if (File.Exists(target)) throw new IOException($"Handoff target {target} exists and is not an empty directory.");
+        if (!Directory.Exists(target)) return false;
+        if (Directory.EnumerateFileSystemEntries(target).Any())
+            throw new IOException($"Handoff target {target} exists and is not empty.");
+        return true;
+    }
+
+    /// <summary>Builds the manifest without writing anything, so the user can preview the export asynchronously.</summary>
+    internal static async Task<HandoffManifest> PreviewAsync(FixtureJournal.State state, string journalPath,
+        CancellationToken cancellationToken) =>
+        (await ComposeAsync(state, journalPath, cancellationToken)).Manifest;
+
+    internal static async Task<HandoffReport> InspectAsync(string bundleDirectory, CancellationToken cancellationToken)
+    {
+        var manifestPath = Path.Combine(bundleDirectory, HandoffProtocol.ManifestFileName);
+        if (!File.Exists(manifestPath))
+            throw new FileNotFoundException($"Handoff manifest not found at {Path.GetFullPath(manifestPath)}.");
+        var manifest = JsonSerializer.Deserialize<HandoffManifest>(await File.ReadAllBytesAsync(manifestPath, cancellationToken))
+            ?? throw new InvalidDataException("The handoff manifest is empty.");
+        if (manifest.Protocol != HandoffProtocol.Version)
+            throw new InvalidDataException($"Unsupported handoff protocol '{manifest.Protocol}'; this reader reads {HandoffProtocol.Version}.");
+        var damage = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var file in manifest.Files ?? [])
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!IsSafeRelativePath(file.Path)) { damage.Add($"unsafe path: {file.Path}"); continue; }
+            if (!seen.Add(file.Path)) { damage.Add($"duplicate path: {file.Path}"); continue; }
+            var full = Path.Combine(bundleDirectory, file.Path);
+            if (!File.Exists(full)) { damage.Add($"missing: {file.Path}"); continue; }
+            var content = await File.ReadAllBytesAsync(full, cancellationToken);
+            var actualSha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(content));
+            if (file.Bytes != content.Length || file.Sha256 != actualSha) damage.Add($"modified: {file.Path}");
+        }
+        foreach (var artifact in manifest.Artifacts ?? [])
+            if (!(manifest.Files ?? []).Any(file => file.Path == artifact.Path && file.Bytes == artifact.Bytes && file.Sha256 == artifact.Sha256))
+                damage.Add($"artifact manifest mismatch: {artifact.Path}");
+        return new HandoffReport(manifest.RunId, manifest.Goal, manifest.Lifecycle, manifest.IntegrationRef,
+            manifest.TestedCommit, manifest.IntegratedCommit, manifest.Criteria ?? [], manifest.WorkerOutcomes ?? [],
+            manifest.Blockers ?? [], manifest.ResumeStep, manifest.Artifacts ?? [],
+            HashesVerified: damage.Count == 0, Damage: damage.ToArray(), ExportedAt: manifest.ExportedAt);
     }
 
     /// <summary>Builds the manifest without writing anything, so the user can preview the export.</summary>
@@ -75,6 +192,88 @@ public static class RunHandoff
     /// Builds the full manifest plus the exact bytes to write: the redacted journal snapshot and each
     /// artifact payload. Hashes are computed over these bytes, so what is verified matches what ships.
     /// </summary>
+    private static async Task<(HandoffManifest Manifest, byte[] RedactedJournal, (string RelativePath, byte[] Content)[] Payloads)>
+        ComposeAsync(FixtureJournal.State state, string journalPath, CancellationToken cancellationToken)
+    {
+        var run = state.Run ?? throw new InvalidOperationException("Handoff export requires a run.");
+        var verdicts = (state.Verdicts ?? []).Where(entry => entry.RunId == run.Id).ToArray();
+        var latest = verdicts.Length > 0 ? verdicts[^1] : null;
+        var criteria = (state.Plan ?? []).Select(task => task.Acceptance)
+            .Where(acceptance => !string.IsNullOrWhiteSpace(acceptance)).Distinct(StringComparer.Ordinal)
+            .Select(acceptance =>
+            {
+                var citation = latest?.Citations.LastOrDefault(entry => entry.Criterion == acceptance);
+                return new HandoffCriterion(acceptance, citation != null ? latest!.Verdict : null,
+                    citation?.Commit, citation == null ? [] : [citation.Evidence]);
+            }).ToArray();
+        var publications = state.TaskPublications ?? [];
+        var outcomes = new List<HandoffWorkerOutcome>();
+        foreach (var candidate in (state.WorkerCandidates ?? []).GroupBy(item => item.Task, StringComparer.Ordinal)
+                     .Select(group => group.Last()))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var (changes, note) = await ProbeUncommittedWorkAsync(candidate.Base, candidate.Worktree, cancellationToken);
+            outcomes.Add(new HandoffWorkerOutcome(candidate.Task, candidate.Base, candidate.Commit,
+                publications.Any(publication => publication.Task == candidate.Task && publication.Published), changes, note));
+        }
+        var journalFileName = Path.GetFileName(journalPath);
+        var redactedJournal = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(RedactForHandoff(state)));
+        var files = new List<HandoffFileEntry>
+        {
+            new($"{HandoffProtocol.JournalDirectoryName}/{journalFileName}", redactedJournal.Length, Sha256(redactedJournal))
+        };
+        var payloads = new List<(string RelativePath, byte[] Content)>();
+        var artifacts = new List<HandoffArtifactEntry>();
+        foreach (var artifact in state.Artifacts ?? [])
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var content = await ReadArtifactAsync(journalPath, artifact, cancellationToken);
+            var relativePath = $"{HandoffProtocol.JournalDirectoryName}/{journalFileName}.artifact-{artifact.Id.ToString("N")}";
+            artifacts.Add(new(artifact.Name, artifact.Id, relativePath, content.Length, Sha256(content), artifact.Note));
+            files.Add(new(relativePath, content.Length, Sha256(content)));
+            payloads.Add((relativePath.Replace('/', Path.DirectorySeparatorChar), content));
+        }
+        var manifest = new HandoffManifest(HandoffProtocol.Version, run.Id, run.Goal, run.Lifecycle.ToString(),
+            DateTimeOffset.UtcNow, state.FinalIntegration?.Ref, state.FinalIntegration?.Candidate,
+            state.FinalIntegration is { } integration && state.FinalPublished ? integration.Candidate : null,
+            criteria, outcomes.ToArray(), CollectBlockers(state, run, latest), DeriveResumeStep(state, run, latest),
+            artifacts.ToArray(), files.ToArray(),
+            ["client bearer tokens", "provider credential targets", "host file paths"]);
+        return (manifest, redactedJournal, payloads.ToArray());
+    }
+
+    private static async Task<byte[]> ReadArtifactAsync(string journalPath, Artifact artifact,
+        CancellationToken cancellationToken)
+    {
+        var source = journalPath + ".artifact-" + artifact.Id.ToString("N");
+        if (!File.Exists(source))
+            throw new IOException($"Artifact {artifact.Name} ({artifact.Id:D}) is missing on disk; the handoff would be incomplete.");
+        var content = await File.ReadAllBytesAsync(source, cancellationToken);
+        if (Sha256(content) != artifact.Sha256)
+            throw new IOException($"Artifact {artifact.Name} ({artifact.Id:D}) changed on disk; fix or remove it before export.");
+        return content;
+    }
+
+    private static async Task<(string[] Changes, string? Note)> ProbeUncommittedWorkAsync(string? baseCommit,
+        string? worktree, CancellationToken cancellationToken)
+    {
+        if (worktree == null) return ([], "worktree unknown; recover the task from its recorded base");
+        if (!Directory.Exists(worktree)) return ([], $"worktree missing; recoverable reference: base commit {baseCommit}");
+        try
+        {
+            var result = await GitIntegration.RunAsync(worktree, cancellationToken, "status", "--porcelain");
+            if (result.ExitCode != 0) throw new IOException(result.Error.Trim());
+            var changes = result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                .Where(line => line.Length > 3).Select(line => line[3..].Trim()).ToArray();
+            return (changes, null);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception error)
+        {
+            return ([], $"worktree status unavailable: {error.Message}");
+        }
+    }
+
     private static (HandoffManifest Manifest, byte[] RedactedJournal, (string RelativePath, byte[] Content)[] Payloads)
         Compose(FixtureJournal.State state, string journalPath)
     {

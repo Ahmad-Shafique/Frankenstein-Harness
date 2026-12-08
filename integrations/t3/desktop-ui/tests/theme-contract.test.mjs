@@ -9,6 +9,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import {
+  cleanupBrowser,
+  connectBrowser,
+  startBrowser as startSharedBrowser,
+  startStaticServer as startSharedStaticServer,
+  unusedPort,
+  waitFor,
+} from "./harness/cdp-harness.mjs";
 
 // M4-05 theme contract: each theme must repaint the thread surface with its own
 // palette, keep the transcript/composer readable (WCAG AA contrast on body text)
@@ -25,112 +33,13 @@ const browserExe = process.env.C1_BROWSER_PATH || "C:\\Program Files (x86)\\Micr
 const extraBrowserArgs = process.env.C1_BROWSER_NO_SANDBOX === "1" ? ["--no-sandbox"] : [];
 const captureStage = process.env.C1_CAPTURE_STAGE === "before" ? "before" : "after";
 
-function mimeType(filePath) {
-  if (filePath.endsWith(".html")) return "text/html; charset=utf-8";
-  if (filePath.endsWith(".css")) return "text/css; charset=utf-8";
-  if (filePath.endsWith(".js") || filePath.endsWith(".mjs")) return "text/javascript; charset=utf-8";
-  if (filePath.endsWith(".json")) return "application/json; charset=utf-8";
-  return "application/octet-stream";
-}
-
-async function unusedPort() {
-  const server = createNetServer();
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const { port } = server.address();
-  await new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
-  return port;
-}
-
 async function startStaticServer() {
-  const server = createServer(async (request, response) => {
-    const url = new URL(request.url ?? "/", "http://127.0.0.1");
-    const relative = decodeURIComponent(url.pathname).replace(/^\/+/, "") || "index.html";
-    const filePath = path.resolve(uiRoot, relative);
-    if (filePath !== uiRoot && !filePath.startsWith(`${uiRoot}${path.sep}`)) {
-      response.writeHead(403).end("Forbidden");
-      return;
-    }
-    try {
-      const body = await readFile(filePath);
-      response.writeHead(200, { "content-type": mimeType(filePath) }).end(body);
-    } catch {
-      response.writeHead(404).end("Not found");
-    }
-  });
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  return { server, port: server.address().port };
-}
-
-async function waitFor(read, label, timeoutMs = 15000) {
-  const deadline = Date.now() + timeoutMs;
-  let lastError = null;
-  for (;;) {
-    try {
-      const value = await read();
-      if (value) return value;
-    } catch (error) {
-      lastError = error;
-    }
-    if (Date.now() >= deadline) {
-      throw new Error(`Timed out waiting for ${label}${lastError ? ` (last error: ${lastError.message})` : ""}`);
-    }
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-}
-
-function makeCdpClient(url) {
-  const socket = new WebSocket(url);
-  let id = 0;
-  const pending = new Map();
-  socket.addEventListener("message", (event) => {
-    const payload = JSON.parse(event.data);
-    const entry = pending.get(payload.id);
-    if (!entry) return;
-    pending.delete(payload.id);
-    if (payload.error) entry.reject(new Error(payload.error.message));
-    else entry.resolve(payload.result);
-  });
-  return {
-    connect: () => new Promise((resolve, reject) => {
-      socket.addEventListener("open", resolve, { once: true });
-      socket.addEventListener("error", () => reject(new Error("CDP socket error")), { once: true });
-    }),
-    send(method, params = {}) {
-      const messageId = ++id;
-      return new Promise((resolve, reject) => {
-        pending.set(messageId, { resolve, reject });
-        socket.send(JSON.stringify({ id: messageId, method, params }));
-      });
-    },
-    close: () => socket.close(),
-  };
+  return startSharedStaticServer(uiRoot);
 }
 
 async function launchBrowser(debugPort, profileDir, startUrl) {
-  const child = spawn(browserExe, [
-    ...extraBrowserArgs,
-    "--headless=new",
-    "--disable-gpu",
-    "--hide-scrollbars",
-    "--no-first-run",
-    "--disable-extensions",
-    `--remote-debugging-port=${debugPort}`,
-    `--user-data-dir=${profileDir}`,
-    startUrl,
-  ], { stdio: "ignore" });
-  const targets = await waitFor(async () => {
-    if (child.exitCode !== null) throw new Error(`browser exited with ${child.exitCode}`);
-    const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`);
-    return response.ok ? response.json() : null;
-  }, "browser DevTools endpoint");
-  const page = targets.find((target) => target.type === "page");
-  if (!page?.webSocketDebuggerUrl) throw new Error("browser did not expose a page target");
-  const cdp = makeCdpClient(page.webSocketDebuggerUrl);
-  await cdp.connect();
-  await cdp.send("Page.enable");
-  await cdp.send("Runtime.enable");
+  const child = startSharedBrowser(browserExe, debugPort, profileDir, startUrl, extraBrowserArgs);
+  const cdp = await connectBrowser(child, debugPort);
   return { child, cdp };
 }
 
@@ -411,13 +320,6 @@ test("C1 themes repaint independently and keep body text readable", async () => 
 
     assert.deepEqual(failures, [], `theme contract failures:\n- ${failures.join("\n- ")}`);
   } finally {
-    try { cdp?.close(); } catch {}
-    if (browser && browser.exitCode === null) browser.kill("SIGKILL");
-    server.closeAllConnections?.();
-    await new Promise((resolve) => server.close(resolve));
-    const resolvedProfile = path.resolve(profileDir);
-    if (resolvedProfile.startsWith(`${profileRoot}${path.sep}`)) {
-      await rm(resolvedProfile, { recursive: true, force: true, maxRetries: 4, retryDelay: 250 });
-    }
+    await cleanupBrowser(browser, cdp, server, profileDir, { profileRoot });
   }
 });

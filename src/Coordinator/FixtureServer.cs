@@ -123,7 +123,7 @@ internal static class FixtureServer
         var priorRunId = journal.Snapshot()?.Id;
         var extensionCommand = command.SelectProject == null
             ? await extensions.TryExecuteCommandAsync(command, cancellationToken) : null;
-        var reply = extensionCommand ?? await ProjectIntake.ExecuteAsync(journal, command);
+        var reply = extensionCommand ?? await ProjectIntake.ExecuteAsync(journal, command, cancellationToken);
         if (journal.Snapshot() is { } run)
         {
             journal.PinExtensions(run.Id);

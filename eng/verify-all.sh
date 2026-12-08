@@ -141,11 +141,17 @@ else
 fi
 
 CONTRACT_DLL="$ROOT/tests/ContractTests/bin/Debug/net9.0/ContractTests.dll"
-run_contract default 207 "$DOTNET_BIN" "$CONTRACT_DLL"
+run_contract default 220 "$DOTNET_BIN" "$CONTRACT_DLL"
 run_contract m4-contracts 502 "$DOTNET_BIN" "$CONTRACT_DLL" --m4-contracts
-run_contract m4-threads 51 "$DOTNET_BIN" "$CONTRACT_DLL" --m4-threads
+run_contract m4-threads 57 "$DOTNET_BIN" "$CONTRACT_DLL" --m4-threads
 run_contract m4-reading 34 "$DOTNET_BIN" "$CONTRACT_DLL" --m4-reading
-run_contract m4-environments 74 "$DOTNET_BIN" "$CONTRACT_DLL" --m4-environments
+run_contract m4-environments 76 "$DOTNET_BIN" "$CONTRACT_DLL" --m4-environments
+
+CURRENT_SUITE='m4-xunit-tests'
+XUNIT_RESULTS="$VERIFY_TEMP_DIR/m4-xunit-results"
+mkdir -p "$XUNIT_RESULTS"
+run_capture m4-xunit-tests "$DOTNET_BIN" test tests/M4ContractTests --no-build --no-restore \
+  --logger trx --results-directory "$XUNIT_RESULTS"
 
 # The one-argument ContractTests path runs the CSV-project branch in addition to
 # the default checks. Seed the fixture with the same tracked CSV shape as the
@@ -162,7 +168,7 @@ case "$(uname -s)" in
     git -C "$CSV_ROOT" add people.csv
     git -C "$CSV_ROOT" -c user.name='Harness fixture' -c user.email='fixture@example.invalid' \
       commit -m 'Seed CSV project' >/dev/null
-    run_contract csv-project 207 "$DOTNET_BIN" "$CONTRACT_DLL" "$CSV_ROOT"
+    run_contract csv-project 220 "$DOTNET_BIN" "$CONTRACT_DLL" "$CSV_ROOT"
     ;;
   *)
     echo "SKIP csv-project contracts (PENDING-WINDOWS: credential store and process-crash fixtures; covered by verify.ps1 -Scope All)"

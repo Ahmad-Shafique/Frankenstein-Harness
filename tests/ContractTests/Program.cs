@@ -1,5 +1,6 @@
 using Harness.Core;
 using Harness.Providers;
+using System.Net.Sockets;
 
 // An unhandled exception prints only the first line of its message, which hid the
 // cause of multi-line Git failures. Report the complete failure and fail through the exit code.
@@ -20,6 +21,13 @@ try
     if (args is ["--audit-static"])
     {
         AuditStaticContracts.Run(Check);
+        return;
+    }
+
+    if (args is ["--contract-diagnostic-fixture"])
+    {
+        Check(false, "diagnostic primary assertion\nfull diagnostic detail line");
+        Check(true, "independent assertion ran after the failure");
         return;
     }
 
@@ -402,12 +410,25 @@ try
     await ZaiContracts.RunAsync(Path.Combine(Path.GetTempPath(), $"harness-zai-contract-{Guid.NewGuid():N}"), Check);
     await ModelToolCallContracts.RunAsync(Path.Combine(Path.GetTempPath(), $"harness-model-tool-calls-{Guid.NewGuid():N}"), Check);
     await ExtensionToolContracts.RunAsync(Path.Combine(Path.GetTempPath(), $"harness-extension-tools-{Guid.NewGuid():N}"), Check);
-    await ModelContextContracts.RunAsync(Path.Combine(Path.GetTempPath(), "harness-context-contract"), Check);
+    await ContractDiagnosticContracts.RunAsync(Check);
+    FixtureJournalCompatibilityContracts.Run(Check);
+    await ModelContextContracts.RunAsync(Path.Combine(Path.GetTempPath(), $"harness-context-contract-{Guid.NewGuid():N}"), Check);
     await ModelCapabilityContracts.RunAsync(Path.Combine(Path.GetTempPath(), $"harness-capability-contract-{Guid.NewGuid():N}"), Check);
     ModelProfileContracts.Run(Path.Combine(Path.GetTempPath(), $"harness-profile-contract-{Guid.NewGuid():N}"), Check);
     ExtensionCommandContracts.Run(Path.Combine(Path.GetTempPath(), $"harness-extension-contract-{Guid.NewGuid():N}"), Check);
     ExtensionRegistryContracts.Run(Check);
-    await ProviderFactoryContracts.RunAsync(Path.Combine(Path.GetTempPath(), $"harness-provider-factory-{Guid.NewGuid():N}"), Check);
+    try
+    {
+        await ProviderFactoryContracts.RunAsync(Path.Combine(Path.GetTempPath(), $"harness-provider-factory-{Guid.NewGuid():N}"), Check);
+    }
+    catch (Exception error) when (IsSocketPermissionDenied(error))
+    {
+        Console.WriteLine("SKIP provider-factory coordinator IPC: this environment denies local socket binding.");
+    }
+    catch (Exception error)
+    {
+        ContractCheckResults.Unexpected("provider-factory", error);
+    }
     await ExtensionHostContracts.RunAsync(Path.Combine(Path.GetTempPath(), $"harness-extension-host-{Guid.NewGuid():N}"), Check);
     QueueContracts.Run(Check);
     StaffingContracts.Run(Check);
@@ -416,6 +437,7 @@ try
         Path.Combine(Path.GetTempPath(), $"harness-pre-run-workers-{Guid.NewGuid():N}"), Check);
     StaffingContracts.VerifyRemainingEffortUpdates(
         Path.Combine(Path.GetTempPath(), $"harness-task-effort-{Guid.NewGuid():N}"), Check);
+    FixtureJournalConcurrencyContracts.Run(Path.GetTempPath(), Check);
     if (args is [var fixture])
     {
         await GitContracts.RunAsync(fixture, Check);
@@ -470,9 +492,20 @@ catch (Exception error)
     Console.Error.WriteLine(error);
     Environment.ExitCode = 1;
 }
+finally
+{
+    TestProcess.CleanupOwnedFiles();
+    ContractCheckResults.ReportFailures();
+}
 
 static void Check(bool passed, string name)
 {
-    if (!passed) throw new Exception(name);
-    Console.WriteLine($"PASS {name}");
+    ContractCheckResults.Record(passed, name);
+}
+
+static bool IsSocketPermissionDenied(Exception error)
+{
+    if (error is SocketException { SocketErrorCode: SocketError.AccessDenied }) return true;
+    if (error is AggregateException aggregate && aggregate.InnerExceptions.Any(IsSocketPermissionDenied)) return true;
+    return error.InnerException != null && IsSocketPermissionDenied(error.InnerException);
 }

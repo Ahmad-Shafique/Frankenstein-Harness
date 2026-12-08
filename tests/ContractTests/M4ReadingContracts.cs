@@ -93,7 +93,7 @@ internal static class M4ReadingContracts
         return threads.GetThread(key, Desktop)!;
     }
 
-    private static void VerifyLazyPositionsAndLiveAnchor(string root, Action<bool, string> check)
+    internal static void VerifyLazyPositionsAndLiveAnchor(string root, Action<bool, string> check)
     {
         var (threads, reading) = Compose(Path.Combine(root, "migrated"));
         var key = NewKey("thread-lazy");
@@ -134,7 +134,7 @@ internal static class M4ReadingContracts
             "r1 read positions and dividers are keyed per account and created lazily on first read from that account");
     }
 
-    private static void VerifyDeepLinkCaptureRestoreAndCommit(string root, Action<bool, string> check)
+    internal static void VerifyDeepLinkCaptureRestoreAndCommit(string root, Action<bool, string> check)
     {
         var (threads, reading) = Compose(Path.Combine(root, "a"));
         var key = NewKey("thread-link");
@@ -180,7 +180,7 @@ internal static class M4ReadingContracts
             "r1 explicit continue commits deep-link progress forward exactly to the read position");
     }
 
-    private static void VerifyJumpToLatest(string root, Action<bool, string> check)
+    internal static void VerifyJumpToLatest(string root, Action<bool, string> check)
     {
         var (threads, reading) = Compose(Path.Combine(root, "d"));
         var key = NewKey("thread-jump");
@@ -196,7 +196,7 @@ internal static class M4ReadingContracts
             "r1 jump-to-latest advances the durable position to the live tail and closes the divider");
     }
 
-    private static void VerifyReconnectSuppressionAndAnnouncementDedupe(string root, Action<bool, string> check)
+    internal static void VerifyReconnectSuppressionAndAnnouncementDedupe(string root, Action<bool, string> check)
     {
         var (threads, reading) = Compose(Path.Combine(root, "e"));
         var key = NewKey("thread-reconnect");
@@ -234,7 +234,7 @@ internal static class M4ReadingContracts
             "r1 reconnect restores position, freezes the divider over new content, and suppresses jump re-offers (U1 1500ms)");
     }
 
-    private static void VerifyUndoHappyPathAndNativeWorkUntouched(string root, Action<bool, string> check)
+    internal static void VerifyUndoHappyPathAndNativeWorkUntouched(string root, Action<bool, string> check)
     {
         var (threads, reading) = Compose(Path.Combine(root, "f"));
         var key = NewKey("thread-undo-happy");
@@ -262,7 +262,7 @@ internal static class M4ReadingContracts
             "r1 undo inside the window restores ready_for_review exactly without restarting native work");
     }
 
-    private static void VerifyUndoHardExpiryAndReceiptReplay(string root, Action<bool, string> check)
+    internal static void VerifyUndoHardExpiryAndReceiptReplay(string root, Action<bool, string> check)
     {
         var (threads, reading) = Compose(Path.Combine(root, "g"));
         var key = NewKey("thread-undo-expiry");
@@ -291,7 +291,7 @@ internal static class M4ReadingContracts
             "r1 undo exactly at the expiry boundary is still admitted (expiry is strictly after)");
     }
 
-    private static void VerifyUndoBarsNewerCompletionAndDecision(string root, Action<bool, string> check)
+    internal static void VerifyUndoBarsNewerCompletionAndDecision(string root, Action<bool, string> check)
     {
         var (threads, reading) = Compose(Path.Combine(root, "h"));
         var key = NewKey("thread-undo-bars");
@@ -336,7 +336,7 @@ internal static class M4ReadingContracts
             "r1 with no newer completion or decision the expiry rule alone rejects a late undo");
     }
 
-    private static void VerifyTwoClientRacesConverge(string root, Action<bool, string> check)
+    internal static void VerifyTwoClientRacesConverge(string root, Action<bool, string> check)
     {
         var (threads, reading) = Compose(Path.Combine(root, "i"));
         var key = NewKey("thread-race-undo");
@@ -388,7 +388,7 @@ internal static class M4ReadingContracts
             "r1 when a completion lands before undo adjudicates, completion wins and both clients converge on it");
     }
 
-    private static void VerifyRecoverReviewPersistentAction(string root, Action<bool, string> check)
+    internal static void VerifyRecoverReviewPersistentAction(string root, Action<bool, string> check)
     {
         var (threads, reading) = Compose(Path.Combine(root, "j"));
         var key = NewKey("thread-recover");
@@ -424,7 +424,7 @@ internal static class M4ReadingContracts
             "r1 recover-review refuses unknown completions");
     }
 
-    private static void VerifyRestartDurability(string root, Action<bool, string> check)
+    internal static void VerifyRestartDurability(string root, Action<bool, string> check)
     {
         var key = NewKey("thread-restart");
         var dir = Path.Combine(root, "k");
@@ -467,7 +467,7 @@ internal static class M4ReadingContracts
             "r1 revoked viewer is refused reading views");
     }
 
-    private static void VerifyK0VectorReuse(string root, Action<bool, string> check)
+    internal static void VerifyK0VectorReuse(string root, Action<bool, string> check)
     {
         var fixtureRoot = FindFixtureRoot();
         var key = NewKey("thread-k0-reuse");

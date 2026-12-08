@@ -30,6 +30,11 @@ if [ "${warnings:-1}" -ne 0 ]; then
   echo "FAIL build has warnings=$warnings"
   exit 1
 fi
+if [ "${errors:-1}" -ne 0 ]; then
+  echo "FAIL build has errors=$errors"
+  grep -E 'error ' <<<"$build_out" | head -20
+  exit 1
+fi
 # Confirm the cross-platform assemblies were actually produced this run.
 for dll in src/Core/bin/Debug/net9.0/Core.dll src/Infrastructure/bin/Debug/net9.0/Infrastructure.dll \
            src/Coordinator/bin/Debug/net9.0/Coordinator.dll tests/ContractTests/bin/Debug/net9.0/ContractTests.dll; do
@@ -42,7 +47,7 @@ done
 # on a partial failure, so the exit status is authoritative and the counts guard
 # against silently removed checks.
 declare -A REQUIRED=(
-  [default]=207 [m4-contracts]=502 [m4-threads]=51 [m4-reading]=34 [m4-environments]=74
+  [default]=220 [m4-contracts]=502 [m4-threads]=57 [m4-reading]=34 [m4-environments]=76
 )
 
 run_check() {  # name, contract flag (empty = the default suite)

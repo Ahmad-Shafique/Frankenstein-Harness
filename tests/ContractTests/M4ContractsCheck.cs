@@ -249,7 +249,7 @@ internal static class M4ContractsCheck
         throw new DirectoryNotFoundException("Could not locate repository root containing docs/contracts/m4/manifest.sha256.");
     }
 
-    private static void VerifyIdentifiers(string fixtureRoot, Action<bool, string> check)
+    internal static void VerifyIdentifiers(string fixtureRoot, Action<bool, string> check)
     {
         foreach (var caseName in ExpectedCaseClasses)
         {
@@ -281,7 +281,7 @@ internal static class M4ContractsCheck
         }
     }
 
-    private static void VerifyCapabilities(string fixtureRoot, Action<bool, string> check)
+    internal static void VerifyCapabilities(string fixtureRoot, Action<bool, string> check)
     {
         foreach (var caseName in ExpectedCaseClasses)
         {
@@ -298,7 +298,7 @@ internal static class M4ContractsCheck
         }
     }
 
-    private static void VerifyCursor(string fixtureRoot, Action<bool, string> check)
+    internal static void VerifyCursor(string fixtureRoot, Action<bool, string> check)
     {
         foreach (var caseName in ExpectedCaseClasses)
         {
@@ -339,7 +339,7 @@ internal static class M4ContractsCheck
         }
     }
 
-    private static void VerifyIdempotency(string fixtureRoot, Action<bool, string> check)
+    internal static void VerifyIdempotency(string fixtureRoot, Action<bool, string> check)
     {
         foreach (var caseName in ExpectedCaseClasses)
         {
@@ -371,7 +371,7 @@ internal static class M4ContractsCheck
             "m4-contracts duplicate command retry replays identical receiptId with no second effect");
     }
 
-    private static void VerifyReview(string fixtureRoot, Action<bool, string> check)
+    internal static void VerifyReview(string fixtureRoot, Action<bool, string> check)
     {
         foreach (var caseName in ExpectedCaseClasses)
         {
@@ -431,7 +431,7 @@ internal static class M4ContractsCheck
             "m4-contracts undo restores ready_for_review without restarting work and request_changes resumes working");
     }
 
-    private static void VerifyNotifications(string fixtureRoot, Action<bool, string> check)
+    internal static void VerifyNotifications(string fixtureRoot, Action<bool, string> check)
     {
         foreach (var caseName in ExpectedCaseClasses)
         {
@@ -458,7 +458,7 @@ internal static class M4ContractsCheck
             "m4-contracts notification deep-link URI resolves exact (environmentId, localThreadId)");
     }
 
-    private static void VerifyMutationGuards(string fixtureRoot, Action<bool, string> check)
+    internal static void VerifyMutationGuards(string fixtureRoot, Action<bool, string> check)
     {
         // Guard 1: Two different environmentIds with identical localThreadId must NEVER equate.
         var keyA = new M4ThreadKey("env-studio-7f3a", "thread-0001");
