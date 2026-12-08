@@ -12,9 +12,12 @@ internal static class AuditStaticContracts
 
     private static string FindRepositoryRoot()
     {
-        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory != null; directory = directory.Parent)
-            if (File.Exists(Path.Combine(directory.FullName, "eng", "test-acceptance.ps1")))
-                return directory.FullName;
+        foreach (var start in new[] { Environment.CurrentDirectory, AppContext.BaseDirectory })
+        {
+            for (var directory = new DirectoryInfo(start); directory != null; directory = directory.Parent)
+                if (File.Exists(Path.Combine(directory.FullName, "eng", "test-acceptance.ps1")))
+                    return directory.FullName;
+        }
         throw new DirectoryNotFoundException("Could not locate eng/test-acceptance.ps1 from the contract test output directory.");
     }
 }

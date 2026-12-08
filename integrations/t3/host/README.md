@@ -1,5 +1,9 @@
 # T3 upstream pin and acquisition (Milestone 4, card A0)
 
+> This file records A0's upstream pin and one historical host checkout. It is
+> not the desktop launch guide. The current M4 shell and portable package are
+> documented in [`src/Desktop/M4/Host/README.md`](../../../src/Desktop/M4/Host/README.md).
+
 Record of the pinned T3 Code upstream source used by every M4 card, how the
 read-only vendor checkout was acquired, how to verify it, and the refresh
 policy. Card A0 owns this record; N0 inspects the same SHA independently and
@@ -14,7 +18,7 @@ must not re-pin.
 | Pin subject | `fix(speech): keep literal paths when linking an existing voice model (#47814)` |
 | Pin date (upstream) | 3 December 2026 (M4-plan-r5) |
 | Released version at pin | 0.1.13 (`apps/web/package.json`, `apps/server/package.json`) |
-| Local vendor checkout | `F:\Harnesses\vendor\t3code` (read-only, detached HEAD, shallow) |
+| Local vendor checkout | `$T3_VENDOR_ROOT` (outside product worktrees; read-only, detached HEAD, shallow) |
 | Plan references | [MILESTONE-4.md "T3 code to use"](../../../docs/MILESTONE-4.md#t3-code-to-use) · [MILESTONE-4-PARALLEL.md card A0](../../../docs/MILESTONE-4-PARALLEL.md) |
 
 The immutable upstream view of the pin:
@@ -22,22 +26,22 @@ The immutable upstream view of the pin:
 
 ## Where it lives
 
-The vendor checkout is **outside every product worktree**, on drive F: next to
-the harness worktrees:
+The vendor checkout is **outside every product worktree**, at the location
+selected in `T3_VENDOR_ROOT`:
 
 ```
-F:\Harnesses\vendor\t3code      # pinned read-only upstream checkout (never modified)
-F:\Harnesses\m4-A0-01           # this worktree, branch m4/A0-01
+$T3_VENDOR_ROOT                  # pinned read-only upstream checkout (never modified)
+<product worktree>               # keep worktree and vendor checkout separate
 ```
 
 Rules enforced for the vendor tree:
 
-- **Read-only.** Nothing inside `F:\Harnesses\vendor\t3code` is ever edited,
+- **Read-only.** Nothing inside `$T3_VENDOR_ROOT` is ever edited,
   committed, installed into, or built. Workers copy files out of it when a
   spike needs upstream text.
 - **One owner.** Card A0 owns the pin record. Other cards consume the SHA.
-- **Drive F: only.** Any copied material, restored packages or extracted
-  archives live under `F:\` (e.g. `F:\Tools\nuget-packages`), never `C:`.
+- **Outside source.** Keep copied material, restored packages and extracted
+  archives outside the tracked product worktree.
 
 ## Acquisition
 
@@ -45,12 +49,12 @@ The vendor checkout is a shallow, single-commit fetch of the exact pin SHA so
 the working tree contains the pinned sources without the full history:
 
 ```bat
-set PATH=F:\Tools\Git\cmd;%PATH%
-git init F:\Harnesses\vendor\t3code
-git -C F:\Harnesses\vendor\t3code remote add origin https://github.com/pingdotgg/t3code
-git -C F:\Harnesses\vendor\t3code fetch --depth 1 origin 9b6695525cfd2e4a44b29ac9d91ebf2dc7e9d0cb
-git -C F:\Harnesses\vendor\t3code checkout FETCH_HEAD
-git -C F:\Harnesses\vendor\t3code status
+rem Set T3_VENDOR_ROOT to a directory outside every product worktree first.
+git init "%T3_VENDOR_ROOT%"
+git -C "%T3_VENDOR_ROOT%" remote add origin https://github.com/pingdotgg/t3code
+git -C "%T3_VENDOR_ROOT%" fetch --depth 1 origin 9b6695525cfd2e4a44b29ac9d91ebf2dc7e9d0cb
+git -C "%T3_VENDOR_ROOT%" checkout FETCH_HEAD
+git -C "%T3_VENDOR_ROOT%" status
 ```
 
 Observed state after acquisition on this machine (4 December 2026):
@@ -66,12 +70,11 @@ Observed state after acquisition on this machine (4 December 2026):
 Any worker or the integration owner can re-verify the pin in seconds:
 
 ```bat
-set PATH=F:\Tools\Git\cmd;%PATH%
-git -C F:\Harnesses\vendor\t3code rev-parse HEAD
+git -C "%T3_VENDOR_ROOT%" rev-parse HEAD
 :: expected: 9b6695525cfd2e4a44b29ac9d91ebf2dc7e9d0cb
-git -C F:\Harnesses\vendor\t3code status --short --branch
+git -C "%T3_VENDOR_ROOT%" status --short --branch
 :: expected: no output besides "## HEAD (no branch)"
-git -C F:\Harnesses\vendor\t3code rev-parse --is-shallow-repository
+git -C "%T3_VENDOR_ROOT%" rev-parse --is-shallow-repository
 :: expected: true
 ```
 
@@ -100,4 +103,4 @@ the immutable GitHub raw URL at the pin, e.g.
 | `README.md` (this file) | Pin, acquisition, verification, refresh policy |
 | [LICENSE-MANIFEST.md](LICENSE-MANIFEST.md) | Upstream MIT obligations, trademark constraints, third-party notice inventory, the notice file packages must ship |
 | [MODULE-MANIFEST.md](MODULE-MANIFEST.md) | Per-module reuse decisions, runtime/lockfile facts, driver observation for D1-D3 |
-| `spike/` | A0's Windows host bridge spike content (`index.html`, styles, script) hosted by `src/Desktop/M4/Host/M4HostWindow.cs` |
+| `spike/` | Historical A0 spike assets, now retired. The standalone host window, launch switch and assets were removed when M4 became the desktop shell. |

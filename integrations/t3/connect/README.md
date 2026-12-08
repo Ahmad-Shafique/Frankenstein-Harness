@@ -2,7 +2,7 @@
 
 Decision record for account enrollment, host discovery, authorized reconnect and viewer
 revocation for Milestone 4. Card **H1** owns this file. Sources studied read-only at the
-vendor pin `9b6695525cfd2e4a44b29ac9d91ebf2dc7e9d0cb` (`F:\Harnesses\vendor\t3code`):
+vendor pin `9b6695525cfd2e4a44b29ac9d91ebf2dc7e9d0cb` (`$T3_VENDOR_ROOT`):
 
 - `docs/internals/06_t3-connect.md` — relay architecture and trust boundaries
 - `docs/internals/04_environment-auth.md` — environment-issued sessions, pairing, revocation

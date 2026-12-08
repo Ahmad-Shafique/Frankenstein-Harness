@@ -77,15 +77,16 @@ the fixture stream. Each probe names the acceptance row it feeds (M4-05/16/17/18
 
 ## Tests (this host, dependency-light)
 
-```bat
-set PATH=F:\Tools\node;%PATH%
-node integrations\t3\accessibility\tests\run-tests.mjs
+```powershell
+node integrations/t3/accessibility/tests/run-tests.mjs
+# Or set $env:NODE to a Node executable and invoke & $env:NODE with the script path.
 ```
 
 - Requires Node ≥ 22.18 (native TS type-stripping; cores use erasable-only syntax).
-- This host had **no Node**; Node 26.13.1 (win-x64) was installed per N0's plan in
-  `integrations/t3/android/build/TOOLCHAIN.md`: zip SHA-256 verified against nodejs.org `SHASUMS256.txt`
-  (`e2edda75bfb089654705cf65a13b58933bfd5f57148e8ebda916f58a2474f1f7`), extracted to `F:\Tools\node`.
+- The original N0 host provisioned Node 26.13.1 (win-x64); its archive SHA-256 was
+  verified against nodejs.org `SHASUMS256.txt`
+  (`e2edda75bfb089654705cf65a13b58933bfd5f57148e8ebda916f58a2474f1f7`). That recorded
+  host install is historical; current commands use Node from PATH or an explicit executable.
 - Expected output ends with **`37 passed, 0 failed`**, exit code 0, runtime < 1 s.
 - A tsconfig-strict typecheck (C1/N1 bundlers) is compatible: all cores are erasable-only TS with explicit
   `.ts` import specifiers.

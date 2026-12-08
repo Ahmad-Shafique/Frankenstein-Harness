@@ -49,7 +49,7 @@ tests/                    node:test suites (32 passing) — no RN imports, run i
 
 ```
 cd integrations/t3/android/ui
-node --test tests/          # requires Node 26.13.1 (F:\Tools\node), zero npm dependencies
+node --test tests/          # requires Node 26.13.1 on PATH; use $env:NODE for an explicit executable
 ```
 
 All 32 tests pass at the committed revision; they load the 30 K0 fixtures from

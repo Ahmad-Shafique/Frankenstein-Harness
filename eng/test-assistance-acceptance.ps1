@@ -20,8 +20,8 @@ $workerScratch = Join-Path $workerState 'runs'
 $runPipe = 'F10-' + [guid]::NewGuid().ToString('N').Substring(0, 12)
 $workerPipe = 'F10-W-' + [guid]::NewGuid().ToString('N').Substring(0, 10)
 $coordinatorDll = Join-Path $root 'src\Coordinator\bin\Debug\net9.0\Coordinator.dll'
-$dotnet = (Get-Command dotnet).Source
-$edge = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+$dotnet = $null
+$browser = $null
 $mainServer = $null
 $targetServer = $null
 $workerServer = $null
@@ -50,6 +50,42 @@ function New-FreePort {
     $port = ([Net.IPEndPoint] $listener.LocalEndpoint).Port
     $listener.Stop()
     return $port
+}
+
+function Resolve-Application([string] $Name, [string] $Override) {
+    if ($Override) {
+        if (Test-Path -LiteralPath $Override -PathType Leaf) { return (Resolve-Path -LiteralPath $Override).ProviderPath }
+        $command = Get-Command $Override -ErrorAction SilentlyContinue
+        if ($command -and $command.CommandType -eq 'Application') { return $command.Source }
+        throw "$Name override is not executable or on PATH: $Override"
+    }
+    $command = Get-Command $Name -ErrorAction SilentlyContinue
+    if ($command -and $command.CommandType -eq 'Application') { return $command.Source }
+    throw "$Name was not found on PATH. Install it or set $($Name.ToUpperInvariant()) to its executable."
+}
+
+function Resolve-Browser {
+    if ($env:C1_BROWSER_PATH) { return Resolve-Application 'C1_BROWSER_PATH' $env:C1_BROWSER_PATH }
+    foreach ($name in @('chromium', 'chromium-browser', 'google-chrome', 'chrome', 'msedge')) {
+        $command = Get-Command $name -ErrorAction SilentlyContinue
+        if ($command -and $command.CommandType -eq 'Application') { return $command.Source }
+    }
+    $roots = @(
+        $env:ProgramW6432,
+        $env:ProgramFiles,
+        ${env:ProgramFiles(x86)},
+        $env:LOCALAPPDATA
+    ) | Where-Object { $_ }
+    foreach ($rootPath in $roots) {
+        foreach ($candidate in @(
+            (Join-Path $rootPath 'Microsoft\Edge\Application\msedge.exe'),
+            (Join-Path $rootPath 'Google\Chrome\Application\chrome.exe'),
+            (Join-Path $rootPath 'Chromium\Application\chrome.exe')
+        )) {
+            if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+        }
+    }
+    throw 'Chromium, Chrome or Edge was not found on PATH. Set C1_BROWSER_PATH to its executable.'
 }
 
 function Start-HiddenProcess([string[]] $arguments, [string] $name) {
@@ -127,8 +163,9 @@ function Health {
 }
 
 try {
+    $dotnet = Resolve-Application 'dotnet' $env:DOTNET
+    $browser = Resolve-Browser
     if (-not (Test-Path -LiteralPath $coordinatorDll)) { throw 'Build the coordinator before running the F10 acceptance script.' }
-    if (-not (Test-Path -LiteralPath $edge)) { throw 'Microsoft Edge is required for the local browser observation.' }
     New-Item -ItemType Directory -Force -Path $state,$targetLogs,$browserProfile,$transferRoot,$workerState,$workerScratch | Out-Null
     Set-Content -LiteralPath $uploadFile -Value 'F10 disposable upload fixture' -NoNewline
     Set-Content -LiteralPath $outsideFile -Value 'This file is outside the assistance transfer scope.' -NoNewline
@@ -147,7 +184,8 @@ try {
     $null = Wait-ForPipe $runPipe
 
     $browserArguments = @("--user-data-dir=$browserProfile", "--remote-debugging-port=$cdpPort", '--no-first-run', '--new-window', $targetUrl)
-    $browserProcess = Start-Process -FilePath $edge -ArgumentList $browserArguments -PassThru -WindowStyle Normal
+    if ($env:C1_BROWSER_NO_SANDBOX -eq '1') { $browserArguments += '--no-sandbox' }
+    $browserProcess = Start-Process -FilePath $browser -ArgumentList $browserArguments -PassThru -WindowStyle Normal
     $null = Wait-ForHttp "$debuggerUrl/json/version"
 
     $launch = Send-Command $runPipe '/goal F10 local browser assistance acceptance'

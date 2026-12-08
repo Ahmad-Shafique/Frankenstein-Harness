@@ -151,6 +151,7 @@ export function applyTheme(next) {
   const label = `Appearance: ${THEME_LABEL[next]} theme, activate to switch to ${THEME_LABEL[THEME_CYCLE[next]]}`;
   els.themeToggle.setAttribute("aria-label", label);
   els.themeToggle.setAttribute("title", label);
+  notifyHostTheme();
 }
 
 function initTheme() {
@@ -181,11 +182,33 @@ function post(message) {
   vscode.postMessage(message);
 }
 
+function notifyHostTheme() {
+  const root = document.documentElement;
+  const appearance = root.dataset.theme;
+  if (!["system", "light", "dark"].includes(appearance)) return;
+  const effectiveTheme = appearance === "system"
+    ? (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
+    : appearance;
+  const style = getComputedStyle(root);
+  const token = (name) => style.getPropertyValue(name).trim();
+  const colors = {
+    canvas: token("--ch-canvas"),
+    surface: token("--ch-surface"),
+    text: token("--ch-text"),
+    secondaryText: token("--ch-text-secondary"),
+    border: token("--ch-hairline"),
+    accent: token("--ch-accent"),
+  };
+  if (Object.values(colors).some((value) => !/^#[0-9a-f]{6}$/i.test(value))) return;
+  post({ type: "theme", appearance, effectiveTheme, colors, sentAt: Date.now() });
+}
+
 if (vscode) {
   vscode.addEventListener("message", (event) => {
     const msg = event.data ?? {};
     if (msg.type === "hello-ack") {
       bridgeSession = msg.bridgeSession;
+      notifyHostTheme();
     } else if (msg.type === "scenario-ack") {
       toast(`Host drove scenario ${msg.id}`);
     }

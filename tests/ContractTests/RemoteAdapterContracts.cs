@@ -58,7 +58,7 @@ internal static class RemoteAdapterContracts
         var probe = adapter.Probe(target);
         check(probe.Available, $"live SSH host {endpoint}:{port} is reachable");
         VerifyAdapterDrill(Path.Combine(directory, "live-ssh-journal"), adapter, target, check,
-            buildCommand: "F:\\Tools\\dotnet\\dotnet.exe build src\\Core\\Core.csproj --no-restore -m:1 -p:UseSharedCompilation=false");
+            buildCommand: "dotnet build src/Core/Core.csproj --no-restore -m:1 -p:UseSharedCompilation=false");
     }
 
     public static async Task RunProcessFixtureAsync(string mode, string pidPath)

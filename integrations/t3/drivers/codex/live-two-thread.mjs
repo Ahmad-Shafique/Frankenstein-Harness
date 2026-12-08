@@ -11,13 +11,13 @@
  */
 
 import assert from "node:assert/strict";
-import { access, mkdtemp, readdir, realpath, rm, stat } from "node:fs/promises";
-import { constants as fsConstants } from "node:fs";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { createHash, randomBytes } from "node:crypto";
-import { delimiter, isAbsolute, join, resolve } from "node:path";
+import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { CodexDriver } from "./codex-driver.ts";
 import { CodexOfflineStub } from "./codex-app-server-stub.ts";
+import { resolveCodexExecutable } from "./codex-discovery.mjs";
 
 const ENVIRONMENT_ID = "env-codex-two-thread-probe";
 const STARTUP_TIMEOUT_MS = 45_000;
@@ -148,55 +148,6 @@ function createOfflineContinuityStub() {
       wireStub.feedClientLine(JSON.stringify(message));
     },
   };
-}
-
-function tryExecutable(pathValue) {
-  return (async () => {
-    try {
-      const info = await stat(pathValue);
-      if (!info.isFile()) return null;
-      if (process.platform !== "win32") await access(pathValue, fsConstants.X_OK);
-      return await realpath(pathValue);
-    } catch {
-      return null;
-    }
-  })();
-}
-
-async function findOnPath(command) {
-  const pathValue = process.env.PATH ?? "";
-  const extensions = process.platform === "win32"
-    ? [...new Set(["", ...(process.env.PATHEXT ?? ".EXE;.CMD;.BAT").split(";")])]
-    : [""];
-  for (const directory of pathValue.split(delimiter).filter(Boolean)) {
-    for (const extension of extensions) {
-      const candidate = join(directory, command + extension);
-      const found = await tryExecutable(candidate);
-      if (found) return found;
-    }
-  }
-  return null;
-}
-
-async function resolveCodexExecutable() {
-  const configured = process.env.CODEX_EXE?.trim();
-  const requested = configured || "codex";
-  const hasDirectory = isAbsolute(requested) || requested.includes("/") || requested.includes("\\");
-  if (!hasDirectory) {
-    const found = await findOnPath(requested);
-    if (found) return found;
-  } else {
-    const candidates = [resolve(requested)];
-    if (process.platform === "win32" && !/\.[^\\/]+$/.test(requested)) {
-      candidates.push(...(process.env.PATHEXT ?? ".EXE;.CMD;.BAT").split(";")
-        .map((extension) => resolve(`${requested}${extension}`)));
-    }
-    for (const candidate of candidates) {
-      const found = await tryExecutable(candidate);
-      if (found) return found;
-    }
-  }
-  throw new Error(`Codex executable not found (${configured ? "CODEX_EXE" : "PATH"} lookup)`);
 }
 
 function promptForInitialMarker(marker) {

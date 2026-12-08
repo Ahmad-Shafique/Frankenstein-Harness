@@ -1,5 +1,29 @@
 param([Parameter(Mandatory)][string] $Archive, [Parameter(Mandatory)][string] $Evidence)
 $ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$python = $null
+$pythonPrefix = @()
+if ($env:PYTHON) {
+    $command = Get-Command $env:PYTHON -ErrorAction SilentlyContinue
+    if ($command -and $command.CommandType -eq 'Application') { $python = $command.Source }
+    elseif (Test-Path -LiteralPath $env:PYTHON -PathType Leaf) { $python = (Resolve-Path -LiteralPath $env:PYTHON).ProviderPath }
+    else { throw "PYTHON override is not executable or on PATH: $env:PYTHON" }
+} else {
+    foreach ($candidate in @('python3', 'python')) {
+        $command = Get-Command $candidate -ErrorAction SilentlyContinue
+        if ($command -and $command.CommandType -eq 'Application') { $python = $command.Source; break }
+    }
+    if (!$python) {
+        $command = Get-Command py -ErrorAction SilentlyContinue
+        if ($command -and $command.CommandType -eq 'Application') { $python = $command.Source; $pythonPrefix = @('-3') }
+    }
+    if (!$python) { throw 'Python 3 was not found on PATH. Install Python 3 or set PYTHON.' }
+}
+$writer = Join-Path $PSScriptRoot 'package/package.py'
+$archiveAuditArgs = @($pythonPrefix) + @($writer, 'verify', '--archive', $Archive,
+    '--source-ui', (Join-Path $root 'integrations/t3/desktop-ui'))
+& $python @archiveAuditArgs
+if ($LASTEXITCODE) { throw 'Shared package archive audit failed on the Windows-produced ZIP.' }
 $unpacked = Join-Path $Evidence 'unpacked'
 Expand-Archive -LiteralPath $Archive -DestinationPath $unpacked
 $manifest = Get-Content "$unpacked/package.json" -Raw | ConvertFrom-Json
@@ -12,17 +36,6 @@ $coordinator = Join-Path $unpacked 'coordinator/Coordinator.exe'
 $desktop = Join-Path $unpacked 'desktop/Desktop.exe'
 $state = Join-Path $Evidence 'portable state'
 $launcher = Join-Path $unpacked 'Start-Harness.ps1'
-$uiRoot = Join-Path $unpacked 'desktop/integrations/t3/desktop-ui'
-foreach ($runtimePath in @('index.html', 'styles/tokens.css', 'styles/app.css', 'js/main.js', 'js/state.js', 'js/fixtures.js', 'js/announce.js', 'js/accessibility/core/announcer-policy.js', 'js/accessibility/core/focus-return-stack.js', 'js/accessibility/core/jump-anchoring.js', 'js/accessibility/core/motion-preference.js', 'js/accessibility/core/strings.js', 'js/accessibility/web/announcer.js', 'js/accessibility/web/focus-return.js', 'js/accessibility/web/jump-to-latest.js', 'js/accessibility/web/reduced-motion.js', 'fixtures/review/active.json')) {
-    if (!(Test-Path -LiteralPath (Join-Path $uiRoot $runtimePath) -PathType Leaf)) {
-        throw "Packaged M4 desktop UI file is missing: $runtimePath"
-    }
-}
- $launcherText = Get-Content -LiteralPath $launcher -Raw
- $launchPattern = 'Start-Process\s+-FilePath\s+"\$PSScriptRoot/desktop/Desktop\.exe"\s+-ArgumentList\s+@\(''--m4-desktop'',\s*\$pipe\)'
-if ($launcherText -notmatch $launchPattern) {
-    throw 'The portable launcher does not select the M4 desktop view.'
-}
 $startup = (New-Item -ItemType Directory (Join-Path $Evidence 'isolated Startup')).FullName
 $config = @{ StateDirectory = $state; StartupDirectory = $startup }
 if ((& $launcher @config -SignIn Status).Enabled) { throw 'Sign-in startup was enabled by default.' }
@@ -76,6 +89,46 @@ try {
         if (!$client.HasExited) { Stop-Process -Id $client.Id }
         $client.Dispose()
     }
+
+    $tempRoot = [IO.Path]::GetFullPath($env:TEMP).TrimEnd('\','/')
+    $relocated = Join-Path $tempRoot ('Frankenstein Harness relocated ' + [guid]::NewGuid().ToString('N'))
+    $launchCwd = Join-Path $tempRoot ('Frankenstein Harness cwd ' + [guid]::NewGuid().ToString('N'))
+    $checkoutRoot = [IO.Path]::GetFullPath($root).TrimEnd('\','/')
+    if ($relocated.StartsWith($checkoutRoot + '\', [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Relocated-package smoke directory is inside the source checkout.'
+    }
+    New-Item -ItemType Directory -Path $relocated, $launchCwd | Out-Null
+    Copy-Item -Path (Join-Path $unpacked '*') -Destination $relocated -Recurse -Force
+    if (Test-Path -LiteralPath (Join-Path $relocated 'integrations/t3/desktop-ui')) {
+        throw 'Relocated package contains a checkout-relative UI tree beside Desktop.exe.'
+    }
+    $hadUiOverride = Test-Path Env:M4_DESKTOP_UI_PATH
+    $oldUiOverride = $env:M4_DESKTOP_UI_PATH
+    Remove-Item Env:M4_DESKTOP_UI_PATH -ErrorAction SilentlyContinue
+    try {
+        $relocatedDesktop = Join-Path $relocated 'desktop/Desktop.exe'
+        $directWindow = Start-Process -FilePath $relocatedDesktop `
+            -ArgumentList @('--m4-desktop', '--smoke-handshake', $pipe) `
+            -WorkingDirectory $launchCwd -PassThru -WindowStyle Hidden
+        try {
+            if (!$directWindow.WaitForExit(45000)) { throw 'Relocated direct Desktop.exe did not complete its M4 bridge handshake.' }
+            if ($directWindow.ExitCode -ne 0) { throw "Relocated direct Desktop.exe returned $($directWindow.ExitCode) from the M4 handshake." }
+        } finally {
+            if (!$directWindow.HasExited) { Stop-Process -Id $directWindow.Id -Force }
+            $directWindow.Dispose()
+        }
+        Push-Location $launchCwd
+        try {
+            $relocatedLauncher = Join-Path $relocated 'Start-Harness.ps1'
+            & $relocatedLauncher -StateDirectory $state -WindowSmoke | Out-Host
+        } finally { Pop-Location }
+        Write-Output 'PASS relocated direct executable and launcher loaded bundled UI and completed the same M4 bridge handshake'
+    } finally {
+        if ($hadUiOverride) { $env:M4_DESKTOP_UI_PATH = $oldUiOverride }
+        else { Remove-Item Env:M4_DESKTOP_UI_PATH -ErrorAction SilentlyContinue }
+        Remove-Item -LiteralPath $relocated, $launchCwd -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
     $deadline = [DateTime]::UtcNow.AddSeconds(8)
     do {
         $next = Send '/status'

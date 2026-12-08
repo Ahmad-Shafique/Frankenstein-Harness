@@ -7,8 +7,8 @@ project-owned keystore.
 
 ## 1. Keystore location and lifecycle
 
-- **Directory:** `F:\Tools\android\keystore\` — **never committed** (outside every Git tree;
-  `F:\Tools\` is the sanctioned host-tool area). If the directory must ever be relocated, keep
+- **Directory:** `%FH_ANDROID_TOOL_ROOT%\android\keystore\` — **never committed** (outside every Git tree;
+  set `FH_ANDROID_TOOL_ROOT` to a private tool directory outside repositories). If the directory must ever be relocated, keep
   it out of all repositories; the vendor `apps/mobile/.gitignore` already ignores `*.jks`,
   `*.keystore`-style artifacts but do not rely on that.
 - **One release keystore for the internal distribution**, distinct from the debug keystore the
@@ -20,13 +20,13 @@ project-owned keystore.
 
 ## 2. Keystore generation (keytool)
 
-Run from any directory with `JAVA_HOME=F:\Tools\jdk\jdk-17.0.21.1+2` in effect
+Run from any directory with `JAVA_HOME` set to the JDK 17 installation (see [TOOLCHAIN.md](TOOLCHAIN.md))
 (keytool ships with the JDK installed per [TOOLCHAIN.md](TOOLCHAIN.md)):
 
 ```bat
-mkdir F:\Tools\android\keystore
+mkdir "%FH_ANDROID_TOOL_ROOT%\android\keystore"
 keytool -genkeypair -v ^
-  -keystore F:\Tools\android\keystore\frankenstein-harness-release.keystore ^
+  -keystore "%FH_ANDROID_TOOL_ROOT%\android\keystore\frankenstein-harness-release.keystore" ^
   -alias frankenstein-harness ^
   -keyalg RSA -keysize 4096 -sigalg SHA256withRSA ^
   -validity 10000 ^
@@ -87,7 +87,7 @@ rem from the project mobile workspace (project-owned copy of apps/mobile)
 set APP_VARIANT=production
 set EXPO_NO_GIT_STATUS=1
 set T3CODE_MOBILE_UPDATES_ENABLED=0
-set FH_KEYSTORE_PATH=F:\Tools\android\keystore\frankenstein-harness-release.keystore
+set FH_KEYSTORE_PATH=%FH_ANDROID_TOOL_ROOT%\android\keystore\frankenstein-harness-release.keystore
 set FH_KEYSTORE_PASSWORD=...
 set FH_KEY_ALIAS=frankenstein-harness
 npx expo prebuild --clean --platform android
@@ -106,7 +106,7 @@ Record all of these in the release receipt (`docs/evidence/milestone-4/...`), re
 
 ```bat
 rem Keystore certificate fingerprint (one-time, plus after any keystore rotation)
-keytool -list -v -keystore F:\Tools\android\keystore\frankenstein-harness-release.keystore -alias frankenstein-harness
+keytool -list -v -keystore "%FH_ANDROID_TOOL_ROOT%\android\keystore\frankenstein-harness-release.keystore" -alias frankenstein-harness
 rem -> record "SHA256:" line; this is also the value assetlinks.json needs (APP-IDENTITY.md §3)
 
 rem APK file digest (per release artifact)

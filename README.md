@@ -41,7 +41,9 @@ Register: [`docs/MILESTONE-4.md`](docs/MILESTONE-4.md) · gaps: [blocked closure
 
 ## Install and try it
 
-Requires Windows 10/11 x64. The desktop shell hosts the shipped UI in WebView2.
+Requires Windows 10/11 x64, the .NET 9 Desktop Runtime and WebView2 Runtime. The
+M4 workspace is the only interactive desktop shell, and its UI is bundled beside
+`Desktop.exe` in the portable package.
 
 ```powershell
 # from the repository root
@@ -56,8 +58,8 @@ Then open the tray icon and use the dashboard:
 - `/status`, `/help`
 
 The fixture runs 20 checkpoints with no network and no accounts, so it is safe to
-try. Closing the dashboard keeps work running; the separately started coordinator
-continues to the end of the run.
+try. Closing the M4 workspace hides it to the notification area; the separately
+started coordinator continues to the end of the run.
 
 Building the package needs the .NET 9 SDK pinned in `global.json` (9.0.300):
 
