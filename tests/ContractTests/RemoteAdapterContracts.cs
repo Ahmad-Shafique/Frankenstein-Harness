@@ -137,7 +137,7 @@ internal static class RemoteAdapterContracts
     private static void VerifySshPolicyAndQuoting(string directory, Action<bool, string> check)
     {
         Directory.CreateDirectory(directory);
-        var knownHostsPath = Path.Combine(directory, "known hosts");
+            var knownHostsPath = Path.Combine(directory, "known hosts");
         File.WriteAllText(knownHostsPath, "");
         var priorKnownHosts = Environment.GetEnvironmentVariable("HARNESS_SSH_KNOWN_HOSTS");
         try
@@ -157,14 +157,31 @@ internal static class RemoteAdapterContracts
             var remote = SshExecutionAdapter.BuildRemoteCommand(command, target.WorkingDirectory);
             var arguments = new SshExecutionAdapter("ssh").BuildSshArguments(target, remote);
             var endpointIndex = Array.IndexOf(arguments, "builder@example.invalid");
+            var windowsWorkingDirectory = @"C:\Build Area\O'Hare";
+            const string windowsCommand = "dotnet build; Write-Output 'special % & value'";
+            var windowsRemote = SshExecutionAdapter.BuildRemoteCommand(windowsCommand, windowsWorkingDirectory);
+            var encodedWindowsScript = windowsRemote.Split(' ', StringSplitOptions.RemoveEmptyEntries)[^1];
+            var windowsScript = Encoding.Unicode.GetString(Convert.FromBase64String(encodedWindowsScript));
+            var encodedCommand = Convert.ToBase64String(Encoding.UTF8.GetBytes(windowsCommand));
+            var encodedWorkingDirectory = Convert.ToBase64String(Encoding.UTF8.GetBytes(windowsWorkingDirectory));
+            var shellWorkingDirectory = Path.Combine(directory, "shell work dir's");
+            Directory.CreateDirectory(shellWorkingDirectory);
+            var safeRemote = SshExecutionAdapter.BuildRemoteCommand("printf '%s' safe-command", shellWorkingDirectory);
+            var shellResult = WslExecutionAdapter.RunProcess("sh", ["-c", safeRemote], TimeSpan.FromSeconds(3));
             check(defaultIsStrict &&
                   arguments.Contains("StrictHostKeyChecking=yes", StringComparer.Ordinal) &&
-                  arguments.Contains($"UserKnownHostsFile={knownHostsPath}", StringComparer.Ordinal) &&
+                  arguments.Contains($"UserKnownHostsFile=\"{knownHostsPath}\"", StringComparer.Ordinal) &&
                   endpointIndex > 0 && arguments[endpointIndex - 1] == "--" &&
                   endpointIndex == arguments.Length - 2 && arguments[^1] == remote &&
-                  remote == "cd -- '/srv/build dir'\\''s' && exec sh -lc 'eval \"$1\"' harness-remote-build 'dotnet build && echo \"$HOME\"'" &&
-                  !remote.Contains("cd /d", StringComparison.Ordinal),
-                "SSH uses strict known-host verification and safely quotes POSIX paths and command arguments");
+                  remote == "cd -- '/srv/build dir'\\''s' && exec sh -lc 'exec sh -c -- \"$1\" harness-remote-build' harness-remote-build 'dotnet build && echo \"$HOME\"'" &&
+                  shellResult is { ExitCode: 0, Stdout: "safe-command" } &&
+                  windowsRemote.StartsWith("powershell.exe -NoProfile -NonInteractive -EncodedCommand ", StringComparison.Ordinal) &&
+                  windowsScript.Contains($"FromBase64String('{encodedCommand}')", StringComparison.Ordinal) &&
+                  windowsScript.Contains($"FromBase64String('{encodedWorkingDirectory}')", StringComparison.Ordinal) &&
+                  windowsScript.Contains("[ScriptBlock]::Create($buildCommand)", StringComparison.Ordinal) &&
+                  !windowsRemote.Contains(windowsCommand, StringComparison.Ordinal) &&
+                  !windowsRemote.Contains(windowsWorkingDirectory, StringComparison.Ordinal),
+                "SSH keeps strict host verification and builds safely quoted POSIX and encoded Windows remote commands");
         }
         finally
         {

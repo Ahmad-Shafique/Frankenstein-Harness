@@ -38,6 +38,7 @@ internal static class M4ReadingContracts
             VerifyUndoHappyPathAndNativeWorkUntouched(Path.Combine(workRoot, "undo-happy"), check);
             VerifyUndoHardExpiryAndReceiptReplay(Path.Combine(workRoot, "undo-expiry"), check);
             VerifyUndoBarsNewerCompletionAndDecision(Path.Combine(workRoot, "undo-bars"), check);
+            VerifyDeniedReceiptReplayCannotLeakProjection(Path.Combine(workRoot, "denied-replay"), check);
             VerifyTwoClientRacesConverge(Path.Combine(workRoot, "races"), check);
             VerifyRecoverReviewPersistentAction(Path.Combine(workRoot, "recover"), check);
             VerifyRestartDurability(Path.Combine(workRoot, "restart"), check);
@@ -91,6 +92,28 @@ internal static class M4ReadingContracts
                 M4TerminalStatus.Completed, T0.AddSeconds(eventCount), "Root result", 1, 0, eventCount),
             timestamp: T0.AddSeconds(eventCount));
         return threads.GetThread(key, Desktop)!;
+    }
+
+    internal static void VerifyDeniedReceiptReplayCannotLeakProjection(string root, Action<bool, string> check)
+    {
+        var (threads, reading) = Compose(root);
+        var key = NewKey("thread-denied-replay");
+        var seeded = SeedReviewedThread(threads, key, eventCount: 3, completionId: "comp-denied-replay");
+        var foreign = new M4ActorContext("acct-foreign", "client-foreign", "Foreign device", null, false);
+
+        foreach (var (actor, commandId, label) in new[]
+        {
+            (Revoked, "cmd-denied-replay-revoked", "revoked"),
+            (foreign, "cmd-denied-replay-foreign", "foreign")
+        })
+        {
+            var first = reading.RecordRead(key, actor, commandId, seeded.CurrentCursor, T0.AddMinutes(1));
+            var retry = reading.RecordRead(key, actor, commandId, seeded.CurrentCursor, T0.AddMinutes(2));
+            check(first.Projection == null && first.Receipt.ResultingCursor == null && first.EffectiveReadPosition == null &&
+                  retry.Projection == null && retry.Receipt.ResultingGroup == null &&
+                  retry.Receipt.ResultingCursor == null && retry.EffectiveReadPosition == null,
+                $"r1 {label} command replay never exposes a thread projection or cursor");
+        }
     }
 
     internal static void VerifyLazyPositionsAndLiveAnchor(string root, Action<bool, string> check)

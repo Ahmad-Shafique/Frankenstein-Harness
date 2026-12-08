@@ -11,6 +11,15 @@ public sealed partial class FixtureJournal
     private sealed record DoctorBasis(Guid? RunId, RunLifecycle? Lifecycle, int PlanRevision,
         long? PlanPolicyRevision, ProjectContext? Project, string Plan, string Isolation, string Backend);
 
+    private sealed class ActiveIoCommand(SlowCommand operation)
+    {
+        public SlowCommand Operation { get; } = operation;
+        public CancellationTokenSource Cancellation { get; } = new();
+        public TaskCompletionSource<Reply> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int WaiterCount { get; set; }
+        public bool WorkFinished { get; set; }
+    }
+
     /// <summary>Executes journal commands without retaining the journal gate across slow built-in I/O.</summary>
     public Reply Execute(Command command, ProjectContext? resolvedProject = null) =>
         ExecuteAsync(command, resolvedProject).GetAwaiter().GetResult();
@@ -30,9 +39,20 @@ public sealed partial class FixtureJournal
     private async Task<Reply> ExecuteAsyncCore(Command command, ProjectContext? resolvedProject,
         string? clientToken, CancellationToken cancellationToken)
     {
-        TaskCompletionSource<Reply>? owner = null;
-        Task<Reply>? existing = null;
-        SlowCommand? operation = null;
+        ActiveIoCommand? activeCommand = null;
+        var startWork = false;
+
+        void JoinSlowCommand(SlowCommand operation)
+        {
+            if (!activeIoCommands.TryGetValue(command.Id, out activeCommand))
+            {
+                activeCommand = new ActiveIoCommand(operation);
+                activeIoCommands.Add(command.Id, activeCommand);
+                startWork = true;
+            }
+            activeCommand.WaiterCount++;
+        }
+
         lock (gate)
         {
             if (clientToken != null) ClientForToken(clientToken);
@@ -53,15 +73,9 @@ public sealed partial class FixtureJournal
 
                 var kind = text == "/doctor" ? SlowCommandKind.Doctor : SlowCommandKind.Changes;
                 var snapshot = CloneState(state);
-                operation = new(kind, snapshot, kind == SlowCommandKind.Doctor ? CaptureDoctorBasis(snapshot) : null,
+                var operation = new SlowCommand(kind, snapshot, kind == SlowCommandKind.Doctor ? CaptureDoctorBasis(snapshot) : null,
                     stateRevision, snapshot.Project, text);
-                if (activeIoCommands.TryGetValue(command.Id, out var inFlight))
-                    existing = inFlight.Task;
-                else
-                {
-                    owner = new(TaskCreationOptions.RunContinuationsAsynchronously);
-                    activeIoCommands.Add(command.Id, owner);
-                }
+                JoinSlowCommand(operation);
             }
             else
             {
@@ -81,35 +95,48 @@ public sealed partial class FixtureJournal
                         comparisonInput = PrepareFixtureComparison(snapshot, text, out var validationReply);
                         if (comparisonInput == null) return validationReply!;
                     }
-                    operation = new(kind, snapshot, null, stateRevision, snapshot.Project, text, comparisonInput);
-                    if (activeIoCommands.TryGetValue(command.Id, out var inFlight)) existing = inFlight.Task;
-                    else
-                    {
-                        owner = new(TaskCreationOptions.RunContinuationsAsynchronously);
-                        activeIoCommands.Add(command.Id, owner);
-                    }
+                    var operation = new SlowCommand(kind, snapshot, null, stateRevision, snapshot.Project, text, comparisonInput);
+                    JoinSlowCommand(operation);
                 }
                 else return ExecuteLocked(command, resolvedProject);
             }
         }
 
-        if (existing != null)
+        if (activeCommand == null)
+            throw new InvalidOperationException("Slow command reservation was not created.");
+
+        if (startWork)
+            _ = RunSlowCommandAsync(activeCommand, command, resolvedProject, clientToken);
+
+        try
         {
-            var shared = await existing.WaitAsync(cancellationToken);
+            var shared = await activeCommand.Completion.Task.WaitAsync(cancellationToken);
             lock (gate)
             {
                 if (clientToken != null) ClientForToken(clientToken);
                 if (state.Receipts.TryGetValue(command.Id, out var saved)) return saved;
                 if (ExpectedRunChanged(command, state.Run)) return ExecuteLocked(command, resolvedProject);
-                if (operation!.Kind == SlowCommandKind.Changes && !Equals(state.Project, operation.Project))
+                if (activeCommand.Operation.Kind == SlowCommandKind.Changes &&
+                    !Equals(state.Project, activeCommand.Operation.Project))
                     return new("The selected project changed while /changes was running; retry the inspection.", state.Run);
-                if (operation.Kind == SlowCommandKind.Handoff && operation.Text.StartsWith("/handoff preview", StringComparison.Ordinal) &&
-                    state.Run?.Id != operation.Snapshot.Run?.Id)
+                if (activeCommand.Operation.Kind == SlowCommandKind.Handoff &&
+                    activeCommand.Operation.Text.StartsWith("/handoff preview", StringComparison.Ordinal) &&
+                    state.Run?.Id != activeCommand.Operation.Snapshot.Run?.Id)
                     return new("The selected run changed while the handoff preview was running; retry the preview.", state.Run);
                 return shared;
             }
         }
+        finally
+        {
+            ReleaseSlowCommandWaiter(activeCommand);
+        }
+    }
 
+    private async Task RunSlowCommandAsync(ActiveIoCommand activeCommand, Command command,
+        ProjectContext? resolvedProject, string? clientToken)
+    {
+        var operation = activeCommand.Operation;
+        var cancellationToken = activeCommand.Cancellation.Token;
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -150,23 +177,34 @@ public sealed partial class FixtureJournal
             {
                 reply = await ExecuteFixtureComparisonAsync(operation, command, clientToken, cancellationToken);
             }
-            owner!.TrySetResult(reply);
-            return reply;
+            activeCommand.Completion.TrySetResult(reply);
         }
         catch (Exception error)
         {
-            owner!.TrySetException(error);
-            _ = owner.Task.Exception;
-            throw;
+            activeCommand.Completion.TrySetException(error);
+            _ = activeCommand.Completion.Task.Exception;
         }
         finally
         {
             lock (gate)
             {
-                if (activeIoCommands.TryGetValue(command.Id, out var current) && ReferenceEquals(current, owner))
+                if (activeIoCommands.TryGetValue(command.Id, out var current) && ReferenceEquals(current, activeCommand))
                     activeIoCommands.Remove(command.Id);
+                activeCommand.WorkFinished = true;
             }
         }
+    }
+
+    private void ReleaseSlowCommandWaiter(ActiveIoCommand activeCommand)
+    {
+        CancellationTokenSource? cancel = null;
+        lock (gate)
+        {
+            activeCommand.WaiterCount--;
+            if (activeCommand.WaiterCount == 0 && !activeCommand.WorkFinished)
+                cancel = activeCommand.Cancellation;
+        }
+        cancel?.Cancel();
     }
 
     private static bool HasTypedCommand(Command command) => command.SelectProject != null || command.EditProject != null ||

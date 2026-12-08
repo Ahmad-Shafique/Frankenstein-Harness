@@ -187,6 +187,12 @@ try
         return;
     }
 
+    if (args is ["--fixture-journal-concurrency"])
+    {
+        FixtureJournalConcurrencyContracts.Run(Path.GetTempPath(), Check);
+        return;
+    }
+
     if (args is ["--sessions", var sessionsDirectory])
     {
         await SessionContracts.RunAsync(sessionsDirectory, Check);

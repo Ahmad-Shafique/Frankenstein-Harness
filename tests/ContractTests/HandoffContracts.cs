@@ -13,6 +13,7 @@ internal static class HandoffContracts
         // dirty worktree, a pending publication, review-reopened work, and saved artifact evidence.
         var stateA = Path.Combine(directory, "interrupted-state");
         var journal = new FixtureJournal(stateA, coding: true);
+        var handoffClient = journal.RegisterClient("handoff-client");
         journal.StartCoding();
         journal.ConfigureBudget(new(10_000, 100));
         const string formatAcceptance = "format.schema matches the quoted public header.";
@@ -63,14 +64,24 @@ internal static class HandoffContracts
         // refuse the now-nonempty destination instead of overwriting or deleting it.
         var interruptedBundle = Path.Combine(directory, "receipt-interruption-handoff");
         var interruptedCommand = new Command(Guid.NewGuid(), $"/handoff export {interruptedBundle}");
-        var saveBlocker = Path.Combine(stateA, "fixture.json.next");
-        Directory.CreateDirectory(saveBlocker);
-        var interruptedExport = journal.Execute(interruptedCommand);
+        var fixturePath = Path.Combine(stateA, "fixture.json");
+        var fixtureBackup = fixturePath + ".interruption-backup";
+        File.Move(fixturePath, fixtureBackup);
+        Directory.CreateDirectory(fixturePath);
+        Reply interruptedExport;
+        try
+        {
+            interruptedExport = journal.Execute(interruptedCommand);
+        }
+        finally
+        {
+            Directory.Delete(fixturePath);
+            File.Move(fixtureBackup, fixturePath);
+        }
         var interruptedReport = RunHandoff.Inspect(interruptedBundle);
         check(interruptedExport.Message.Contains("complete and inspectable", StringComparison.Ordinal) &&
               interruptedReport.HashesVerified && journal.FindReceipt(interruptedCommand.Id) == null,
             "a promoted bundle remains inspectable when saving its journal receipt fails");
-        Directory.Delete(saveBlocker);
         var refusedRetry = journal.Execute(interruptedCommand);
         check(refusedRetry.Message.Contains("not empty", StringComparison.Ordinal) &&
               Directory.Exists(interruptedBundle) && journal.FindReceipt(interruptedCommand.Id) == null &&
@@ -131,6 +142,14 @@ internal static class HandoffContracts
             !bundleJournalText.Contains(worktree, StringComparison.Ordinal) &&
             bundleJournalText.Contains(artifact.Id.ToString("D"), StringComparison.Ordinal),
             "the exported journal copy redacts host paths while keeping artifact references");
+        using (var bundleState = JsonDocument.Parse(bundleJournalText))
+        {
+            var exportedHash = bundleState.RootElement.GetProperty("Clients")[0].GetProperty("TokenHash").GetString();
+            check(exportedHash == HandoffProtocol.RedactedCredentialTarget &&
+                  !bundleJournalText.Contains(handoffClient.TokenHash, StringComparison.Ordinal) &&
+                  journal.ClientEvents(handoffClient.Token, 0).Cursor >= 0,
+                "the handoff redacts client token hashes while the source client token remains usable");
+        }
 
         // A completed run: the fixture finishes its twenty checkpoints and the manifest reports completion.
         var stateB = Path.Combine(directory, "completed-state");

@@ -9,6 +9,7 @@ public sealed class M4ReadingScenarioTests
     [Fact] public void UndoLeavesNativeWorkUntouched() => M4TestSupport.WithTemp("reading-undo", root => M4ReadingContracts.VerifyUndoHappyPathAndNativeWorkUntouched(root, M4TestSupport.AssertCheck));
     [Fact] public void UndoExpiryAndReceiptReplay() => M4TestSupport.WithTemp("reading-expiry", root => M4ReadingContracts.VerifyUndoHardExpiryAndReceiptReplay(root, M4TestSupport.AssertCheck));
     [Fact] public void UndoCannotClearNewerCompletionOrDecision() => M4TestSupport.WithTemp("reading-stale-undo", root => M4ReadingContracts.VerifyUndoBarsNewerCompletionAndDecision(root, M4TestSupport.AssertCheck));
+    [Fact] public void DeniedReadingReplayDoesNotExposeProjectionOrCursor() => M4TestSupport.WithTemp("reading-denied-replay", root => M4ReadingContracts.VerifyDeniedReceiptReplayCannotLeakProjection(root, M4TestSupport.AssertCheck));
     [Fact] public void TwoClientRacesConverge() => M4TestSupport.WithTemp("reading-races", root => M4ReadingContracts.VerifyTwoClientRacesConverge(root, M4TestSupport.AssertCheck));
     [Fact] public void PersistentActionRecoversReview() => M4TestSupport.WithTemp("reading-recover", root => M4ReadingContracts.VerifyRecoverReviewPersistentAction(root, M4TestSupport.AssertCheck));
     [Fact] public void RestartDurability() => M4TestSupport.WithTemp("reading-restart", root => M4ReadingContracts.VerifyRestartDurability(root, M4TestSupport.AssertCheck));

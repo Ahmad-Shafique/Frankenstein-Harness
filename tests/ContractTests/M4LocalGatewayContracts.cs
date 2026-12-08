@@ -7,11 +7,13 @@ using Harness.Core.M4.Contracts;
 using Harness.Core.M4.LocalGateway;
 using Harness.Infrastructure;
 using Harness.Infrastructure.M4.Reading;
+using Harness.Providers;
 
 internal static class M4LocalGatewayContracts
 {
     public static async Task RunAsync(Action<bool, string> check)
     {
+        await VerifyReadSnapshotDoesNotWriteAndIdleProducerYieldsAsync(check);
         try
         {
             await RunPipeAsync(check);
@@ -28,6 +30,63 @@ internal static class M4LocalGatewayContracts
         if (error is SocketException socket && socket.SocketErrorCode == SocketError.AccessDenied) return true;
         if (error is AggregateException aggregate && aggregate.InnerExceptions.Any(IsSocketPermissionError)) return true;
         return error.InnerException is { } inner && IsSocketPermissionError(inner);
+    }
+
+    private static async Task VerifyReadSnapshotDoesNotWriteAndIdleProducerYieldsAsync(Action<bool, string> check)
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"harness-m4-local-read-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            using var gateway = new M4LocalGateway(root);
+            var created = await gateway.ExecuteAsync(Guid.NewGuid(), new M4LocalRequest("thread.create"), default);
+            var key = created.Snapshot!.ThreadKey;
+            gateway.Reading.OpenReadingView(key,
+                new M4ActorContext(M4LocalGateway.OwnerAccountId, M4LocalGateway.ClientId,
+                    M4LocalGateway.FriendlyName));
+            _ = await gateway.ExecuteAsync(Guid.NewGuid(), new M4LocalRequest("thread.get", key), default);
+            var readingPath = Path.Combine(root, "m4-local", "m4-reading.json");
+            var bytesBefore = await File.ReadAllBytesAsync(readingPath);
+            var modifiedBefore = File.GetLastWriteTimeUtc(readingPath);
+            await Task.Delay(20);
+            _ = await gateway.ExecuteAsync(Guid.NewGuid(), new M4LocalRequest("thread.get", key), default);
+            var bytesAfter = await File.ReadAllBytesAsync(readingPath);
+            check(bytesBefore.AsSpan().SequenceEqual(bytesAfter) && File.GetLastWriteTimeUtc(readingPath) == modifiedBefore,
+                "m4-local unchanged thread.get leaves m4-reading.json untouched");
+
+            var orphanKey = new M4ThreadKey(gateway.EnvironmentId, "orphan-active-turn");
+            gateway.Threads.CreateOrBindThread(orphanKey, Path.Combine(root, "workspace"), "Orphan active turn",
+                new M4ExecutionSegmentBinding("orphan-segment", M4LocalGateway.HarnessInstanceId,
+                    M4HarnessKind.Codex, M4LocalGateway.OwnerAccountId, M4SessionOwnership.Managed,
+                    "orphan-session", "orphan-native-turn", M4LocalGateway.ModelId, 0, 0), startWorking: true);
+            using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(180));
+            try { await gateway.RunProducerAsync(cancellation.Token); }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+            check(gateway.ProducerIdleWaitCount > 0,
+                "m4-local producer delays after an orphan active turn makes no progress");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
+
+    private static async Task VerifyNullTextDispatchAsync(string directory, Action<bool, string> check)
+    {
+        Directory.CreateDirectory(directory);
+        var journal = new FixtureJournal(directory);
+        using var extensions = new ExtensionRuntime(journal, BuiltInProviderFactories.Registry(),
+            Path.Combine(directory, "extensions"));
+        await extensions.LoadAsync();
+        var providers = new ProviderCommands(journal,
+            _ => throw new InvalidOperationException("No provider should be used by this test."));
+        var malformed = await FixtureServer.DispatchCommandAsync(journal, extensions, providers,
+            new Command(Guid.NewGuid(), null!), default);
+        var following = await FixtureServer.DispatchCommandAsync(journal, extensions, providers,
+            new Command(Guid.NewGuid(), "/status"), default);
+        check(malformed.Message.Contains("Text cannot be null", StringComparison.Ordinal) &&
+              following.M4 == null && following.Message != null,
+            "fixture dispatcher replies to null Command.Text and accepts the next command");
     }
 
     private static async Task RunInProcessAsync(Action<bool, string> check)
@@ -79,6 +138,7 @@ internal static class M4LocalGatewayContracts
         try
         {
             Directory.CreateDirectory(root);
+            await VerifyNullTextDispatchAsync(Path.Combine(root, "null-text-dispatch"), check);
             var legacyJson = JsonSerializer.Serialize(new Command(Guid.NewGuid(), "/status"));
             var legacyReplyJson = JsonSerializer.Serialize(new Reply("ready", null));
             check(!legacyJson.Contains("\"M4\"", StringComparison.Ordinal) &&
@@ -101,6 +161,8 @@ internal static class M4LocalGatewayContracts
             var send = await ExecuteAsync(sendId, new M4LocalRequest("turn.send", key, Prompt: prompt));
             var turnId = send.Submission!.NativeTurnId;
             var replayedSend = await ExecuteAsync(sendId, new M4LocalRequest("turn.send", key, Prompt: prompt));
+            var reusedSendId = await ExecuteAsync(sendId,
+                new M4LocalRequest("review.settle", key, CompletionId: "not-a-completion"));
             var busySend = await ExecuteAsync(Guid.NewGuid(), new M4LocalRequest("turn.send", key,
                 Prompt: "A different active turn must be refused."));
             var submitted = await ExecuteAsync(Guid.NewGuid(), new M4LocalRequest("turn.poll", key, turnId,
@@ -108,9 +170,11 @@ internal static class M4LocalGatewayContracts
             var repeat = await ExecuteAsync(Guid.NewGuid(), new M4LocalRequest("turn.poll", key, turnId,
                 AfterSequence: send.Submission.StartCursor, PageSize: 1));
             check(send.Success && replayedSend.Submission?.NativeTurnId == turnId && replayedSend.Submission.Receipt.Deduplicated &&
+                reusedSendId is { Success: false, Status: "invalid_request", ReasonCode: "command_id_reused" } &&
+                gateway!.Reading.Store.FindReceipt(sendId.ToString("D")) == null &&
                 busySend.Status == "busy" && submitted.Poll?.Events.Single().EventKind == "turn_submitted" &&
                 submitted.Poll.Events.Select(item => item.Sequence).SequenceEqual(repeat.Poll!.Events.Select(item => item.Sequence)),
-                "m4-local direct API deduplicates active send retries, fences distinct busy sends and returns stable prompt replay");
+                "m4-local direct API deduplicates active sends, rejects cross-operation ID reuse and fences distinct busy sends");
 
             gates[0].Release();
             var partial = await WaitSnapshotAsync(key, snapshot => snapshot.Events.Any(item => item.EventKind == "turn_delta"));
@@ -144,7 +208,8 @@ internal static class M4LocalGatewayContracts
             var settlementId = settled.Projection!.ActiveSettlement!.SettlementId;
             var replay = await ExecuteAsync(settleId, new M4LocalRequest("review.settle", key,
                 CompletionId: completionId));
-            check(stale.Status == "stale_target" && settled.Success && replay.Receipt?.Outcome == M4CommandOutcome.Replayed,
+            check(stale.Status == "stale_target" && settled.Success && replay.Receipt?.Outcome == M4CommandOutcome.Replayed &&
+                replay.Status == "ok",
                 "m4-local direct settlement enforces the completion fence and idempotent retry");
 
             await StopGatewayAsync();
@@ -167,7 +232,10 @@ internal static class M4LocalGatewayContracts
 
             var undo = await ExecuteAsync(Guid.NewGuid(), new M4LocalRequest("review.undo", key,
                 SettlementId: settlementId, CompletionId: completionId));
-            check(undo.Success && undo.Projection?.PendingReview == true,
+            var undoReplay = await ExecuteAsync(Guid.Parse(undo.Receipt!.CommandId), new M4LocalRequest("review.undo", key,
+                SettlementId: settlementId, CompletionId: completionId));
+            check(undo.Success && undo.Status == "ok" && undo.Projection?.PendingReview == true &&
+                undoReplay.Success && undoReplay.Status == "ok" && undoReplay.Receipt?.Outcome == M4CommandOutcome.Replayed,
                 "m4-local direct undo reopens the exact settled completion");
         }
         finally
@@ -212,6 +280,9 @@ internal static class M4LocalGatewayContracts
         async Task<Reply> SendAsync(Guid id, string text) =>
             await FixtureClient.SendAsync(pipe, new Command(id, text), default);
 
+        async Task<Reply> SendNullTextAsync(Guid id) =>
+            await FixtureClient.SendAsync(pipe, new Command(id, null!), default);
+
         async Task<M4LocalReply> M4Async(Guid id, M4LocalRequest request)
         {
             var reply = await FixtureClient.SendAsync(pipe, new Command(id, "", M4: request), default);
@@ -238,6 +309,12 @@ internal static class M4LocalGatewayContracts
             Directory.CreateDirectory(root);
             await StartServerAsync();
 
+            var nullTextReply = await SendNullTextAsync(Guid.NewGuid());
+            var afterNullText = await SendAsync(Guid.NewGuid(), "/status");
+            check(nullTextReply.Message.Contains("Text cannot be null", StringComparison.Ordinal) &&
+                afterNullText.Message != null,
+                "fixture coordinator replies to null Command.Text and continues serving its pipe");
+
             var legacyStatus = await SendAsync(Guid.NewGuid(), "/status");
             check(legacyStatus.M4 == null, "m4-local legacy /status remains on the existing pipe path");
 
@@ -259,11 +336,17 @@ internal static class M4LocalGatewayContracts
             var submitted = await M4Async(sendId, new M4LocalRequest("turn.send", ThreadKey: key, Prompt: prompt));
             var submission = submitted.Submission!;
             var replayedSend = await M4Async(sendId, new M4LocalRequest("turn.send", ThreadKey: key, Prompt: prompt));
+            var reusedSendId = await M4Async(sendId,
+                new M4LocalRequest("review.settle", ThreadKey: key, CompletionId: "not-a-completion"));
             var busySend = await M4Async(Guid.NewGuid(), new M4LocalRequest("turn.send", ThreadKey: key, Prompt: "A second turn must wait."));
             check(submitted.Success && submission.StartCursor == 0 && replayedSend.Success &&
                 replayedSend.Submission?.NativeTurnId == submission.NativeTurnId &&
-                replayedSend.Submission.Receipt.Deduplicated && busySend.Status == "busy",
-                "m4-local send returns a stable cursor, deduplicates exact retries and fences a distinct busy send");
+                replayedSend.Submission.Receipt.Deduplicated &&
+                reusedSendId is { Success: false, Status: "invalid_request", ReasonCode: "command_id_reused" } &&
+                new M4ReadingStore(Path.Combine(root, "m4-local"), M4LocalGateway.OwnerAccountId)
+                    .FindReceipt(sendId.ToString("D")) == null &&
+                busySend.Status == "busy",
+                "m4-local send deduplicates exact retries, rejects cross-operation ID reuse and fences a distinct busy send");
 
             var invalidPage = await M4Async(Guid.NewGuid(), new M4LocalRequest("turn.poll", key,
                 submission.NativeTurnId, AfterSequence: 0, PageSize: 0));
@@ -351,7 +434,8 @@ internal static class M4LocalGatewayContracts
             var settledAgain = await M4Async(settleId, new M4LocalRequest("review.settle", key, CompletionId: completionId));
             check(settled.Success && settled.Receipt?.Outcome == M4CommandOutcome.Applied &&
                 settled.Projection?.Group == M4ThreadGroup.Settled && settledAgain.Receipt?.Outcome == M4CommandOutcome.Replayed &&
-                settledAgain.Receipt.Deduplicated && !settledAgain.Receipt.EffectApplied,
+                settledAgain.Receipt.Deduplicated && !settledAgain.Receipt.EffectApplied &&
+                settledAgain.Status == "ok" && settledAgain.Receipt.ReceiptId == settled.Receipt.ReceiptId,
                 "m4-local exact settlement applies once and replays its durable receipt");
 
             var settlement = settled.Projection!.ActiveSettlement!;
@@ -398,7 +482,9 @@ internal static class M4LocalGatewayContracts
             var undoReplay = await M4Async(undoId, new M4LocalRequest("review.undo", key,
                 SettlementId: settlement.SettlementId, CompletionId: completionId));
             check(undone.Success && undone.Projection?.PendingReview == true &&
-                undoReplay.Receipt?.Outcome == M4CommandOutcome.Replayed && undoReplay.Receipt.Deduplicated,
+                undoReplay.Receipt?.Outcome == M4CommandOutcome.Replayed && undoReplay.Receipt.Deduplicated &&
+                undone.Status == "ok" && undoReplay.Status == "ok" &&
+                undone.Receipt?.ReceiptId == undoReplay.Receipt?.ReceiptId,
                 "m4-local exact undo reopens the same completion and replays its reading receipt");
         }
         finally

@@ -44,7 +44,7 @@ public sealed class WslExecutionAdapter : IRemoteExecutionAdapter
             ? target.HostIdentity[4..]
             : target.HostIdentity;
         var (code, stdout, stderr) = RunProcess("wsl.exe", ["-d", distro, "--cd", target.WorkingDirectory,
-            "--", "sh", "-lc", "eval \"$1\"", "harness-remote-build", command]);
+            "--", "sh", "-lc", "exec sh -c -- \"$1\" harness-remote-build", "harness-remote-build", command]);
         var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(stdout + "\n" + stderr)));
         return new RemoteBuildReceipt(Guid.NewGuid(), "wsl", target.HostIdentity, target.CredentialReference,
             command, code, digest, DateTimeOffset.UtcNow);
@@ -106,7 +106,7 @@ public sealed class SshExecutionAdapter(string sshExecutable = "ssh.exe") : IRem
         if (!string.IsNullOrWhiteSpace(knownHostsPath))
         {
             args.Add("-o");
-            args.Add($"UserKnownHostsFile={knownHostsPath}");
+            args.Add($"UserKnownHostsFile={QuoteOpenSshConfigValue(knownHostsPath)}");
         }
         if (target.Port is { } port)
         {
@@ -126,14 +126,58 @@ public sealed class SshExecutionAdapter(string sshExecutable = "ssh.exe") : IRem
 
     internal static string BuildRemoteCommand(string command, string? workingDirectory)
     {
-        var shellScript = QuotePosixArgument("eval \"$1\"");
+        ArgumentNullException.ThrowIfNull(command);
+        if (IsWindowsWorkingDirectory(workingDirectory))
+            return BuildWindowsRemoteCommand(command, workingDirectory!);
+
+        var shellScript = QuotePosixArgument("exec sh -c -- \"$1\" harness-remote-build");
         var invocation = $"sh -lc {shellScript} harness-remote-build {QuotePosixArgument(command)}";
         return string.IsNullOrWhiteSpace(workingDirectory)
             ? invocation
             : $"cd -- {QuotePosixArgument(workingDirectory)} && exec {invocation}";
     }
 
+    private static bool IsWindowsWorkingDirectory(string? workingDirectory) =>
+        workingDirectory is { Length: >= 3 } path &&
+        (path.StartsWith("\\\\", StringComparison.Ordinal) ||
+         char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] is '\\' or '/');
+
+    private static string BuildWindowsRemoteCommand(string command, string workingDirectory)
+    {
+        var encodedCommand = Convert.ToBase64String(Encoding.UTF8.GetBytes(command));
+        var encodedWorkingDirectory = Convert.ToBase64String(Encoding.UTF8.GetBytes(workingDirectory));
+        var script = """
+            $ErrorActionPreference = 'Stop'
+            $workingDirectory = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('@@WORKING_DIRECTORY@@'))
+            $buildCommand = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('@@BUILD_COMMAND@@'))
+            try {
+                Set-Location -LiteralPath $workingDirectory
+                & ([ScriptBlock]::Create($buildCommand))
+                $buildSucceeded = $?
+                $nativeExitCode = $LASTEXITCODE
+                if ($null -ne $nativeExitCode) { exit $nativeExitCode }
+                if ($buildSucceeded) { exit 0 }
+                exit 1
+            } catch {
+                [Console]::Error.WriteLine($_)
+                exit 1
+            }
+            """
+            .Replace("@@WORKING_DIRECTORY@@", encodedWorkingDirectory, StringComparison.Ordinal)
+            .Replace("@@BUILD_COMMAND@@", encodedCommand, StringComparison.Ordinal);
+        var encodedScript = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
+        return $"powershell.exe -NoProfile -NonInteractive -EncodedCommand {encodedScript}";
+    }
+
     private static string QuotePosixArgument(string value) => "'" + value.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
+
+    private static string QuoteOpenSshConfigValue(string value)
+    {
+        var escaped = value.Replace("%", "%%", StringComparison.Ordinal)
+            .Replace("\\", "\\\\", StringComparison.Ordinal)
+            .Replace("\"", "\\\"", StringComparison.Ordinal);
+        return "\"" + escaped + "\"";
+    }
 
     public RemoteHostProbe Probe(RemoteHostTarget target)
     {

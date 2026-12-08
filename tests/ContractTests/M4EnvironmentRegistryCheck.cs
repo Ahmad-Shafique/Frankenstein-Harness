@@ -156,6 +156,9 @@ internal static class M4EnvironmentRegistryCheck
         check(registry.AuthorizeActor(EnvA, Owner, "client-desktop-shell", "Studio PC", v1.RawViewerToken) is
                 { Allowed: true, DenialReasonCode: null },
             "m4-environments the minted viewer token authorizes its device");
+        check(registry.AuthorizeActor(EnvA, Owner, "client-spoofed", "Studio PC", v1.RawViewerToken) is
+                { Allowed: false, DenialReasonCode: "client_mismatch", Actor: null },
+            "m4-environments a viewer token cannot authorize a different ClientId");
         check(registry.AuthorizeActor(EnvA, Owner, "client-desktop-shell", "Studio PC", "cv1.not-a-real-token") is
                 { Allowed: false, DenialReasonCode: "viewer_revoked" },
             "m4-environments an unknown viewer token fails closed as viewer_revoked");
