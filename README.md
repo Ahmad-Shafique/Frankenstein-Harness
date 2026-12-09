@@ -30,9 +30,11 @@ Per-milestone detail: [`docs/checkpoints/`](docs/checkpoints) ·
 
 **Milestone 4.** 20 acceptance rows: **1 accepted**, **16 partial**, **3 open/owned**.
 
-The fast Linux gate (`bash eng/verify-linux.sh`) reports **251 default / 502 M4
-contract / 57 thread / 36 reading / 77 environment** checks, plus the M4 xUnit
-suite and package guards. These prove individual contract-tested modules, not a
+The five Linux contract suites (`bash eng/verify-linux.sh`) report **251 default /
+502 M4 contract / 57 thread / 36 reading / 77 environment** checks, plus the
+desktop UI asset check and package guards. `bash eng/verify-all.sh` adds the M4
+xUnit suite, cross-device, Android, driver-vector, browser, accessibility and
+link/evidence checks. These prove individual contract-tested modules, not a
 finished end-to-end product slice: some partial rows still need code and
 integration, while others need Windows, Android hardware, accounts, remote
 services or push delivery.

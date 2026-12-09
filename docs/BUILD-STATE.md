@@ -5,7 +5,7 @@ This is the compact state recorded after the Linux gates wave — gates `d97149e
 ## Acceptance and gates
 
 - The [acceptance register](MILESTONE-4.md#acceptance-register) has 20 rows: **1 accepted** (`M4-08`), **16 partial**, and **3 open** (`M4-07`, `M4-10`, `M4-20`).
-- `bash eng/verify-linux.sh` exits 0 with **default 251 / m4-contracts 502 / m4-threads 57 / m4-reading 36 / m4-environments 77** (923 checks across five suites), plus the M4 xUnit suite and package guards (`audit-package-drift.sh`, `audit-desktop-package.sh`).
+- `bash eng/verify-linux.sh` exits 0 with **default 251 / m4-contracts 502 / m4-threads 57 / m4-reading 36 / m4-environments 77** (923 checks across five suites), plus the desktop UI asset check and package guards (`audit-package-drift.sh`, `audit-desktop-package.sh`). `bash eng/verify-all.sh` adds the M4 xUnit suite, cross-device, Android, driver-vector, browser, accessibility and link/evidence checks.
 - Linux compilation and contract checks verify individual modules and packaging inputs; they do not establish Windows packaged WPF startup, native keyboard behavior, OS high contrast/scaling, or end-to-end cross-device wiring.
 - The signed Android receipt (`N1/02`) records an API 36 emulator install and two cold launches. A physical phone cross-device cellular journey and same-revision APK rebuild remain unproven.
 
