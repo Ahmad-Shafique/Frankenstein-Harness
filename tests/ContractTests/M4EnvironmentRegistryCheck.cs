@@ -21,16 +21,9 @@ internal static class M4EnvironmentRegistryCheck
     {
         var fixtureRoot = Path.Combine(ResolveRepoRoot(explicitRoot), "tests", "fixtures", "m4", "contracts");
         RunK0Vectors(fixtureRoot, check);
-        var stateDirectory = Path.Combine(Path.GetTempPath(), $"harness-m4-environments-{Guid.NewGuid():N}");
-        try
-        {
-            RunRegistryScenarios(Path.Combine(stateDirectory, "registry"), check);
-            VerifyApprovalCodes(Path.Combine(stateDirectory, "approval-code-csprng"), check);
-        }
-        finally
-        {
-            if (Directory.Exists(stateDirectory)) Directory.Delete(stateDirectory, recursive: true);
-        }
+        using var stateDirectory = new ContractTempDirectory("harness-m4-environments-");
+        RunRegistryScenarios(Path.Combine(stateDirectory.Path, "registry"), check);
+        VerifyApprovalCodes(Path.Combine(stateDirectory.Path, "approval-code-csprng"), check);
     }
 
     internal static void VerifyApprovalCodes(string root, Action<bool, string> check)

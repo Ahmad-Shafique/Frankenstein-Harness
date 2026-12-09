@@ -33,7 +33,28 @@ fi
 TEMP_BASE=${TMPDIR:-/tmp}
 mkdir -p -- "$TEMP_BASE"
 BUILD_ROOT=$(mktemp -d "$TEMP_BASE/frankenstein-harness-linux-build.XXXXXX")
-trap 'rm -rf -- "$BUILD_ROOT"' EXIT
+SDK_HOME=$(mktemp -d "$TEMP_BASE/frankenstein-harness-linux-sdk.XXXXXX")
+TRX_ROOT=$(mktemp -d "$TEMP_BASE/frankenstein-harness-linux-trx.XXXXXX")
+if [[ ${#TEMP_BASE} -le 24 ]]; then
+  TEST_TMP=$(mktemp -d "$TEMP_BASE/fh-t.XXXXXX")
+else
+  TEST_TMP=$(mktemp -d /tmp/fh-t.XXXXXX)
+fi
+export DOTNET_CLI_HOME=$SDK_HOME FH_REPOSITORY_ROOT=$REPO
+cleanup() {
+  local rc=$?
+  local leaked
+  leaked=$(find "$TEST_TMP" -mindepth 1 -maxdepth 1 -type d \
+    \( -name 'harness-*' -o -name 'm4-*' -o -name 'fixture-journal-*' -o -name 'hpr-*' \) \
+    -print -quit 2>/dev/null || true)
+  if [ -n "$leaked" ]; then
+    echo "FAIL test-temp-cleanup left directory: $leaked" >&2
+    rc=1
+  fi
+  rm -rf -- "$BUILD_ROOT" "$SDK_HOME" "$TRX_ROOT" "$TEST_TMP"
+  exit "$rc"
+}
+trap cleanup EXIT
 BUILD_ARGS=(-v q -m:1 -p:RestoreLockedMode=true -p:RestoreUseSkipNonexistentTargets=false \
   -p:UseSharedCompilation=false "-p:FH_BUILD_ROOT=$BUILD_ROOT")
 
@@ -70,49 +91,46 @@ done
   --directory "$BUILD_ROOT/bin/Desktop/Debug/net9.0-windows/integrations/t3/desktop-ui" \
   --source-ui integrations/t3/desktop-ui || exit 1
 
-# A ContractTests check that fails throws, is caught by Program.cs, printed to
-# stderr as "System.Exception: <name>" and reported only through ExitCode=1.
-# It does not print a FAIL line. Grepping the text alone therefore reports green
-# on a partial failure, so the exit status is authoritative and the counts guard
-# against silently removed checks.
 declare -A REQUIRED=(
-  [default]=243 [m4-contracts]=502 [m4-threads]=57 [m4-reading]=34 [m4-environments]=76
+  [default]=251 [m4-contracts]=502 [m4-threads]=57 [m4-reading]=36 [m4-environments]=77
 )
 
-run_check() {  # name, contract flag (empty = the default suite)
-  local name=$1 flag=$2 out rc pass fail
-  if [ -n "$flag" ]; then
-    out=$("$DOTNET_BIN" run --project tests/ContractTests --no-build \
-      "-p:FH_BUILD_ROOT=$BUILD_ROOT" -- "$flag" 2>&1)
-    rc=$?
-  else
-    out=$("$DOTNET_BIN" run --project tests/ContractTests --no-build \
-      "-p:FH_BUILD_ROOT=$BUILD_ROOT" 2>&1)
-    rc=$?
-  fi
-  pass=$(grep -cE '^PASS' <<<"$out")
-  fail=$(grep -cE '^(FAIL|Unhandled exception|System\.Exception)' <<<"$out")
-  REQUIRED_COUNTS+=("$name=$pass")
-  if [ "$rc" -ne 0 ] || [ "$fail" -ne 0 ] || [ "$pass" -eq 0 ]; then
-    echo "FAIL $name exit=$rc pass=$pass fail=$fail"
-    grep -E '^(FAIL|Unhandled exception|System\.Exception)' <<<"$out" | head -10
+run_xunit() {  # name, project, filter, minimum executed cases
+  local name=$1 project=$2 filter=$3 minimum=$4
+  local trx_dir="$TRX_ROOT/$name" out rc trx_out executed
+  mkdir -p -- "$trx_dir"
+  if out=$(env TMPDIR="$TEST_TMP" FH_REPOSITORY_ROOT="$REPO" \
+      "$DOTNET_BIN" test "$project" --no-build --no-restore \
+      "-p:FH_BUILD_ROOT=$BUILD_ROOT" --filter "$filter" --logger trx \
+      --results-directory "$trx_dir" --verbosity quiet 2>&1); then rc=0; else rc=$?; fi
+  printf '%s\n' "$out" >"$trx_dir/console.log"
+  local -a trx_files=("$trx_dir"/*.trx)
+  if [ "$rc" -ne 0 ] || [ "${#trx_files[@]}" -ne 1 ] || [ ! -f "${trx_files[0]}" ]; then
+    echo "FAIL $name dotnet-test-exit=$rc trx-files=${#trx_files[@]}"
+    tail -n 16 "$trx_dir/console.log"
     return 1
   fi
-  local floor=${REQUIRED[$name]:-0}
-  if [ "$pass" -lt "$floor" ]; then
-    echo "FAIL $name exit=$rc pass=$pass below reference count $floor"
+  if ! trx_out=$("$PYTHON_BIN" -B tests/ContractTests/check-trx.py \
+      --trx "${trx_files[0]}" --minimum "$minimum" --test-exit "$rc"); then
+    tail -n 16 "$trx_dir/console.log"
     return 1
   fi
-  echo "PASS $name $pass checks (reference $floor)"
+  echo "PASS $name $trx_out"
+  executed=$(sed -n 's/.*executed=\([0-9][0-9]*\).*/\1/p' <<<"$trx_out" | head -1)
+  if [ -z "$executed" ]; then
+    echo "FAIL $name could not parse executed count from check-trx output: $trx_out" >&2
+    return 1
+  fi
+  REQUIRED_COUNTS+=("$name:$executed")
 }
 
 rc=0
 REQUIRED_COUNTS=()
-run_check default "" || rc=1
-run_check m4-contracts --m4-contracts || rc=1
-run_check m4-threads   --m4-threads   || rc=1
-run_check m4-reading   --m4-reading   || rc=1
-run_check m4-environments --m4-environments || rc=1
+run_xunit default tests/ContractTests FullyQualifiedName~DefaultContractAssertionTests "${REQUIRED[default]}" || rc=1
+run_xunit m4-contracts tests/M4ContractTests FullyQualifiedName~M4ContractsScenarioTests "${REQUIRED[m4-contracts]}" || rc=1
+run_xunit m4-threads tests/M4ContractTests FullyQualifiedName~M4ThreadStateScenarioTests "${REQUIRED[m4-threads]}" || rc=1
+run_xunit m4-reading tests/M4ContractTests FullyQualifiedName~M4ReadingScenarioTests "${REQUIRED[m4-reading]}" || rc=1
+run_xunit m4-environments tests/M4ContractTests FullyQualifiedName~M4EnvironmentScenarioTests "${REQUIRED[m4-environments]}" || rc=1
 
 # Static package guards: the shipped asset set must match what the package test
 # demands, the launcher must pick the M4 surface, and every module the UI imports

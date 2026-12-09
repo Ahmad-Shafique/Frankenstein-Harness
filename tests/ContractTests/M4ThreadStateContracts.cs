@@ -39,33 +39,20 @@ internal static class M4ThreadStateContracts
     {
         var repoRoot = ResolveRepoRoot(explicitRepoRoot);
         var fixtureRoot = Path.Combine(repoRoot, "tests", "fixtures", "m4", "contracts");
-        var ownedTemp = string.IsNullOrWhiteSpace(scratchRoot);
-        var workRoot = ownedTemp
-            ? Path.Combine(Path.GetTempPath(), $"harness-m4-b1-{Guid.NewGuid():N}")
-            : Path.Combine(scratchRoot!, Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(workRoot);
+        using var workDirectory = new ContractTempDirectory("harness-m4-b1-", scratchRoot);
+        var workRoot = workDirectory.Path;
 
-        try
-        {
-            VerifyAtomicJsonFile(Path.Combine(workRoot, "atomic-json"), check);
-            VerifyLegacyActiveAndArchiveMigration(Path.Combine(workRoot, "legacy-migration"), check);
-            VerifyInterruptedMigrationRetry(Path.Combine(workRoot, "interrupted-migration"), check);
-            VerifyConcurrentThreadsAndIsolation(Path.Combine(workRoot, "concurrent-threads"), check);
-            VerifyUpstreamAutoSettleHoldAndPersistence(Path.Combine(workRoot, "upstream-hold"), check);
-            VerifyApprovalSurvivesSettlingDistinctResult(Path.Combine(workRoot, "approval-survives"), check);
-            VerifyAuthorizationDenialsUndoExpiryAndClientBinding(Path.Combine(workRoot, "authorization-and-undo"), check);
-            VerifyK0ReviewVectorsAgainstRealCoordinator(Path.Combine(workRoot, "k0-review"), fixtureRoot, check);
-            VerifyK0IdempotencyVectorsAgainstRealCoordinator(Path.Combine(workRoot, "k0-idempotency"), fixtureRoot, check);
-            VerifyK0CursorVectorsAgainstRealCoordinator(Path.Combine(workRoot, "k0-cursor"), fixtureRoot, check);
-            VerifyPostRestartDuplicateAndStaleRace(Path.Combine(workRoot, "post-restart-race"), check);
-        }
-        finally
-        {
-            if (ownedTemp)
-            {
-                try { Directory.Delete(workRoot, recursive: true); } catch { }
-            }
-        }
+        VerifyAtomicJsonFile(Path.Combine(workRoot, "atomic-json"), check);
+        VerifyLegacyActiveAndArchiveMigration(Path.Combine(workRoot, "legacy-migration"), check);
+        VerifyInterruptedMigrationRetry(Path.Combine(workRoot, "interrupted-migration"), check);
+        VerifyConcurrentThreadsAndIsolation(Path.Combine(workRoot, "concurrent-threads"), check);
+        VerifyUpstreamAutoSettleHoldAndPersistence(Path.Combine(workRoot, "upstream-hold"), check);
+        VerifyApprovalSurvivesSettlingDistinctResult(Path.Combine(workRoot, "approval-survives"), check);
+        VerifyAuthorizationDenialsUndoExpiryAndClientBinding(Path.Combine(workRoot, "authorization-and-undo"), check);
+        VerifyK0ReviewVectorsAgainstRealCoordinator(Path.Combine(workRoot, "k0-review"), fixtureRoot, check);
+        VerifyK0IdempotencyVectorsAgainstRealCoordinator(Path.Combine(workRoot, "k0-idempotency"), fixtureRoot, check);
+        VerifyK0CursorVectorsAgainstRealCoordinator(Path.Combine(workRoot, "k0-cursor"), fixtureRoot, check);
+        VerifyPostRestartDuplicateAndStaleRace(Path.Combine(workRoot, "post-restart-race"), check);
     }
 
     internal static void VerifyAtomicJsonFile(string directory, Action<bool, string> check)
@@ -120,7 +107,7 @@ internal static class M4ThreadStateContracts
               sidebar.Sidebar.Settled.Length == 2,
             "b1 legacy archived runs migrate as settled without flooding needs_attention while active run stays working");
 
-        foreach (var archivedId in new[] { run1Id, run2Id })
+        foreach (var (archivedIndex, archivedId) in new[] { (1, run1Id), (2, run2Id) })
         {
             var key = store.LegacyThreadKey(archivedId);
             var stored = store.Find(key);
@@ -134,7 +121,7 @@ internal static class M4ThreadStateContracts
                   proj.PendingReviewCount == 0 &&
                   proj.ReadPosition != null &&
                   proj.ReadPosition.LastReadEventSequence == stored.CurrentCursor,
-                $"b1 archived legacy run {archivedId:D} migrates as read-only settled/read with zero retroactive reviews");
+                $"b1 archived legacy run #{archivedIndex} migrates as read-only settled/read with zero retroactive reviews");
 
             var writeRefused = coordinator.SubmitTurn(key, OwnerDesktop, $"cmd-write-{archivedId:N}", "mutate archive");
             check(writeRefused.Receipt.Outcome == M4CommandOutcome.RejectedUnavailable &&
@@ -143,7 +130,7 @@ internal static class M4ThreadStateContracts
                   writeRefused.Projection == null &&
                   writeRefused.Receipt.ResultingGroup == null &&
                   writeRefused.Receipt.ResultingCursor == null,
-                $"b1 archived legacy run {archivedId:D} refuses writes with legacy_read_only");
+                $"b1 archived legacy run #{archivedIndex} refuses writes with legacy_read_only");
         }
 
         // Legacy FixtureJournal callers remain completely unaffected.

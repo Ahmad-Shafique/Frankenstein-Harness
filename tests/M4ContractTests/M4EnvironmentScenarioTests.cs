@@ -2,23 +2,29 @@ using Xunit;
 
 public sealed class M4EnvironmentScenarioTests
 {
-    private static readonly string FixtureRoot = Path.Combine(M4TestSupport.RepositoryRoot,
-        "tests", "fixtures", "m4", "contracts");
+    public static IEnumerable<object[]> Cases => ContractAssertionCatalog.Rows("m4-environments");
 
     [Theory]
-    [InlineData("active")]
-    [InlineData("completion")]
-    [InlineData("stale")]
-    [InlineData("duplicate")]
-    [InlineData("denied")]
-    public void EnvironmentK0Vectors(string caseName) =>
-        M4EnvironmentRegistryCheck.RunK0Vectors(FixtureRoot, M4TestSupport.AssertCheck, caseName);
+    [MemberData(nameof(Cases))]
+    public async Task M4EnvironmentAssertion(int index, string name)
+    {
+        var actual = await ContractSuiteRunCache.GetAsync("m4-environments", check =>
+        {
+            M4EnvironmentRegistryCheck.Run(M4TestSupport.RepositoryRoot, check);
+            return Task.CompletedTask;
+        });
+        ContractAssertionChecks.AssertCase(actual, index, name);
+    }
 
     [Fact]
-    public void RegistryLifecycleAndDurability() => M4TestSupport.WithTemp("environment-registry", root =>
-        M4EnvironmentRegistryCheck.RunRegistryScenarios(Path.Combine(root, "registry"), M4TestSupport.AssertCheck));
-
-    [Fact]
-    public void ApprovalCodesAreUniqueAndRestricted() => M4TestSupport.WithTemp("environment-codes", root =>
-        M4EnvironmentRegistryCheck.VerifyApprovalCodes(Path.Combine(root, "codes"), M4TestSupport.AssertCheck));
+    public async Task AssertionCatalogMatchesExecutedScenario()
+    {
+        var expected = ContractAssertionCatalog.Load("m4-environments");
+        var actual = await ContractSuiteRunCache.GetAsync("m4-environments", check =>
+        {
+            M4EnvironmentRegistryCheck.Run(M4TestSupport.RepositoryRoot, check);
+            return Task.CompletedTask;
+        });
+        ContractAssertionChecks.AssertInventory(actual, expected);
+    }
 }

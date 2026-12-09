@@ -1,9 +1,11 @@
 /// <summary>Creates and removes only one unique test-owned directory under the caller's temp root.</summary>
 internal sealed class ContractTempDirectory : IDisposable
 {
-    public ContractTempDirectory(string prefix = "harness-contract-")
+    public ContractTempDirectory(string prefix = "harness-contract-", string? parentDirectory = null)
     {
-        Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), prefix + Guid.NewGuid().ToString("N"));
+        var parent = parentDirectory ?? System.IO.Path.GetTempPath();
+        Directory.CreateDirectory(parent);
+        Path = System.IO.Path.Combine(parent, prefix + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path);
     }
 

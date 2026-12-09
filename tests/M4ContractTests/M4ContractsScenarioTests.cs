@@ -1,47 +1,30 @@
-using Harness.Core.M4.Contracts;
 using Xunit;
 
 public sealed class M4ContractsScenarioTests
 {
-    private static readonly string FixtureRoot = Path.Combine(M4TestSupport.RepositoryRoot,
-        "tests", "fixtures", "m4", "contracts");
-
-    [Fact]
-    public void ManifestSchemasCanonicalHashesAndFixtures()
-    {
-        M4TestSupport.AssertSelected(
-            check => M4ContractsCheck.Run(M4TestSupport.RepositoryRoot, check),
-            name => name.Contains("manifest", StringComparison.OrdinalIgnoreCase) ||
-                    name.Contains("schema", StringComparison.OrdinalIgnoreCase) ||
-                    name.Contains("canonical", StringComparison.OrdinalIgnoreCase) ||
-                    name.Contains("fixture", StringComparison.OrdinalIgnoreCase));
-    }
+    public static IEnumerable<object[]> Cases => ContractAssertionCatalog.Rows("m4-contracts");
 
     [Theory]
-    [InlineData("identifiers")]
-    [InlineData("capabilities")]
-    [InlineData("cursor")]
-    [InlineData("idempotency")]
-    [InlineData("review")]
-    [InlineData("notifications")]
-    public void AreaBehaviorMatchesItsFixtureVectors(string area)
+    [MemberData(nameof(Cases))]
+    public async Task M4ContractAssertion(int index, string name)
     {
-        var check = M4TestSupport.AssertCheck;
-        switch (area)
+        var actual = await ContractSuiteRunCache.GetAsync("m4-contracts", check =>
         {
-            case "identifiers": M4ContractsCheck.VerifyIdentifiers(FixtureRoot, check); break;
-            case "capabilities": M4ContractsCheck.VerifyCapabilities(FixtureRoot, check); break;
-            case "cursor": M4ContractsCheck.VerifyCursor(FixtureRoot, check); break;
-            case "idempotency": M4ContractsCheck.VerifyIdempotency(FixtureRoot, check); break;
-            case "review": M4ContractsCheck.VerifyReview(FixtureRoot, check); break;
-            case "notifications": M4ContractsCheck.VerifyNotifications(FixtureRoot, check); break;
-            default: throw new ArgumentOutOfRangeException(nameof(area));
-        }
+            M4ContractsCheck.Run(M4TestSupport.RepositoryRoot, check);
+            return Task.CompletedTask;
+        });
+        ContractAssertionChecks.AssertCase(actual, index, name);
     }
 
     [Fact]
-    public void MutationGuardsKeepSecurityAndLifecycleFences()
+    public async Task AssertionCatalogMatchesExecutedScenario()
     {
-        M4ContractsCheck.VerifyMutationGuards(FixtureRoot, M4TestSupport.AssertCheck);
+        var expected = ContractAssertionCatalog.Load("m4-contracts");
+        var actual = await ContractSuiteRunCache.GetAsync("m4-contracts", check =>
+        {
+            M4ContractsCheck.Run(M4TestSupport.RepositoryRoot, check);
+            return Task.CompletedTask;
+        });
+        ContractAssertionChecks.AssertInventory(actual, expected);
     }
 }

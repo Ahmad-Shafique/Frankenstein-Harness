@@ -23,34 +23,21 @@ internal static class M4ReadingContracts
     public static void Run(string? scratchRoot, string? explicitRepoRoot, Action<bool, string> check)
     {
         _ = explicitRepoRoot;
-        var ownedTemp = string.IsNullOrWhiteSpace(scratchRoot);
-        var workRoot = ownedTemp
-            ? Path.Combine(Path.GetTempPath(), $"harness-m4-r1-{Guid.NewGuid():N}")
-            : Path.Combine(scratchRoot!, Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(workRoot);
+        using var workDirectory = new ContractTempDirectory("harness-m4-r1-", scratchRoot);
+        var workRoot = workDirectory.Path;
 
-        try
-        {
-            VerifyLazyPositionsAndLiveAnchor(Path.Combine(workRoot, "lazy-live"), check);
-            VerifyDeepLinkCaptureRestoreAndCommit(Path.Combine(workRoot, "deep-link"), check);
-            VerifyJumpToLatest(Path.Combine(workRoot, "jump"), check);
-            VerifyReconnectSuppressionAndAnnouncementDedupe(Path.Combine(workRoot, "reconnect"), check);
-            VerifyUndoHappyPathAndNativeWorkUntouched(Path.Combine(workRoot, "undo-happy"), check);
-            VerifyUndoHardExpiryAndReceiptReplay(Path.Combine(workRoot, "undo-expiry"), check);
-            VerifyUndoBarsNewerCompletionAndDecision(Path.Combine(workRoot, "undo-bars"), check);
-            VerifyDeniedReceiptReplayCannotLeakProjection(Path.Combine(workRoot, "denied-replay"), check);
-            VerifyTwoClientRacesConverge(Path.Combine(workRoot, "races"), check);
-            VerifyRecoverReviewPersistentAction(Path.Combine(workRoot, "recover"), check);
-            VerifyRestartDurability(Path.Combine(workRoot, "restart"), check);
-            VerifyK0VectorReuse(Path.Combine(workRoot, "k0-vectors"), check);
-        }
-        finally
-        {
-            if (ownedTemp)
-            {
-                try { Directory.Delete(workRoot, recursive: true); } catch { }
-            }
-        }
+        VerifyLazyPositionsAndLiveAnchor(Path.Combine(workRoot, "lazy-live"), check);
+        VerifyDeepLinkCaptureRestoreAndCommit(Path.Combine(workRoot, "deep-link"), check);
+        VerifyJumpToLatest(Path.Combine(workRoot, "jump"), check);
+        VerifyReconnectSuppressionAndAnnouncementDedupe(Path.Combine(workRoot, "reconnect"), check);
+        VerifyUndoHappyPathAndNativeWorkUntouched(Path.Combine(workRoot, "undo-happy"), check);
+        VerifyUndoHardExpiryAndReceiptReplay(Path.Combine(workRoot, "undo-expiry"), check);
+        VerifyUndoBarsNewerCompletionAndDecision(Path.Combine(workRoot, "undo-bars"), check);
+        VerifyDeniedReceiptReplayCannotLeakProjection(Path.Combine(workRoot, "denied-replay"), check);
+        VerifyTwoClientRacesConverge(Path.Combine(workRoot, "races"), check);
+        VerifyRecoverReviewPersistentAction(Path.Combine(workRoot, "recover"), check);
+        VerifyRestartDurability(Path.Combine(workRoot, "restart"), check);
+        VerifyK0VectorReuse(Path.Combine(workRoot, "k0-vectors"), check);
     }
 
     private static M4ThreadKey NewKey(string localThreadId) => new(EnvStudio, localThreadId);
@@ -576,19 +563,9 @@ internal static class M4ReadingContracts
 
     private static string FindFixtureRoot()
     {
-        foreach (var start in new[] { Environment.CurrentDirectory, AppContext.BaseDirectory })
-        {
-            foreach (var origin in new[] { start, Path.Combine(start, "tests", "ContractTests") })
-            {
-                var dir = new DirectoryInfo(origin);
-                while (dir != null)
-                {
-                    if (Directory.Exists(Path.Combine(dir.FullName, "tests", "fixtures", "m4", "contracts")))
-                        return Path.Combine(dir.FullName, "tests", "fixtures", "m4", "contracts");
-                    dir = dir.Parent;
-                }
-            }
-        }
+        var fixtures = Path.Combine(ContractTestRepositoryRoot.Find(), "tests", "fixtures", "m4", "contracts");
+        if (Directory.Exists(fixtures))
+            return fixtures;
         throw new DirectoryNotFoundException("Could not locate tests/fixtures/m4/contracts.");
     }
 }

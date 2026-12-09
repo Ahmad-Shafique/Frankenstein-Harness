@@ -15,6 +15,8 @@
     <Compile Include="..\ContractTests\M4ReadingContracts.cs" Link="Scenarios\M4ReadingContracts.cs" />
     <Compile Include="..\ContractTests\M4EnvironmentRegistryCheck.cs" Link="Scenarios\M4EnvironmentRegistryCheck.cs" />
     <Compile Include="..\ContractTests\ContractTempDirectory.cs" Link="Support\ContractTempDirectory.cs" />
+    <Compile Include="..\ContractTests\ContractAssertions.cs" Link="Support\ContractAssertions.cs" />
+    <EmbeddedResource Include="..\ContractTests\assertions\m4-*.json" Link="assertions\%(Filename)%(Extension)" />
   </ItemGroup>
 
   <PropertyGroup>

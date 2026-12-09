@@ -1,6 +1,5 @@
 using Harness.Core;
 using Harness.Providers;
-using System.Net.Sockets;
 
 // An unhandled exception prints only the first line of its message, which hid the
 // cause of multi-line Git failures. Report the complete failure and fail through the exit code.
@@ -189,7 +188,8 @@ try
 
     if (args is ["--fixture-journal-concurrency"])
     {
-        FixtureJournalConcurrencyContracts.Run(Path.GetTempPath(), Check);
+        using var concurrencyTemp = new ContractTempDirectory("fixture-journal-concurrency-");
+        FixtureJournalConcurrencyContracts.Run(concurrencyTemp.Path, Check);
         return;
     }
 
@@ -394,111 +394,8 @@ try
         return;
     }
 
-    AuditStaticContracts.Run(Check);
-
-    var catalog = new ModelCatalog();
-    var left = new FixtureConnection("left");
-    var right = new FixtureConnection("right");
-    var snapshots = await Task.WhenAll(catalog.RefreshAsync(left), catalog.RefreshAsync(right));
-    Check(snapshots.All(snapshot => snapshot.Models.Count == 2), "pagination");
-    var shared = snapshots.Select(snapshot => snapshot.Models.Single(entry => entry.DisplayName == "Shared")).ToArray();
-    Check(shared.Select(entry => entry.Route).Distinct().Count() == 2, "connection-scoped identity");
-    var route = shared[1].Route;
-    IModelConnection routedConnection = new[] { left, right }.Single(connection => connection.Id == route.ConnectionId);
-    var turn = await routedConnection.TurnAsync(route.ModelId, "hello", default);
-    Check(turn.Text == "right/standard: hello", "exact fixture turn");
-    right.FailSecondPage = true;
-    try
-    {
-        await catalog.RefreshAsync(right);
-        throw new Exception("Expected the second page to fail.");
-    }
-    catch (IOException)
-    {
-        Check(ReferenceEquals(snapshots[1], catalog.Get(right.Id)), "failed refresh preserves snapshot");
-    }
-
-    await DeepSeekContracts.RunAsync(Check);
-    await M4LocalGatewayContracts.RunAsync(Check);
-    await ZaiContracts.RunAsync(Path.Combine(Path.GetTempPath(), $"harness-zai-contract-{Guid.NewGuid():N}"), Check);
-    await ModelToolCallContracts.RunAsync(Path.Combine(Path.GetTempPath(), $"harness-model-tool-calls-{Guid.NewGuid():N}"), Check);
-    await ExtensionToolContracts.RunAsync(Path.Combine(Path.GetTempPath(), $"harness-extension-tools-{Guid.NewGuid():N}"), Check);
-    await ContractDiagnosticContracts.RunAsync(Check);
-    FixtureJournalCompatibilityContracts.Run(Check);
-    await ModelContextContracts.RunAsync(Path.Combine(Path.GetTempPath(), $"harness-context-contract-{Guid.NewGuid():N}"), Check);
-    await ModelCapabilityContracts.RunAsync(Path.Combine(Path.GetTempPath(), $"harness-capability-contract-{Guid.NewGuid():N}"), Check);
-    ModelProfileContracts.Run(Path.Combine(Path.GetTempPath(), $"harness-profile-contract-{Guid.NewGuid():N}"), Check);
-    ExtensionCommandContracts.Run(Path.Combine(Path.GetTempPath(), $"harness-extension-contract-{Guid.NewGuid():N}"), Check);
-    ExtensionRegistryContracts.Run(Check);
-    try
-    {
-        await ProviderFactoryContracts.RunAsync(Path.Combine(Path.GetTempPath(), $"harness-provider-factory-{Guid.NewGuid():N}"), Check);
-    }
-    catch (Exception error) when (IsSocketPermissionDenied(error))
-    {
-        Console.WriteLine("SKIP provider-factory coordinator IPC: this environment denies local socket binding.");
-    }
-    catch (Exception error)
-    {
-        ContractCheckResults.Unexpected("provider-factory", error);
-    }
-    await ExtensionHostContracts.RunAsync(Path.Combine(Path.GetTempPath(), $"harness-extension-host-{Guid.NewGuid():N}"), Check);
-    QueueContracts.Run(Check);
-    StaffingContracts.Run(Check);
-    await StaffingContracts.VerifyProviderConcurrencyAsync(Check);
-    StaffingContracts.VerifyPreRunWorkerControls(
-        Path.Combine(Path.GetTempPath(), $"harness-pre-run-workers-{Guid.NewGuid():N}"), Check);
-    StaffingContracts.VerifyRemainingEffortUpdates(
-        Path.Combine(Path.GetTempPath(), $"harness-task-effort-{Guid.NewGuid():N}"), Check);
-    FixtureJournalConcurrencyContracts.Run(Path.GetTempPath(), Check);
-    if (args is [var fixture])
-    {
-        await GitContracts.RunAsync(fixture, Check);
-        await CodingRunContracts.RunAsync(fixture, Check);
-        await ProjectRecoveryContracts.RunAsync(fixture, Check);
-        await DeepSeekContracts.VerifyRunAsync(fixture, Check);
-        await DeepSeekContracts.VerifyRunAsync(fixture, Check, manual: true);
-        await DeepSeekContracts.VerifyContextWindowRejectionAsync(fixture, Check);
-        await DeepSeekContracts.VerifyCancellationAsync(fixture, Check);
-        await DeepSeekContracts.VerifyDispatchCrashAsync(fixture, Check);
-        await DeepSeekContracts.VerifyProposalAsync(Path.GetDirectoryName(fixture)!, Check);
-        await DeepSeekContracts.VerifyConfigurationAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "provider-contract"), Check);
-        await DeepSeekContracts.VerifyStartupDiscoveryAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "provider-startup"), Check);
-        UsageContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "usage-contract"), Check);
-        CommentContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "comment-contract"), Check);
-        PermissionContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "permission-contract"), Check);
-        await ArtifactContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "artifact-contract"), Check);
-        await HandoffContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "handoff-contract"), Check);
-        GitChangesContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "git-changes-contract"), Check);
-        ReadinessContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "doctor-contract"), Check);
-        await SessionContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "session-contract"), Check);
-        await DecisionExplanationContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "explain-contract"), Check);
-        SupervisorContracts.RunS01(Path.Combine(Path.GetDirectoryName(fixture)!, "supervisor-s01"), Check);
-        SupervisorContracts.RunS02(Path.Combine(Path.GetDirectoryName(fixture)!, "supervisor-s02"), Check);
-        SupervisorContracts.RunS03(Path.Combine(Path.GetDirectoryName(fixture)!, "supervisor-s03"), Check);
-        SupervisorContracts.RunS04(Path.Combine(Path.GetDirectoryName(fixture)!, "supervisor-s04"), Check);
-        RemoteAdapterContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "remote-adapters"), Check);
-        GoalReviewContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "goal-review-contract"), Check);
-        WorkflowContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "workflow-contract"), Check);
-        SessionSearchContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "session-search-contract"), Check);
-        IsolationContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "isolation-contract"), Check);
-        await SandboxExecutionContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "sandbox-execution-contract"), Check);
-        await GoalJudgeContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "goal-judge-contract"), Check);
-        await ProviderReconnectionContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "provider-reconnection-contract"), Check);
-        await CacheWarmingContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "cache-warming-contract"), Check);
-        await ProposalContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "proposal-contract"), Check);
-        await ToolResultContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "tool-result-contract"), Check);
-        AssistanceContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "assistance-contract"), Check);
-        AssistanceScopeContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "assistance-scope-contract"), Check);
-        ClientContracts.Run(Path.Combine(Path.GetDirectoryName(fixture)!, "client-contract"), Check);
-        await CatalogContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "catalog-contract"), Check);
-        await ToolScriptContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "tool-script-contract"), Check);
-        StaffingContracts.VerifyOwnership(Path.Combine(Path.GetDirectoryName(fixture)!, "staffing-contract"), Check);
-        StaffingContracts.VerifyProgress(Path.Combine(Path.GetDirectoryName(fixture)!, "staffing-progress"), Check);
-        await StaffingContracts.VerifyPlannerFenceAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "planner-fence"), Check);
-        await StaffingContracts.VerifyProjectPlanningAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "project-planning"), fixture, Check);
-        await ProjectCandidateRepairContracts.RunAsync(Path.Combine(Path.GetDirectoryName(fixture)!, "project-candidate-repair"), Check);
-    }
+    string? csvFixture = args is [var fixture] ? fixture : null;
+    await ContractSuiteScenarios.RunDefaultAsync(Check, csvFixture);
 }
 catch (Exception error)
 {
@@ -514,11 +411,4 @@ finally
 static void Check(bool passed, string name)
 {
     ContractCheckResults.Record(passed, name);
-}
-
-static bool IsSocketPermissionDenied(Exception error)
-{
-    if (error is SocketException { SocketErrorCode: SocketError.AccessDenied }) return true;
-    if (error is AggregateException aggregate && aggregate.InnerExceptions.Any(IsSocketPermissionDenied)) return true;
-    return error.InnerException != null && IsSocketPermissionDenied(error.InnerException);
 }
