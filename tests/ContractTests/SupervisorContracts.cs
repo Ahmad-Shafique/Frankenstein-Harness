@@ -17,10 +17,10 @@ internal static class SupervisorContracts
         var host = new MockSchedulerHost(() => now);
         var store = new SupervisionStore(Path.Combine(directory, "store"));
         var profile = new SupervisionProfile(
-            "build-s01", "custom-harness", "scheduled", WorkerCap: 4, TokenBudgetCap: 50_000,
+            "build-s01", "frankenstein-harness", "scheduled", WorkerCap: 4, TokenBudgetCap: 50_000,
             ObserveOnly: true, AutoRecoverWorkers: false,
-            Strategist("build-s01", "custom-harness"),
-            Launcher("build-s01", "custom-harness"),
+            Strategist("build-s01", "frankenstein-harness"),
+            Launcher("build-s01", "frankenstein-harness"),
             ExpectedOwnerBinding: "astra/xhigh");
 
         // 1. Intentional denial: 0 registrations, 0 starts, 0 model calls.
@@ -133,7 +133,7 @@ internal static class SupervisorContracts
         File.WriteAllText(editFile, uncommittedContent);
 
         var state = new BuildSupervisionState(
-            "build-s02", "custom-harness", "direct", "active",
+            "build-s02", "frankenstein-harness", "direct", "active",
             ObserveOnly: false, AutoRecoverWorkers: true, WorkerCap: 4, TokenBudgetCap: 50_000,
             SpentTokens: 0, ModelCalls: 0, WorkerStarts: 1, PeakWorkers: 1,
             null, null, null, null, "fp-1",
@@ -305,10 +305,10 @@ internal static class SupervisorContracts
 
         // Activate our build with 2 jobs (strategist + launcher).
         var profile = new SupervisionProfile(
-            "build-s04", "custom-harness", "scheduled", WorkerCap: 4, TokenBudgetCap: 50_000,
+            "build-s04", "frankenstein-harness", "scheduled", WorkerCap: 4, TokenBudgetCap: 50_000,
             ObserveOnly: false, AutoRecoverWorkers: true,
-            Strategist("build-s04", "custom-harness"),
-            Launcher("build-s04", "custom-harness"),
+            Strategist("build-s04", "frankenstein-harness"),
+            Launcher("build-s04", "frankenstein-harness"),
             ExpectedOwnerBinding: "astra/xhigh");
         var state = SupervisionPolicy.ActivateOrReconcile(profile, null, host, "astra/xhigh");
 
