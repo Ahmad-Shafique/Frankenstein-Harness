@@ -8,8 +8,8 @@ Source of truth, in order: the [visual brief](../README.md) →
 [MILESTONE-4.md "What changes on screen"](../../../MILESTONE-4.md#what-changes-on-screen),
 ["When a thread moves"](../../../MILESTONE-4.md#when-a-thread-moves) and
 ["Visual direction from the supplied graphics"](../../../MILESTONE-4.md#visual-direction-from-the-supplied-graphics)
-→ the three proofs ([review-light-dark.png](../review-light-dark.png),
-[model-picker-mobile.png](../model-picker-mobile.png), [android-review.png](../android-review.png)).
+→ the consolidated [contact sheet](../design-concepts-contact-sheet.jpg) (covering `review-light-dark.png`,
+`model-picker-mobile.png`, and `android-review.png`; see [full-resolution source concepts](../README.md#full-resolution-source-concepts)).
 Where this folder must choose a concrete value the proofs leave open, it says so and records the choice as a
 proposal (see each file's "Open questions" and the receipt).
 

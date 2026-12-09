@@ -70,7 +70,7 @@ negotiated protocol v1; `session/new` returned a native ID and model catalog in
 busy message. The same attempt separately records continuity via headless
 `--session-id` resume; that resume was not exercised through T3's ACP adapter.
 See
-[`COORDINATOR/attempt-4.md`](../../COORDINATOR/attempt-4.md),
+[`COORDINATOR/LOG.md#attempt-4`](../../COORDINATOR/LOG.md#attempt-4),
 [`acp-negotiation-transcript.log`](../../COORDINATOR/d3-live/acp-negotiation-transcript.log),
 [`acp-busy-transcript.log`](../../COORDINATOR/d3-live/acp-busy-transcript.log),
 and [`headless-turn-transcript.log`](../../COORDINATOR/d3-live/headless-turn-transcript.log).

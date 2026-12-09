@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="412" height="940" viewBox="0 0 412 940" font-family="Roboto, Segoe UI, sans-serif">
 <desc>
 Frankenstein Harness · V0 planning mockup · Phone ONE-HANDED review state · LIGHT theme
-Source proof: docs/design/milestone-4/android-review.png (composition reference; check reach,
+Source proof: docs/design/milestone-4/design-concepts-contact-sheet.jpg Panel 3 (archived android-review.png at 0cfaf88; composition reference; check reach,
 contrast, focus and behavior on the device — see workflow/references-n1.md)
 Geometry: 16dp margins · review stack + reply field in the thumb zone · gesture clearance 16dp+
 Tokens (light): --ch-canvas #FAF8F4 · --ch-surface #FFFFFF · --ch-bubble-user #EFEAE1

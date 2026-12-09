@@ -39,7 +39,7 @@ finished end-to-end product slice: some partial rows still need code and
 integration, while others need Windows, Android hardware, accounts, remote
 services or push delivery.
 
-Register: [`docs/MILESTONE-4.md`](docs/MILESTONE-4.md) · gaps: [blocked closure](docs/evidence/milestone-4/COORDINATOR/attempt-8-plan.md#blocked-closure-and-stopping-point)
+Register: [`docs/MILESTONE-4.md`](docs/MILESTONE-4.md) · gaps: [blocked closure](docs/evidence/milestone-4/COORDINATOR/LOG.md#blocked-closure-and-stopping-point)
 
 ---
 

@@ -1,6 +1,6 @@
 # Milestone 4 tactical runbook
 
-**M4-plan-r7 · resume on user request · target local `main`.** Start at the [strategy and acceptance register](MILESTONE-4.md), [current state](BUILD-STATE.md), [decisions](BUILD-DECISIONS.md) and [revision log](BUILD-PLAN-CHANGES.md). The M3 closeout baseline is `62e7c04` (14/14 signed). The [coordinator receipt](evidence/milestone-4/COORDINATOR/attempt-1.md) identifies the verified Windows candidate and package hash. Reconcile actual HEAD and existing claims on takeover.
+**M4-plan-r7 · resume on user request · target local `main`.** Start at the [strategy and acceptance register](MILESTONE-4.md), [current state](BUILD-STATE.md), [decisions](BUILD-DECISIONS.md) and [revision log](BUILD-PLAN-CHANGES.md). The M3 closeout baseline is `62e7c04` (14/14 signed). The [coordinator receipt](evidence/milestone-4/COORDINATOR/LOG.md#attempt-1) identifies the verified Windows candidate and package hash. Reconcile actual HEAD and existing claims on takeover.
 
 ## Handoff to Codex, ZCode or another AI
 
