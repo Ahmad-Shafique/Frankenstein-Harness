@@ -4,17 +4,7 @@ internal static class M4TestSupport
 {
     public static string RepositoryRoot
     {
-        get
-        {
-            var current = new DirectoryInfo(Environment.CurrentDirectory);
-            while (current != null)
-            {
-                if (File.Exists(Path.Combine(current.FullName, "docs", "contracts", "m4", "README.md")))
-                    return current.FullName;
-                current = current.Parent;
-            }
-            throw new DirectoryNotFoundException("Could not find the repository root containing the M4 contract README.");
-        }
+        get => ContractTestRepositoryRoot.Find();
     }
 
     public static Action<bool, string> AssertCheck => (passed, name) => Assert.True(passed, name);

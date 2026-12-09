@@ -19,7 +19,7 @@ internal static class ContractDiagnosticContracts
         var host = Environment.ProcessPath
             ?? throw new InvalidOperationException("The current .NET host path is unavailable.");
         if (Path.GetFileNameWithoutExtension(host).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
-            process.StartInfo.ArgumentList.Add(Assembly.GetEntryAssembly()!.Location);
+            process.StartInfo.ArgumentList.Add(typeof(ContractDiagnosticContracts).Assembly.Location);
         process.StartInfo.ArgumentList.Add("--contract-diagnostic-fixture");
         if (!process.Start()) throw new IOException("Could not start the contract diagnostic fixture.");
 

@@ -29,7 +29,8 @@ internal static class M4LocalGatewayContracts
 
     private static async Task VerifyInterruptAsync(Action<bool, string> check)
     {
-        var root = Path.Combine(Path.GetTempPath(), $"harness-m4-local-interrupt-{Guid.NewGuid():N}");
+        using var rootDirectory = new ContractTempDirectory("harness-m4-local-interrupt-");
+        var root = rootDirectory.Path;
         var secondChunkStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseSecondChunk = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var secondChunkReturned = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -171,7 +172,6 @@ internal static class M4LocalGatewayContracts
             }
             gateway?.Dispose();
             stop.Dispose();
-            try { Directory.Delete(root, recursive: true); } catch { }
         }
     }
 
@@ -184,8 +184,8 @@ internal static class M4LocalGatewayContracts
 
     private static async Task VerifyReadSnapshotDoesNotWriteAndIdleProducerYieldsAsync(Action<bool, string> check)
     {
-        var root = Path.Combine(Path.GetTempPath(), $"harness-m4-local-read-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(root);
+        using var rootDirectory = new ContractTempDirectory("harness-m4-local-read-");
+        var root = rootDirectory.Path;
         try
         {
             using var gateway = new M4LocalGateway(root);
@@ -217,7 +217,6 @@ internal static class M4LocalGatewayContracts
         }
         finally
         {
-            try { Directory.Delete(root, recursive: true); } catch { }
         }
     }
 
@@ -241,7 +240,8 @@ internal static class M4LocalGatewayContracts
 
     private static async Task RunInProcessAsync(Action<bool, string> check)
     {
-        var root = Path.Combine(Path.GetTempPath(), $"harness-m4-local-direct-{Guid.NewGuid():N}");
+        using var rootDirectory = new ContractTempDirectory("harness-m4-local-direct-");
+        var root = rootDirectory.Path;
         var gates = Enumerable.Range(0, 3).Select(_ => new SemaphoreSlim(0, 1)).ToArray();
         var stop = new CancellationTokenSource();
         M4LocalGateway? gateway = null;
@@ -393,13 +393,13 @@ internal static class M4LocalGatewayContracts
             if (gateway != null) await StopGatewayAsync();
             foreach (var gate in gates) gate.Dispose();
             stop.Dispose();
-            try { Directory.Delete(root, recursive: true); } catch { }
         }
     }
 
     private static async Task RunPipeAsync(Action<bool, string> check)
     {
-        var root = Path.Combine(Path.GetTempPath(), $"harness-m4-local-{Guid.NewGuid():N}");
+        using var rootDirectory = new ContractTempDirectory("harness-m4-local-");
+        var root = rootDirectory.Path;
         var pipe = "HarnessM4Local." + Guid.NewGuid().ToString("N");
         var stepGates = Enumerable.Range(0, 3).Select(_ => new SemaphoreSlim(0, 1)).ToArray();
         var stop = new CancellationTokenSource();
@@ -655,7 +655,6 @@ internal static class M4LocalGatewayContracts
             }
             foreach (var gate in stepGates) gate.Dispose();
             stop.Dispose();
-            try { Directory.Delete(root, recursive: true); } catch { }
         }
     }
 

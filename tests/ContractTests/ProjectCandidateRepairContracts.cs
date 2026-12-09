@@ -8,7 +8,8 @@ internal static class ProjectCandidateRepairContracts
     public static async Task RunAsync(string directory, Action<bool, string> check)
     {
         Directory.CreateDirectory(directory);
-        var fixtureRoot = Path.Combine(Path.GetTempPath(), "hpr-" + Guid.NewGuid().ToString("N"));
+        using var fixtureDirectory = new ContractTempDirectory("hpr-");
+        var fixtureRoot = fixtureDirectory.Path;
         var repository = Path.Combine(fixtureRoot, "project");
         Directory.CreateDirectory(repository);
         var file = Path.Combine(repository, "people.csv");

@@ -4,6 +4,7 @@ set -Eeuo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$ROOT"
+export FH_REPOSITORY_ROOT="$ROOT"
 
 SKIP_BROWSER=0
 while (($#)); do
@@ -24,9 +25,21 @@ PASSED_SUITES=()
 CONTRACT_COUNTS=()
 PENDING_SUITES=()
 VERIFY_TEMP_DIR=''
+TEST_TMP_DIR=''
 finish() {
   local rc=$?
   trap - EXIT
+  if [[ -n "$TEST_TMP_DIR" && -d "$TEST_TMP_DIR" ]]; then
+    local leaked
+    leaked=$(find "$TEST_TMP_DIR" -mindepth 1 -maxdepth 1 -type d \
+      \( -name 'harness-*' -o -name 'm4-*' -o -name 'fixture-journal-*' -o -name 'hpr-*' \) \
+      -print -quit 2>/dev/null || true)
+    if [[ -n "$leaked" ]]; then
+      echo "FAIL test-temp-cleanup left directory: $leaked" >&2
+      rc=1
+    fi
+  fi
+  if [[ -n "$TEST_TMP_DIR" ]]; then rm -rf "$TEST_TMP_DIR" || true; fi
   if [[ -n "$VERIFY_TEMP_DIR" ]]; then rm -rf "$VERIFY_TEMP_DIR" || true; fi
   if (( rc == 0 )); then
     printf 'SUMMARY verify-all=PASS suites=%s contracts=%s pending=%s\n' \
@@ -43,6 +56,15 @@ trap finish EXIT
 CURRENT_SUITE='dotnet-discovery'
 source "$ROOT/eng/resolve-dotnet.sh"
 resolve_pinned_dotnet "$ROOT"
+if [[ -n "${PYTHON:-}" ]]; then
+  if [[ -f "$PYTHON" && -x "$PYTHON" ]]; then PYTHON_BIN=$PYTHON
+  elif command -v "$PYTHON" >/dev/null 2>&1; then PYTHON_BIN=$(command -v "$PYTHON")
+  else echo "FAIL PYTHON override is not executable or on PATH: $PYTHON" >&2; exit 127
+  fi
+elif command -v python3 >/dev/null 2>&1; then PYTHON_BIN=$(command -v python3)
+elif command -v python >/dev/null 2>&1; then PYTHON_BIN=$(command -v python)
+else echo 'FAIL Python 3 not found; install Python or set PYTHON.' >&2; exit 127
+fi
 
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 MSBUILDDISABLENODEREUSE=1
 export TMPDIR=${TMPDIR:-/tmp}
@@ -50,10 +72,16 @@ CURRENT_SUITE='temporary-fixture'
 TEMP_BASE=$TMPDIR
 mkdir -p "$TEMP_BASE"
 VERIFY_TEMP_DIR=$(mktemp -d "$TEMP_BASE/frankenstein-harness-verify.XXXXXX")
+if [[ ${#TEMP_BASE} -le 24 ]]; then
+  TEST_TMP_DIR=$(mktemp -d "$TEMP_BASE/fh-t.XXXXXX")
+else
+  TEST_TMP_DIR=$(mktemp -d /tmp/fh-t.XXXXXX)
+fi
 CAPTURE_DIR="$VERIFY_TEMP_DIR/browser-captures"
 BUILD_ROOT="$VERIFY_TEMP_DIR/dotnet"
+TRX_ROOT="$VERIFY_TEMP_DIR/trx"
 export DOTNET_CLI_HOME=${DOTNET_CLI_HOME:-"$VERIFY_TEMP_DIR/dotnet-home"}
-mkdir -p "$CAPTURE_DIR"
+mkdir -p "$CAPTURE_DIR" "$TRX_ROOT"
 export C1_CAPTURE_DIR=$CAPTURE_DIR
 if command -v cygpath >/dev/null 2>&1; then
   export C1_CAPTURE_DIR=$(cygpath -w "$CAPTURE_DIR")
@@ -136,21 +164,35 @@ check_accessibility_drift() {
   printf 'PASS accessibility-drift tracked files match compiled output\n'
 }
 
-run_contract() {
-  local name=$1 minimum=$2
-  shift 2
+run_xunit() {  # name, project, filter, minimum executed cases
+  local name=$1 project=$2 filter=$3 minimum=$4
   CURRENT_SUITE=$name
-  local out rc count failures
-  if out=$("$@" 2>&1); then rc=0; else rc=$?; fi
-  count=$(grep -c '^PASS' <<<"$out" || true)
-  failures=$(grep -Ec '^(FAIL|Unhandled exception|System\.Exception)' <<<"$out" || true)
-  if (( rc != 0 || failures != 0 || count < minimum )); then
-    printf '%s\n' "$out" >&2
-    echo "FAIL $name exit=$rc pass=$count failure-lines=$failures minimum=$minimum" >&2
+  local result_dir="$TRX_ROOT/$name" out rc trx_file trx_count trx_out executed
+  mkdir -p "$result_dir"
+  if out=$(env TMPDIR="$TEST_TMP_DIR" FH_REPOSITORY_ROOT="$ROOT" \
+      "$DOTNET_BIN" test "$project" --no-build --no-restore \
+      "-p:FH_BUILD_ROOT=$BUILD_ROOT" --filter "$filter" --logger trx \
+      --results-directory "$result_dir" --verbosity quiet 2>&1); then rc=0; else rc=$?; fi
+  printf '%s\n' "$out" >"$result_dir/console.log"
+  trx_count=$(find "$result_dir" -maxdepth 1 -type f -name '*.trx' | wc -l)
+  if (( trx_count != 1 )); then
+    printf 'FAIL %s expected one TRX, found %s\n' "$name" "$trx_count" >&2
+    tail -n 16 "$result_dir/console.log" >&2
     return 1
   fi
-  printf 'PASS %s checks=%s minimum=%s\n' "$name" "$count" "$minimum"
-  CONTRACT_COUNTS+=("$name:$count")
+  trx_file=$(find "$result_dir" -maxdepth 1 -type f -name '*.trx' -print -quit)
+  if ! trx_out=$("$PYTHON_BIN" -B tests/ContractTests/check-trx.py \
+      --trx "$trx_file" --minimum "$minimum" --test-exit "$rc"); then
+    tail -n 16 "$result_dir/console.log" >&2
+    return 1
+  fi
+  printf 'PASS %s %s\n' "$name" "$trx_out"
+  executed=$(sed -n 's/.*executed=\([0-9][0-9]*\).*/\1/p' <<<"$trx_out" | head -1)
+  if [[ -z "$executed" ]]; then
+    printf 'FAIL %s could not parse executed count from check-trx output: %s\n' "$name" "$trx_out" >&2
+    return 1
+  fi
+  CONTRACT_COUNTS+=("$name:$executed")
   PASSED_SUITES+=("$name")
   CURRENT_SUITE=''
 }
@@ -184,25 +226,11 @@ else
   exit "$build_rc"
 fi
 
-CONTRACT_DLL="$BUILD_ROOT/bin/ContractTests/Debug/net9.0/ContractTests.dll"
-run_contract default 243 "$DOTNET_BIN" "$CONTRACT_DLL"
-run_contract m4-contracts 502 "$DOTNET_BIN" "$CONTRACT_DLL" --m4-contracts
-run_contract m4-threads 57 "$DOTNET_BIN" "$CONTRACT_DLL" --m4-threads
-run_contract m4-reading 34 "$DOTNET_BIN" "$CONTRACT_DLL" --m4-reading
-run_contract m4-environments 76 "$DOTNET_BIN" "$CONTRACT_DLL" --m4-environments
-
-CURRENT_SUITE='m4-xunit-tests'
-XUNIT_RESULTS="$VERIFY_TEMP_DIR/m4-xunit-results"
-mkdir -p "$XUNIT_RESULTS"
-# VSTest starts its host under the out-of-tree build root. Copy only the M4
-# contract inputs it discovers by walking up from that working directory.
-mkdir -p "$BUILD_ROOT/docs/contracts" "$BUILD_ROOT/tests/fixtures/m4" \
-  "$BUILD_ROOT/src/Core/M4/Contracts"
-cp -R "$ROOT/docs/contracts/m4" "$BUILD_ROOT/docs/contracts/m4"
-cp -R "$ROOT/tests/fixtures/m4/contracts" "$BUILD_ROOT/tests/fixtures/m4/contracts"
-cp "$ROOT/src/Core/M4/Contracts/M4Contracts.cs" "$BUILD_ROOT/src/Core/M4/Contracts/M4Contracts.cs"
-run_capture m4-xunit-tests "$DOTNET_BIN" test tests/M4ContractTests --no-build --no-restore \
-  "-p:FH_BUILD_ROOT=$BUILD_ROOT" --logger trx --results-directory "$XUNIT_RESULTS"
+run_xunit default tests/ContractTests FullyQualifiedName~DefaultContractAssertionTests 251
+run_xunit m4-contracts tests/M4ContractTests FullyQualifiedName~M4ContractsScenarioTests 502
+run_xunit m4-threads tests/M4ContractTests FullyQualifiedName~M4ThreadStateScenarioTests 57
+run_xunit m4-reading tests/M4ContractTests FullyQualifiedName~M4ReadingScenarioTests 36
+run_xunit m4-environments tests/M4ContractTests FullyQualifiedName~M4EnvironmentScenarioTests 77
 
 # The one-argument ContractTests path runs the CSV-project branch in addition to
 # the default checks. Seed the fixture with the same tracked CSV shape as the
@@ -211,15 +239,7 @@ run_capture m4-xunit-tests "$DOTNET_BIN" test tests/M4ContractTests --no-build -
 # process-crash fixtures; verify.ps1 -Scope All owns it until AF-16 moves it.
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*)
-    CURRENT_SUITE='csv-project-contracts'
-    CSV_ROOT="$VERIFY_TEMP_DIR/csv-project"
-    mkdir -p "$CSV_ROOT"
-    cp tests/fixtures/csv/people.csv "$CSV_ROOT/people.csv"
-    git -C "$CSV_ROOT" init -b main >/dev/null
-    git -C "$CSV_ROOT" add people.csv
-    git -C "$CSV_ROOT" -c user.name='Harness fixture' -c user.email='fixture@example.invalid' \
-      commit -m 'Seed CSV project' >/dev/null
-    run_contract csv-project 220 "$DOTNET_BIN" "$CONTRACT_DLL" "$CSV_ROOT"
+    run_xunit csv-project tests/ContractTests Category=WindowsOnly 1
     ;;
   *)
     echo "SKIP csv-project contracts (PENDING-WINDOWS: credential store and process-crash fixtures; covered by verify.ps1 -Scope All)"

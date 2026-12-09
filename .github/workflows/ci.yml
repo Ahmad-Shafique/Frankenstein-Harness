@@ -54,19 +54,23 @@ jobs:
           New-Item -ItemType Directory -Path $evidence | Out-Null
           $env:C1_CAPTURE_DIR = Join-Path $evidence 'browser-captures'
 
-          dotnet test tests/M4ContractTests --no-build --no-restore --logger trx --results-directory $evidence
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $csv = Join-Path $evidence 'csv-project'
-          ./eng/new-csv-fixture.ps1 -Destination $csv
-          $csvOutput = dotnet run --project tests/ContractTests --no-build --no-restore -- $csv 2>&1
-          $csvExit = $LASTEXITCODE
-          $csvOutput | Out-Host
-          if ($csvExit) { exit $csvExit }
-          $csvCount = @($csvOutput | Where-Object { $_ -match '^PASS' }).Count
-          if ($csvCount -lt 220 -or ($csvOutput -match '^(FAIL|Unhandled exception|System\.Exception)')) {
-              throw "csv-project failed with $csvCount PASS lines (floor 220)."
+          function Invoke-XunitSuite([string]$Name, [string]$Project, [string]$Filter, [int]$Minimum) {
+              $trxDir = Join-Path $evidence "trx-$Name"
+              New-Item -ItemType Directory -Force $trxDir | Out-Null
+              dotnet test $Project --no-build --no-restore --filter $Filter --logger trx --results-directory $trxDir --verbosity quiet
+              $testExit = $LASTEXITCODE
+              $trx = Get-ChildItem -Path $trxDir -Filter '*.trx' -File | Select-Object -First 1
+              if (-not $trx) { throw "$Name produced no TRX file in $trxDir." }
+              python -B tests/ContractTests/check-trx.py --trx $trx.FullName --minimum $Minimum --test-exit $testExit
+              if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
-          Write-Output "PASS csv-project checks=$csvCount minimum=220"
+
+          Invoke-XunitSuite 'default' 'tests/ContractTests' 'FullyQualifiedName~DefaultContractAssertionTests' 251
+          Invoke-XunitSuite 'm4-contracts' 'tests/M4ContractTests' 'FullyQualifiedName~M4ContractsScenarioTests' 502
+          Invoke-XunitSuite 'm4-threads' 'tests/M4ContractTests' 'FullyQualifiedName~M4ThreadStateScenarioTests' 57
+          Invoke-XunitSuite 'm4-reading' 'tests/M4ContractTests' 'FullyQualifiedName~M4ReadingScenarioTests' 36
+          Invoke-XunitSuite 'm4-environments' 'tests/M4ContractTests' 'FullyQualifiedName~M4EnvironmentScenarioTests' 77
+          Invoke-XunitSuite 'csv-project' 'tests/ContractTests' 'Category=WindowsOnly' 1
 
           ./eng/test-acceptance.ps1 -Evidence $evidence
           ./tests/m4/cross-device/run.ps1
@@ -92,19 +96,6 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $desktopTests = @(Get-ChildItem integrations/t3/desktop-ui/tests -Filter '*.test.mjs' -File | ForEach-Object FullName)
           node --test --experimental-test-isolation=none @desktopTests
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: Run contract suites
-        shell: pwsh
-        run: |
-          dotnet run --project tests/ContractTests
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          dotnet run --project tests/ContractTests -- --m4-contracts
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          dotnet run --project tests/ContractTests -- --m4-threads
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          dotnet run --project tests/ContractTests -- --m4-reading
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          dotnet run --project tests/ContractTests -- --m4-environments
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Package and run Windows smoke
         shell: pwsh

@@ -184,8 +184,8 @@ internal static class CodingRunContracts
     private static async Task VerifyConcurrencyRangeAsync(string repository, Action<bool, string> check)
     {
         var original = (await GitIntegration.RunAsync(repository, "rev-parse", "HEAD")).RequireSuccess();
-        var scratchRoot = Path.Combine(Path.GetTempPath(), $"harness-range-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(scratchRoot);
+        using var scratchDirectory = new ContractTempDirectory("harness-range-");
+        var scratchRoot = scratchDirectory.Path;
 
         async Task<string> Git(params string[] arguments) =>
             (await GitIntegration.RunAsync(repository, arguments)).RequireSuccess();
@@ -294,7 +294,6 @@ internal static class CodingRunContracts
                              .Where(path => path.StartsWith(scratchRoot, StringComparison.OrdinalIgnoreCase)))
                     _ = await GitIntegration.RunAsync(repository, "worktree", "remove", "--force", "--", worktree);
             }
-            if (Directory.Exists(scratchRoot)) Directory.Delete(scratchRoot, recursive: true);
         }
     }
 
