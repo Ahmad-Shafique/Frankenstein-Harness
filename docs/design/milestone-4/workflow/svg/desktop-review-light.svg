@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900" font-family="Segoe UI, Roboto, sans-serif">
 <desc>
 Frankenstein Harness · V0 planning mockup · Desktop review state · LIGHT theme
-Source proof: docs/design/milestone-4/review-light-dark.png (left window)
+Source proof: docs/design/milestone-4/design-concepts-contact-sheet.jpg Panel 1 (archived review-light-dark.png left window at 0cfaf88)
 Geometry: --ch-rail-width 264 · --ch-header-height 56 · --ch-measure 640 (max 680)
 Tokens used (light values from workflow/tokens.md):
   --ch-canvas #FAF8F4        --ch-surface #FFFFFF       --ch-surface-muted #F1EEE6

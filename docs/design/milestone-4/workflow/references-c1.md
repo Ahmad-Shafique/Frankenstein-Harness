@@ -42,7 +42,7 @@ Reference capture target 1440×860 (matches the M4-05 capture size and the M3 ba
 | Narrow mode | below 960 px: rail and drawer become independently dismissible overlays; conversation takes the freed space | `--ch-narrow-breakpoint` |
 | Drawer | 400 px right overlay over conversation; scrim does not cover the rail | `--ch-drawer-width` |
 
-The twin windows in `review-light-dark.png` are **compressed for comparison**; build at the geometry above, not the
+The twin windows in Panel 1 of `../design-concepts-contact-sheet.jpg` (archived `review-light-dark.png` at `0cfaf88`) are **compressed for comparison**; build at the geometry above, not the
 compressed proportions.
 
 ## 2. Sidebar sections (exact inventory)
@@ -118,7 +118,7 @@ close button) with focus return to the invoker (U1 §4).
 - [ ] Result, artifact and **both** review actions readable in one glance in each theme.
 - [ ] Theme toggle preserves layout, scroll and focus.
 - [ ] Narrow layout (420×320 capture) preserves review actions and keyboard access.
-- [ ] Transcript line length 65–78 ch; icon consistency vs `review-light-dark.png`; clay primary is the single
+- [ ] Transcript line length 65–78 ch; icon consistency vs Panel 1 of `../design-concepts-contact-sheet.jpg` (`review-light-dark.png`); clay primary is the single
       accent.
 - [ ] Hover card fields in order (device → workspace → harness/model → status) in all three groups.
 - [ ] Keyboard map from [references-u1.md §7](references-u1.md#7-desktop-keyboard-map) fully operational.

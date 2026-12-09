@@ -1,6 +1,6 @@
 # Planner workspace and deadline-based staffing
 
-**Planner workspace handover · 21 November 2026.** The companion HTML preserves the earlier planner design and its illustrative staffing forecasts. Use it to exercise duration, Manual/Auto and planning-skill controls. For the current desktop layout use the [Milestone 3 desktop acceptance](../MILESTONE-3.md#packaged-desktop-acceptance-for-m3-14). [Historical mockup](./mockup.html) · [Dashboard preview](./workspace-preview.png) · [Planner thumbnail](./planner-portrait.png) · [Worker thumbnail](./worker-robot.png)
+**Planner workspace handover · 21 November 2026.** The companion HTML preserves the earlier planner design and its illustrative staffing forecasts. Use it to exercise duration, Manual/Auto and planning-skill controls. For the current desktop layout use the [Milestone 3 desktop acceptance](../MILESTONE-3.md#packaged-desktop-acceptance-for-m3-14). [Historical mockup](./mockup.html) · [Dashboard preview](./workspace-preview.png) · [Planner thumbnail](../../src/Desktop/Assets/planner-portrait.png) · [Worker thumbnail](../../src/Desktop/Assets/worker-robot.png)
 
 ## Desktop layout
 

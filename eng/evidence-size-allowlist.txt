@@ -1,2 +1,3 @@
 # One repository-relative path per line, followed by a reason for a necessary
 # oversized source receipt. Keep evidence assets portable and compact by default.
+docs/evidence/milestone-4/QK/01/artifacts/kimi-main-window-fullscreen-capture.png # Historical QK/01 receipt artifact cited by docs/evidence/milestone-4/QK/01/attempt-1.md; retained per evidence policy.

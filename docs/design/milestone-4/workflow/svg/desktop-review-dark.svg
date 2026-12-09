@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900" font-family="Segoe UI, Roboto, sans-serif">
 <desc>
 Frankenstein Harness · V0 planning mockup · Desktop review state · DARK theme
-Source proof: docs/design/milestone-4/review-light-dark.png (right window)
+Source proof: docs/design/milestone-4/design-concepts-contact-sheet.jpg Panel 1 (archived review-light-dark.png right window at 0cfaf88)
 Identical geometry to desktop-review-light.svg; only token values swap (data-ch attributes name them).
 Tokens used (dark values from workflow/tokens.md):
   --ch-canvas #252623        --ch-surface #30302E       --ch-surface-muted #2B2C28

@@ -109,7 +109,7 @@ At 200% font scale:
 
 ## 6. M4-05 / M4-16 checklists for N1
 
-- [ ] Phone review screen matches `android-review.png` hierarchy in light; dark carries charcoal canvas + raised
+- [ ] Phone review screen matches Panel 3 of `../design-concepts-contact-sheet.jpg` (archived `android-review.png` at `0cfaf88`) hierarchy in light; dark carries charcoal canvas + raised
       composer from the paired desktop proof.
 - [ ] One hand: reply, request changes, settle, undo all reachable; every target ≥48 dp; Stop distinct from review
       actions.

@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="412" height="940" viewBox="0 0 412 940" font-family="Roboto, Segoe UI, sans-serif">
 <desc>
 Frankenstein Harness · V0 planning mockup · Phone MODEL PICKER bottom sheet · LIGHT theme
-Source proof: docs/design/milestone-4/model-picker-mobile.png
+Source proof: docs/design/milestone-4/design-concepts-contact-sheet.jpg Panel 2 (archived model-picker-mobile.png at 0cfaf88)
 Sheet carries: grab handle · dismiss X · "Select model" · harness + execution device line
 ("Codex · Studio PC") · searchable list · ONE clay checkmark on the active model ·
 plain-language footnote. Draft + focus preserved behind the scrim; dismissal returns

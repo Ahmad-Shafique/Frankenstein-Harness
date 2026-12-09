@@ -4,7 +4,7 @@ These planning concepts show the proposed desktop review screen in both themes, 
 
 ## Desktop review
 
-![Same CSV export waiting for review in a light and a dark desktop window](review-light-dark.png)
+![Milestone 4 design concepts contact sheet: desktop light/dark review, phone model picker, and one-handed Android review](design-concepts-contact-sheet.jpg)
 
 Give the outgoing prompt a compact, right-aligned bubble. Let the reply begin on the reading column directly on the canvas. Under the result, show the downloadable file, then **Mark reviewed & settle** and **Request changes**. Put copy and secondary actions beside those buttons. Keep the input anchored while the transcript scrolls. The sidebar stays quiet enough that its short reason line, such as **Question** or **Ready for review**, is easy to spot. The selected thread has a filled row as well as a text label.
 
@@ -12,13 +12,13 @@ Use a 240–280 px rail at full desktop size. Give the conversation a 65–78 ch
 
 ## Phone model picker
 
-[Open the full-size phone concept](model-picker-mobile.png)
+[See Panel 2 in the contact sheet](design-concepts-contact-sheet.jpg) (archived full-res source in git history `0cfaf88`; see [Full-resolution source concepts](#full-resolution-source-concepts))
 
 Keep the current thread recognizable behind a dimmed scrim. The model sheet identifies the harness and execution device above its searchable list. One checkmark identifies the active model. Opening and dismissing it keeps the draft and returns focus to the invoking control. A model the account cannot use gets a plain-language reason on its row. Use at least 48 dp hit areas on native Android and 44 CSS px on touch web. The visible icon can stay small inside that space. [Android touch targets](https://developer.android.com/develop/ui/compose/accessibility/api-defaults)
 
 ## One-handed Android review
 
-[Open the Android review concept](android-review.png)
+[See Panel 3 in the contact sheet](design-concepts-contact-sheet.jpg) (archived full-res source in git history `0cfaf88`; see [Full-resolution source concepts](#full-resolution-source-concepts))
 
 The desktop gives the result and conversation room to sit side by side with navigation. The phone shows one conversation, names its execution device beneath the title and places the first unseen result below a quiet **Since you last looked** divider. The clay primary action, outlined secondary action and reply field sit in the thumb zone above the system gesture area. Reuse the same verbs, type hierarchy, file glyphs and meaning of color on both devices. In dark mode carry over the charcoal canvas, raised composer and legible focus treatment from the paired desktop proof.
 
@@ -53,3 +53,13 @@ For icon delivery, use the pinned T3 family's existing file, copy, chevron, plus
 Use the same thread on the design proof and the first working screen. Compare what the eye lands on first, transcript line length, spacing around the result, icon consistency and prominence of the review action in each theme. On the phone, repeat with one hand and with large text. Record the specific mismatch and before/after captures when a change is needed. A functional pass leaves a material visual mismatch open for correction. At final qualification record both the visual result and the observed, uncoached task outcome.
 
 For **M4-05**, capture the same completed thread in both themes. Check that the result, artifact and two review actions are readable in one glance and that switching themes preserves layout and focus. At phone width, select or dismiss a model and show the preserved draft. Compare empty, running, review and picker states against the frame map in the [strategy](../../MILESTONE-4.md#visual-direction-from-the-supplied-graphics). Save packaged captures with the slice C receipt. These concept illustrations establish direction for that comparison. Qualification comes from the running package.
+
+## Full-resolution source concepts
+
+The three multi-megabyte full-resolution PNGs were replaced in Git by the compact [contact sheet](design-concepts-contact-sheet.jpg) to keep repository docs lightweight. Recover any original PNG from Git history (`0cfaf88`) via `git show 0cfaf88:docs/design/milestone-4/<file>`:
+
+| Original filename | Dimensions | Size (bytes) | SHA-256 | Recovery command |
+|---|---|---|---|---|
+| `review-light-dark.png` | 1536×1024 | 1,595,690 | `1730b7c608158573b909cd639f3460daca2b8106d71255bd1ab14b468e836065` | `git show 0cfaf88:docs/design/milestone-4/review-light-dark.png > review-light-dark.png` |
+| `model-picker-mobile.png` | 941×1672 | 1,607,891 | `69f9230e9702edf8d80bb544dbea01fe899e5edc9fe46e889b5056654f2f927a` | `git show 0cfaf88:docs/design/milestone-4/model-picker-mobile.png > model-picker-mobile.png` |
+| `android-review.png` | 941×1672 | 1,355,783 | `61a4344d48acebcd50c734f36eaf23113ec9c8cf802c0996317a4ba7950fd585` | `git show 0cfaf88:docs/design/milestone-4/android-review.png > android-review.png` |

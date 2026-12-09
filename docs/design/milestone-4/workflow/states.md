@@ -1,8 +1,8 @@
 # Workflow states — annotated walkthrough for C1, N1 and U1
 
 **Card V0 · attempt 01 · M4-plan-r5 · planning-only spec.** This file turns the three planning proofs
-([review-light-dark.png](../review-light-dark.png), [model-picker-mobile.png](../model-picker-mobile.png),
-[android-review.png](../android-review.png)) into one specification of the five required states. Every state is
+(consolidated in [design-concepts-contact-sheet.jpg](../design-concepts-contact-sheet.jpg); see
+[full-resolution source concepts](../README.md#full-resolution-source-concepts)) into one specification of the five required states. Every state is
 specified for **desktop (C1)** and **phone (N1)**, in **light and dark** (same geometry, different token values from
 [tokens.md](tokens.md)). Accessibility behavior that must accompany each state lives in
 [references-u1.md](references-u1.md); this file says *when* it fires, that file says *exactly how*.
