@@ -1,3 +1,3 @@
-# OpenAI compatible HTTP transport
+# OpenAI compatible HTTP and completion handling
 
-`OpenAiHttpRequests` owns only common bearer-header validation, buffered JSON response parsing, SSE response-header validation, HTTP status classification, and transport disposal. DeepSeek and Z.ai keep their endpoint, payload, streaming body timeout, event parsing, token accounting, and capability policy in their adapters. Provider discovery and credential-facing CLI probes remain separate.
+`OpenAiCompatibleConnection` owns bearer validation and request headers, JSON transport and status mapping, shared completion payload construction, buffered response parsing, and SSE framing, tool-call deltas, usage-event sequencing, and end-of-stream validation. DeepSeek and Z.ai provide their completion endpoints, usage normalization, and narrow request/stream policies. DeepSeek keeps catalog discovery and capability normalization; Z.ai keeps its manual model catalog and metadata. Provider discovery rules and credential-facing CLI probes remain separate.
