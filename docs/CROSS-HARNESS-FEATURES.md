@@ -66,6 +66,6 @@ For each row, record the requirement ID, baseline behavior, tested source and pa
 
 ## Design references
 
-Artifact feedback and walkthroughs draw on Google Antigravity (local artifact path: `https://antigravity.google/docs/artifacts/`). Per-tool attention and reconnection draw on [Grok Bot release notes](https://x.ai/changelog/bot). Worker missions and session history draw on [Kimi Tower](https://moonshotai.github.io/kimi-code/en/guides/tower.html) and [Kimi sessions](https://moonshotai.github.io/kimi-code/en/guides/sessions.html).
+Artifact feedback and walkthroughs draw on [Google Antigravity artifacts](https://antigravity.google/docs/artifacts/). Per-tool attention and reconnection draw on [Grok Bot release notes](https://x.ai/changelog/bot). Worker missions and session history draw on [Kimi Tower](https://moonshotai.github.io/kimi-code/en/guides/tower.html) and [Kimi sessions](https://moonshotai.github.io/kimi-code/en/guides/sessions.html).
 
 Goal review and workflow replay draw on [ZCode Goal Mode](https://zcode.z.ai/en/docs/goal) and [ZCode workflows](https://zcode.z.ai/en/changelog). Tool policies, traces and scoped restore draw on [OpenCode permissions](https://opencode.ai/docs/permissions), [DeepSeek Harness architecture](https://deepseek-harness.github.io/deepseek-harness/en/reference/) and [Claude Code checkpoints](https://code.claude.com/docs/en/checkpointing). Optional isolation draws on [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/). The acceptance examples above describe this harness's intended behavior.

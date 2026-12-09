@@ -1,28 +1,29 @@
-# M4 current snapshot at `4c09bc2`
+# M4 current snapshot at `d16e736`
 
-This is the compact state recorded at the lane's base revision, 8 December 2026. Older resumptions remain in Git history; this file does not create a new worker claim.
+This is the compact state recorded at `main` revision `d16e736`. Older resumptions and M2/M3 archives remain in Git history; this file does not create a new worker claim.
 
 ## Acceptance and gates
 
-- The register has 20 rows: 1 accepted, 16 partial and 3 open/owned. M4-08 is the accepted row.
-- The published Linux contract battery is 207 default, 502 M4 contracts, 51 threads, 34 reading and 74 environments: 868 checks across five suites. The last published broad M4 run recorded 34/34 commands on `bf0974d`; see the assignment ledger for the candidate receipts.
-- The Windows-targeted desktop compiles on Linux. That does not establish packaged WPF startup, native keyboard behavior, OS high contrast or scaling.
-- The signed Android receipt records an API 36 emulator install and two cold launches. A physical phone cross-device journey is still unproven.
+- The [acceptance register](MILESTONE-4.md#acceptance-register) has 20 rows: **1 accepted** (`M4-08`), **16 partial**, and **3 open** (`M4-07`, `M4-10`, `M4-20`).
+- `bash eng/verify-linux.sh` exits 0 with **default 251 / m4-contracts 502 / m4-threads 57 / m4-reading 36 / m4-environments 77** (923 checks across five suites), plus the M4 xUnit suite and package guards (`audit-package-drift.sh`, `audit-desktop-package.sh`).
+- Linux compilation and contract checks verify individual modules and packaging inputs; they do not establish Windows packaged WPF startup, native keyboard behavior, OS high contrast/scaling, or end-to-end cross-device wiring.
+- The signed Android receipt (`N1/02`) records an API 36 emulator install and two cold launches. A physical phone cross-device cellular journey and same-revision APK rebuild remain unproven.
 
 ## Route state and blockers
 
-The route matrix records Codex as proven, Claude and ZCode as blocked, and DeepSeek and Kimi as partial. These are route observations, separate from acceptance-row status.
+The [route capability matrix](contracts/m4/route-capability.json) records **Codex** as proven, **Claude** and **ZCode** as blocked, and **DeepSeek** and **Kimi** as partial.
 
-- M4-05 still needs a targetable packaged Windows UI for visual and keyboard review, OS high contrast/scaling, and the phone picker.
-- M4-07 needs an eligible Claude Code sign-in. M4-09 needs a supported harness-controlled Kimi route and reconnect/repeat evidence.
-- M4-11 needs the live cross-route interleaved decision/review/reconnect journey. M4-12 needs one same-revision desktop package and signed APK with the remaining route and device evidence.
-- M4-13/M4-15/M4-19 need configured identity/relay/FCM services, enrolled accounts and device checks. M4-20 needs an uncoached desktop/phone walkthrough.
-- C1/10 is recorded as a bounded packaged keyboard recheck in the ledger; this checkout contains no result receipt for it.
+- **Windows packaged runtime (`M4-05`, `M4-12`):** needs a targetable packaged Windows UI for visual, keyboard, OS high-contrast/scaling, and phone-picker verification. `C1/09` is integrated and slot 1 is released; no `C1/10` receipt exists.
+- **Physical Android phone and cellular (`M4-12`, `M4-15`, `M4-20`):** needs a physical Android device, same-revision APK rebuild, cellular journey, and an uncoached desktop/phone walkthrough.
+- **Identity, relay, and FCM (`M4-13`, `M4-15`, `M4-19`):** needs deployed identity/relay services, enrolled accounts, and live FCM push configuration.
+- **Claude sign-in (`M4-07`):** needs an eligible Claude plan OAuth sign-in or `ANTHROPIC_API_KEY`.
+- **Kimi controller direction (`M4-09`):** needs a supported Moonshot harness-as-controller surface and reconnect/repeat evidence.
+- **ZCode account (`M4-10`):** needs an authenticated test account, pairing approval, and confirmed programmatic driving mechanism.
 
 ## Resume actions
 
-1. Reconcile the shared assignment ledger before treating any recorded claim as active.
-2. Run the smallest relevant Linux checks, then the combined gate for an integrated candidate. Use `bash eng/verify-linux.sh` as the fast Linux gate.
-3. Use a Windows runner for packaged desktop smoke and native accessibility checks. Keep unavailable account, relay, FCM and device observations pending; continue independent source and contract work.
+1. Reconcile the [assignment ledger](checkpoints/M4-ASSIGNMENTS.md) before treating any recorded claim as active.
+2. Run `bash eng/verify-linux.sh` for the fast Linux gate and `bash eng/verify-all.sh` for the unified cross-platform gate on an integrated candidate.
+3. Use a Windows runner (`./eng/verify.ps1 -Scope All`) for packaged desktop smoke and native accessibility checks; keep unavailable account, relay, FCM, and physical-device checks pending while continuing independent source and contract work.
 
-See the [acceptance register](MILESTONE-4.md), [tactical runbook](MILESTONE-4-RUNBOOK.md), [route matrix](contracts/m4/route-capability.json) and [assignment ledger](checkpoints/M4-ASSIGNMENTS.md).
+See the [acceptance register](MILESTONE-4.md), [tactical runbook](MILESTONE-4-RUNBOOK.md), [route matrix](contracts/m4/route-capability.json), and [assignment ledger](checkpoints/M4-ASSIGNMENTS.md).
