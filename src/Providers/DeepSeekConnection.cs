@@ -1,21 +1,19 @@
-using System.Net.Http.Headers;
-using System.Net.Http.Json;
-using System.Text;
 using System.Text.Json;
 using Harness.Core;
 
 namespace Harness.Providers;
 
 public sealed class DeepSeekConnection(string id, HttpClient http, Func<string> readCredential) :
-    IBoundedModelConnection, IStreamingModelConnection, IStreamingToolCallingModelConnection
+    OpenAiCompatibleConnection(id, http, readCredential)
 {
-    public string Id => id;
+    private static readonly Uri ModelsEndpoint = new("https://api.deepseek.com/models");
+    protected override Uri CompletionEndpoint { get; } = new("https://api.deepseek.com/chat/completions");
 
-    public async Task<ModelPage> ListAsync(string? cursor, CancellationToken cancellationToken)
+    public override async Task<ModelPage> ListAsync(string? cursor, CancellationToken cancellationToken)
     {
         if (cursor != null) throw new ArgumentException("DeepSeek discovery returns one list.", nameof(cursor));
-        using var request = Request(HttpMethod.Get, "models");
-        using var json = await SendAsync(request, cancellationToken);
+        using var request = CreateRequest(HttpMethod.Get, ModelsEndpoint);
+        using var json = await SendJsonAsync(request, cancellationToken);
         try
         {
             var models = json.RootElement.GetProperty("data").EnumerateArray().Select(model =>
@@ -33,208 +31,13 @@ public sealed class DeepSeekConnection(string id, HttpClient http, Func<string> 
         }
     }
 
-    public Task<ModelTurn> TurnAsync(string modelId, string input, CancellationToken cancellationToken) =>
-        CompleteAsync(modelId, input, null, cancellationToken);
-
-    public Task<ModelTurn> TurnBoundedAsync(string modelId, string input, int maxOutputTokens, CancellationToken cancellationToken)
+    protected override void AddProviderPayload(Dictionary<string, object> payload, bool streaming,
+        IReadOnlyList<ModelToolDefinition>? tools)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxOutputTokens);
-        return CompleteAsync(modelId, input, maxOutputTokens, cancellationToken);
+        if (streaming) payload["stream_options"] = new { include_usage = true };
     }
 
-    public Task<ModelTurn> TurnStreamingAsync(string modelId, string input, int? maxOutputTokens,
-        Func<ModelUsageEvent, ValueTask> onUsage, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(onUsage);
-        if (maxOutputTokens is { } maximum) ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximum);
-        return StreamAsync(modelId, input, maxOutputTokens, onUsage, cancellationToken);
-    }
-
-    public Task<ModelTurn> TurnWithToolsAsync(string modelId, string input, IReadOnlyList<ModelToolDefinition> tools,
-        int? maxOutputTokens, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(tools);
-        if (maxOutputTokens is { } maximum) ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximum);
-        return CompleteAsync(modelId, input, maxOutputTokens, cancellationToken, tools);
-    }
-
-    public Task<ModelTurn> TurnWithToolsStreamingAsync(string modelId, string input,
-        IReadOnlyList<ModelToolDefinition> tools, int? maxOutputTokens,
-        Func<ModelUsageEvent, ValueTask> onUsage, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(tools);
-        ArgumentNullException.ThrowIfNull(onUsage);
-        if (maxOutputTokens is { } maximum) ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximum);
-        return StreamAsync(modelId, input, maxOutputTokens, onUsage, cancellationToken, tools);
-    }
-
-    private async Task<ModelTurn> CompleteAsync(string modelId, string input, int? maxOutputTokens,
-        CancellationToken cancellationToken, IReadOnlyList<ModelToolDefinition>? tools = null)
-    {
-        using var request = Request(HttpMethod.Post, "chat/completions");
-        var payload = new Dictionary<string, object>
-        {
-            ["model"] = modelId,
-            ["messages"] = new[] { new { role = "user", content = input } },
-            ["stream"] = false
-        };
-        if (maxOutputTokens is { } maximum) payload["max_tokens"] = maximum;
-        if (tools != null)
-        {
-            payload["tools"] = ModelToolProtocol.ToOpenAiDefinitions(tools);
-            payload["tool_choice"] = "auto";
-        }
-        request.Content = JsonContent.Create(payload);
-        using var json = await SendAsync(request, cancellationToken);
-        try
-        {
-            var body = json.RootElement;
-            var choices = body.GetProperty("choices").EnumerateArray();
-            if (!choices.MoveNext()) throw new ProviderFailure(ProviderFailureKind.InvalidResponse);
-            var choice = choices.Current;
-            var message = choice.GetProperty("message");
-            var toolCalls = ModelToolProtocol.ReadCalls(message);
-            if (toolCalls != null && tools == null) throw new ProviderFailure(ProviderFailureKind.InvalidResponse);
-            var content = message.TryGetProperty("content", out var contentValue) && contentValue.ValueKind == JsonValueKind.String
-                ? contentValue.GetString()!
-                : toolCalls != null && (!message.TryGetProperty("content", out contentValue) || contentValue.ValueKind == JsonValueKind.Null)
-                    ? ""
-                    : throw new ProviderFailure(ProviderFailureKind.InvalidResponse);
-            var usage = ReadUsage(body);
-
-            return new ModelTurn(content, RequiredString(body, "id"), usage,
-                RequiredString(body, "model"), OptionalString(choice, "finish_reason"), ToolCalls: toolCalls);
-        }
-        catch (Exception error) when (error is KeyNotFoundException or InvalidOperationException or InvalidDataException or JsonException)
-        {
-            throw new ProviderFailure(ProviderFailureKind.InvalidResponse);
-        }
-    }
-
-    private async Task<ModelTurn> StreamAsync(string modelId, string input, int? maxOutputTokens,
-        Func<ModelUsageEvent, ValueTask> onUsage, CancellationToken cancellationToken,
-        IReadOnlyList<ModelToolDefinition>? tools = null)
-    {
-        var dispatchedAt = DateTimeOffset.UtcNow;
-        using var request = Request(HttpMethod.Post, "chat/completions");
-        var payload = new Dictionary<string, object>
-        {
-            ["model"] = modelId,
-            ["messages"] = new[] { new { role = "user", content = input } },
-            ["stream"] = true,
-            ["stream_options"] = new { include_usage = true }
-        };
-        if (maxOutputTokens is { } maximum) payload["max_tokens"] = maximum;
-        if (tools != null)
-        {
-            payload["tools"] = ModelToolProtocol.ToOpenAiDefinitions(tools);
-            payload["tool_choice"] = "auto";
-        }
-        request.Content = JsonContent.Create(payload);
-        using var response = await SendStreamingAsync(request, cancellationToken);
-        await using var body = await response.Content.ReadAsStreamAsync(cancellationToken);
-        using var reader = new StreamReader(body);
-        var text = new StringBuilder();
-        var toolCalls = new ModelToolProtocol.StreamAccumulator();
-        var dataLines = new List<string>();
-        string? requestId = null;
-        string? resolvedModel = null;
-        string? finishReason = null;
-        TokenUsage? usage = null;
-        DateTimeOffset? firstTokenAt = null;
-        var usageSequence = 0;
-        var sawDone = false;
-
-        async Task ProcessEventAsync()
-        {
-            var data = string.Join("\n", dataLines);
-            dataLines.Clear();
-            if (data == "[DONE]")
-            {
-                sawDone = true;
-                return;
-            }
-            using var json = JsonDocument.Parse(data);
-            var frame = json.RootElement;
-            requestId ??= OptionalString(frame, "id");
-            resolvedModel ??= OptionalString(frame, "model");
-            var finalUsage = false;
-            if (frame.TryGetProperty("choices", out var choices) && choices.ValueKind == JsonValueKind.Array)
-            {
-                finalUsage = choices.GetArrayLength() == 0;
-                foreach (var choice in choices.EnumerateArray())
-                {
-                    if (choice.TryGetProperty("delta", out var delta) && delta.ValueKind == JsonValueKind.Object &&
-                        delta.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.String)
-                    {
-                        var deltaText = content.GetString();
-                        if (!string.IsNullOrEmpty(deltaText))
-                        {
-                            text.Append(deltaText);
-                            firstTokenAt ??= DateTimeOffset.UtcNow;
-                        }
-                    }
-                    if (choice.TryGetProperty("delta", out delta) && delta.ValueKind == JsonValueKind.Object)
-                        toolCalls.Append(delta);
-                    var currentFinish = OptionalString(choice, "finish_reason");
-                    if (currentFinish != null)
-                    {
-                        finishReason = currentFinish;
-                        finalUsage = true;
-                    }
-                }
-            }
-            if (ReadUsage(frame) is { } observedUsage)
-            {
-                usage = observedUsage;
-                if (requestId == null) throw new ProviderFailure(ProviderFailureKind.InvalidResponse);
-                await onUsage(new ModelUsageEvent($"{requestId}:{++usageSequence}", observedUsage,
-                    DateTimeOffset.UtcNow, finalUsage));
-            }
-        }
-
-        try
-        {
-            string? line;
-            while ((line = await reader.ReadLineAsync(cancellationToken)) != null)
-            {
-                if (line.Length == 0)
-                {
-                    if (dataLines.Count > 0) await ProcessEventAsync();
-                }
-                else if (line.StartsWith("data:", StringComparison.Ordinal))
-                    dataLines.Add(line.Length > 5 && line[5] == ' ' ? line[6..] : line[5..]);
-            }
-            if (dataLines.Count > 0) await ProcessEventAsync();
-            if (!sawDone) throw new ProviderFailure(ProviderFailureKind.Temporary);
-            if (requestId == null) throw new ProviderFailure(ProviderFailureKind.InvalidResponse);
-            var parsedCalls = toolCalls.Complete();
-            if (parsedCalls != null && tools == null) throw new ProviderFailure(ProviderFailureKind.InvalidResponse);
-            return new ModelTurn(text.ToString(), requestId, usage, resolvedModel, finishReason,
-                TimeToFirstToken: firstTokenAt - dispatchedAt, ToolCalls: parsedCalls);
-        }
-        catch (ProviderFailure) { throw; }
-        catch (InvalidDataException) { throw new ProviderFailure(ProviderFailureKind.InvalidResponse); }
-        catch (IOException)
-        {
-            throw new ProviderFailure(ProviderFailureKind.Temporary);
-        }
-        catch (Exception error) when (error is JsonException or InvalidOperationException)
-        {
-            throw new ProviderFailure(ProviderFailureKind.InvalidResponse);
-        }
-    }
-
-    private HttpRequestMessage Request(HttpMethod method, string path) =>
-        OpenAiHttpRequests.CreateRequest(method, new Uri($"https://api.deepseek.com/{path}"), readCredential());
-
-    private Task<JsonDocument> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-        OpenAiHttpRequests.SendJsonAsync(http, request, cancellationToken);
-
-    private Task<HttpResponseMessage> SendStreamingAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-        OpenAiHttpRequests.SendEventStreamAsync(http, request, cancellationToken);
-
-    private static TokenUsage? ReadUsage(JsonElement body)
+    protected override TokenUsage? ReadUsage(JsonElement body)
     {
         if (!body.TryGetProperty("usage", out var counts) || counts.ValueKind != JsonValueKind.Object) return null;
         var reasoning = counts.TryGetProperty("completion_tokens_details", out var details)
@@ -244,17 +47,6 @@ public sealed class DeepSeekConnection(string id, HttpClient http, Func<string> 
             OptionalCount(counts, "prompt_cache_hit_tokens"), OptionalCount(counts, "prompt_cache_miss_tokens"),
             reasoning);
     }
-
-    private static string RequiredString(JsonElement parent, string name) =>
-        OptionalString(parent, name) ?? throw new ProviderFailure(ProviderFailureKind.InvalidResponse);
-
-    private static string? OptionalString(JsonElement parent, string name) =>
-        parent.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String &&
-        !string.IsNullOrWhiteSpace(value.GetString()) ? value.GetString() : null;
-
-    private static long? OptionalCount(JsonElement parent, string name) =>
-        parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out var value) &&
-        value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var count) && count >= 0 ? count : null;
 
     private static string[]? OptionalCapabilities(JsonElement parent, string name)
     {
