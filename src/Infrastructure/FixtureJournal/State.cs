@@ -2,13 +2,14 @@ using System.Text.Json;
 using System.Text;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Harness.Core;
 
 namespace Harness.Infrastructure;
 
 public sealed partial class FixtureJournal
 {
-    public sealed record State(FixtureRun? Run, Dictionary<Guid, Reply> Receipts, ModelAttempt[]? Attempts = null,
+    public sealed record State(FixtureRun? Run, [property: JsonConverter(typeof(FixtureReceiptMapJsonConverter))] FixtureReceiptMap Receipts, ModelAttempt[]? Attempts = null,
         Dictionary<string, ModelBinding>? Bindings = null, ToolAction[]? Actions = null, PlannedTask[]? Plan = null, VerifiedIntegration? FinalIntegration = null, bool FinalPublished = false, TokenBudget? TokenBudget = null, int WorkerLimit = 2, ProjectContext? Project = null,
         Dictionary<string, ProjectModelProfile>? Profiles = null, ProviderConnection[]? Providers = null,
         ProviderCatalogStatus[]? ProviderCatalogs = null, VerifiedIntegration? FormatIntegration = null, bool FormatPublished = false, TaskPublication[]? TaskPublications = null, WorkerCandidate[]? WorkerCandidates = null,
@@ -36,6 +37,7 @@ public sealed partial class FixtureJournal
 
     private readonly string path;
     private State state;
+    private byte[] serializedState;
     private readonly object gate = new();
     private long stateRevision;
     private readonly Dictionary<Guid, ActiveIoCommand> activeIoCommands = [];
@@ -51,6 +53,7 @@ public sealed partial class FixtureJournal
         .. (state.ProviderCatalogs ?? []).SelectMany(entry => entry.Snapshot?.Models ?? []).Select(model => model.Route),
         .. (state.Providers ?? []).SelectMany(provider => (provider.ManualModelIds ?? []).Select(id => new ModelRoute(provider.Id, id)))];
     private readonly List<RegisteredTextCommand> registeredCommands = [];
+    private readonly BuiltInCommandRegistry builtInCommands = BuiltInCommandRegistry.CreateDefault();
     public FixtureJournal(string directory, bool coding = false)
     {
         this.coding = coding;
@@ -68,10 +71,12 @@ public sealed partial class FixtureJournal
             }
             state = JsonSerializer.Deserialize<State>(migrated)
                 ?? throw new InvalidDataException("Empty fixture journal.");
+            serializedState = migrated;
         }
         else
         {
             state = new(null, []);
+            serializedState = JsonSerializer.SerializeToUtf8Bytes(state);
         }
     }
     private static byte[] MigrateLegacyClientTokens(byte[] json)
@@ -92,8 +97,10 @@ public sealed partial class FixtureJournal
     }
     private void Save(State next)
     {
-        AtomicJsonFile.Write(path, JsonSerializer.SerializeToUtf8Bytes(next));
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(next);
+        AtomicJsonFile.Write(path, bytes);
         state = next;
+        serializedState = bytes;
         stateRevision = checked(stateRevision + 1);
     }
 }

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Harness.Providers;
 using System.IO.Pipes;
 using System.Text.Json;
@@ -8,6 +9,7 @@ using Harness.Coordinator.M4.LocalGateway;
 
 internal static class FixtureServer
 {
+    internal const int MaxPipeServerInstances = 4;
     public static async Task<int> RunAsync(string directory, string pipeName, string? csvRepository = null, string? scratch = null, string? hold = null,
         Func<ProviderConnection, IModelConnection>? providerFactory = null, CancellationToken serverToken = default,
         bool steeringTest = false, string? assistanceCdp = null, ISandboxExecutionBackend? sandboxBackend = null,
@@ -58,74 +60,100 @@ internal static class FixtureServer
             ? TickAsync(journal, directory, Connect, extensions, sandbox, hold, steeringTest, stop.Token)
             : RunCodingAsync(journal, csvRepository, scratch!, hold, steeringTest, extensions, runStop.Token, stop.Token);
         var localProducer = localGateway?.RunProducerAsync(stop.Token);
+        using var controlPlaneGate = new SemaphoreSlim(1, 1);
+        var commandFlight = new CommandFlightGate();
+        var listeners = Enumerable.Range(0, MaxPipeServerInstances)
+            .Select(_ => RunPipeListenerAsync(pipeName, journal, extensions, providers, assistance, sandbox,
+                localGateway, csvRepository != null, runStop, controlPlaneGate, commandFlight, stop.Token))
+            .ToArray();
         try
         {
-            while (true)
+            var supervised = new List<Task>(listeners.Length + 2) { progress };
+            if (localProducer != null) supervised.Add(localProducer);
+            supervised.AddRange(listeners);
+            var completed = await Task.WhenAny(supervised);
+            await stop.CancelAsync();
+            if (completed == progress)
+                await progress;
+            else if (localProducer != null && completed == localProducer)
             {
-                await using var pipe = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1,
-                    PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-                using var iteration = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
-                var connect = pipe.WaitForConnectionAsync(iteration.Token);
-                var completed = localProducer == null
-                    ? await Task.WhenAny(progress, connect)
-                    : await Task.WhenAny(progress, localProducer, connect);
-                if (completed == progress)
-                {
-                    await iteration.CancelAsync();
-                    await progress;
-                }
-                if (localProducer != null && completed == localProducer)
-                {
-                    await iteration.CancelAsync();
-                    await localProducer;
-                    throw new InvalidOperationException("The M4 local producer stopped before coordinator shutdown.");
-                }
-                await connect;
-                iteration.CancelAfter(TimeSpan.FromSeconds(5));
-                using var reader = new StreamReader(pipe, leaveOpen: true);
-                await using var writer = new StreamWriter(pipe, leaveOpen: true);
-                try
-                {
-                    var line = await reader.ReadLineAsync(iteration.Token);
-                    if (line != null)
-                    {
-                        Reply? reply = null;
-                        if (HasUnexpectedInterruptArgument(line))
-                        {
-                            reply = new Reply("M4 local operation refused.", journal.Snapshot(),
-                                M4: new M4LocalReply(false, "invalid_request", "unexpected_argument",
-                                    "The operation contains an unsupported argument."));
-                        }
-                        else if (JsonSerializer.Deserialize<Command>(line) is { } command)
-                        {
-                            iteration.CancelAfter(TimeSpan.FromSeconds(30));
-                            reply = await DispatchCommandAsync(journal, extensions, providers, command, iteration.Token,
-                                assistance, sandbox, localGateway);
-                            if (reply.Run is { Lifecycle: RunLifecycle.Cancelled } cancelled)
-                            {
-                                if (csvRepository != null) await runStop.CancelAsync();
-                                else await journal.NotifyProjectCancellation(cancelled.Id);
-                            }
-                        }
-                        if (reply != null)
-                            await writer.WriteLineAsync(JsonSerializer.Serialize(reply).AsMemory(), iteration.Token);
-                    }
-                }
-                catch (Exception error) when (error is OperationCanceledException or JsonException or IOException)
-                {
-                    Console.Error.WriteLine(error.GetType().Name);
-                }
+                await localProducer;
+                throw new InvalidOperationException("The M4 local producer stopped before coordinator shutdown.");
             }
+            else
+                await completed;
+            return 0;
         }
         finally
         {
             await stop.CancelAsync();
+            foreach (var listener in listeners)
+            {
+                try { await listener; }
+                catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+            }
             try { await progress; }
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
             if (localProducer != null)
             {
                 try { await localProducer; }
                 catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+            }
+        }
+    }
+
+    private static async Task RunPipeListenerAsync(string pipeName, FixtureJournal journal, ExtensionRuntime extensions,
+        ProviderCommands providers, AssistanceRuntime assistance, ISandboxExecutionBackend sandbox,
+        M4LocalGateway? localGateway, bool hasCsvRepository, CancellationTokenSource runStop,
+        SemaphoreSlim controlPlaneGate, CommandFlightGate commandFlight, CancellationToken stopToken)
+    {
+        while (!stopToken.IsCancellationRequested)
+        {
+            await using var pipe = new NamedPipeServerStream(pipeName, PipeDirection.InOut, MaxPipeServerInstances,
+                PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            await pipe.WaitForConnectionAsync(stopToken);
+
+            using var connectionCts = CancellationTokenSource.CreateLinkedTokenSource(stopToken);
+            connectionCts.CancelAfter(TimeSpan.FromSeconds(5));
+            using var reader = new StreamReader(pipe, leaveOpen: true);
+            await using var writer = new StreamWriter(pipe, leaveOpen: true);
+            try
+            {
+                var line = await reader.ReadLineAsync(connectionCts.Token);
+                if (line != null)
+                {
+                    Reply? reply = null;
+                    if (HasUnexpectedInterruptArgument(line))
+                    {
+                        reply = new Reply("M4 local operation refused.", journal.Snapshot(),
+                            M4: new M4LocalReply(false, "invalid_request", "unexpected_argument",
+                                "The operation contains an unsupported argument."));
+                    }
+                    else if (JsonSerializer.Deserialize<Command>(line) is { } command)
+                    {
+                        connectionCts.CancelAfter(TimeSpan.FromSeconds(30));
+                        using (await commandFlight.AcquireAsync(command.Id, connectionCts.Token))
+                        {
+                            reply = await DispatchCommandAsync(journal, extensions, providers, command,
+                                connectionCts.Token, assistance, sandbox, localGateway, controlPlaneGate);
+                        }
+                        if (reply.Run is { Lifecycle: RunLifecycle.Cancelled } cancelled)
+                        {
+                            if (hasCsvRepository) await runStop.CancelAsync();
+                            else await journal.NotifyProjectCancellation(cancelled.Id);
+                        }
+                    }
+                    if (reply != null)
+                    {
+                        await writer.WriteLineAsync(JsonSerializer.Serialize(reply).AsMemory(), connectionCts.Token);
+                        await writer.FlushAsync(connectionCts.Token);
+                    }
+                }
+            }
+            catch (Exception error) when ((error is OperationCanceledException && !stopToken.IsCancellationRequested) ||
+                error is JsonException or IOException)
+            {
+                Console.Error.WriteLine(error.GetType().Name);
             }
         }
     }
@@ -150,7 +178,8 @@ internal static class FixtureServer
 
     internal static async Task<Reply> DispatchCommandAsync(FixtureJournal journal, ExtensionRuntime extensions,
         ProviderCommands providers, Command command, CancellationToken cancellationToken, AssistanceRuntime? assistance = null,
-        ISandboxExecutionBackend? sandboxBackend = null, M4LocalGateway? localGateway = null)
+        ISandboxExecutionBackend? sandboxBackend = null, M4LocalGateway? localGateway = null,
+        SemaphoreSlim? controlPlaneGate = null)
     {
         if (command.Text is null)
             return new Reply("Command Text cannot be null.", journal.Snapshot(),
@@ -183,24 +212,107 @@ internal static class FixtureServer
             return journal.RecordSandboxDiscovery(command.Id, backend);
         }
         if (journal.FindReceipt(command.Id) is { } replay) return replay;
-        var assistanceReply = assistance == null ? null : await assistance.TryExecuteAsync(command, cancellationToken);
-        if (assistanceReply != null) return assistanceReply;
-        if (command.SelectProject == null && command.Text.TrimStart().StartsWith("/provider ", StringComparison.Ordinal))
-            return await providers.ExecuteAsync(command, cancellationToken);
+
+        if (assistance != null)
+        {
+            var assistanceReply = await RunControlPlaneAsync(controlPlaneGate,
+                () => assistance.TryExecuteAsync(command, cancellationToken), cancellationToken);
+            if (assistanceReply != null) return assistanceReply;
+        }
+        if (command.SelectProject == null && text.StartsWith("/provider ", StringComparison.Ordinal))
+            return await RunControlPlaneAsync(controlPlaneGate,
+                () => providers.ExecuteAsync(command, cancellationToken), cancellationToken);
         if (command.SelectProject == null && (text == "/extension" || text.StartsWith("/extension ", StringComparison.Ordinal)))
-            return await extensions.ExecuteAsync(command, cancellationToken);
+            return await RunControlPlaneAsync(controlPlaneGate,
+                () => extensions.ExecuteAsync(command, cancellationToken), cancellationToken);
+
         var priorRunId = journal.Snapshot()?.Id;
         var extensionCommand = command.SelectProject == null
-            ? await extensions.TryExecuteCommandAsync(command, cancellationToken) : null;
+            ? await RunControlPlaneAsync(controlPlaneGate,
+                () => extensions.TryExecuteCommandAsync(command, cancellationToken), cancellationToken)
+            : null;
         var reply = extensionCommand ?? await ProjectIntake.ExecuteAsync(journal, command, cancellationToken);
         if (journal.Snapshot() is { } run)
         {
-            journal.PinExtensions(run.Id);
-            if (run.Id != priorRunId) await extensions.RunHooksAsync("run.started", run, cancellationToken);
+            await RunControlPlaneAsync(controlPlaneGate, async () =>
+            {
+                journal.PinExtensions(run.Id);
+                if (run.Id != priorRunId) await extensions.RunHooksAsync("run.started", run, cancellationToken);
+                return 0;
+            }, cancellationToken);
         }
         return command.Text.Trim() == "/status"
             ? reply with { Assistance = journal.AssistanceSessions() }
             : reply;
+    }
+
+    private static async Task<T> RunControlPlaneAsync<T>(SemaphoreSlim? gate, Func<Task<T>> action,
+        CancellationToken cancellationToken)
+    {
+        if (gate == null) return await action();
+        await gate.WaitAsync(cancellationToken);
+        try { return await action(); }
+        finally { gate.Release(); }
+    }
+
+    private sealed class CommandFlightGate
+    {
+        private readonly object gate = new();
+        private readonly Dictionary<Guid, (SemaphoreSlim Semaphore, int Waiters)> entries = [];
+
+        public async Task<IDisposable> AcquireAsync(Guid commandId, CancellationToken cancellationToken)
+        {
+            SemaphoreSlim semaphore;
+            lock (gate)
+            {
+                if (!entries.TryGetValue(commandId, out var entry))
+                    entry = (new SemaphoreSlim(1, 1), 0);
+                entry.Waiters++;
+                entries[commandId] = entry;
+                semaphore = entry.Semaphore;
+            }
+            try
+            {
+                await semaphore.WaitAsync(cancellationToken);
+                return new Releaser(this, commandId);
+            }
+            catch
+            {
+                ReleaseEntry(commandId, releaseSemaphore: false);
+                throw;
+            }
+        }
+
+        private void ReleaseEntry(Guid commandId, bool releaseSemaphore)
+        {
+            SemaphoreSlim? toDispose = null;
+            lock (gate)
+            {
+                if (entries.TryGetValue(commandId, out var entry))
+                {
+                    if (releaseSemaphore) entry.Semaphore.Release();
+                    var remaining = entry.Waiters - 1;
+                    if (remaining <= 0)
+                    {
+                        entries.Remove(commandId);
+                        toDispose = entry.Semaphore;
+                    }
+                    else
+                        entries[commandId] = (entry.Semaphore, remaining);
+                }
+            }
+            toDispose?.Dispose();
+        }
+
+        private sealed class Releaser(CommandFlightGate owner, Guid commandId) : IDisposable
+        {
+            private int disposed;
+            public void Dispose()
+            {
+                if (Interlocked.Exchange(ref disposed, 1) == 0)
+                    owner.ReleaseEntry(commandId, releaseSemaphore: true);
+            }
+        }
     }
 
     private static async Task RunCodingAsync(FixtureJournal journal, string repository, string scratch, string? hold, bool steeringTest,

@@ -5,11 +5,25 @@ namespace Harness.Infrastructure;
 
 public sealed partial class FixtureJournal
 {
-    private enum SlowCommandKind { Doctor, Changes, Handoff, FixtureComparison }
-    private sealed record SlowCommand(SlowCommandKind Kind, State Snapshot, DoctorBasis? DoctorBasis,
-        long StateRevision, ProjectContext? Project, string Text, FixtureComparisonInput? ComparisonInput = null);
-    private sealed record DoctorBasis(Guid? RunId, RunLifecycle? Lifecycle, int PlanRevision,
-        long? PlanPolicyRevision, ProjectContext? Project, string Plan, string Isolation, string Backend);
+    private sealed record SlowCommand(
+        SlowCommandKind Kind,
+        byte[] SnapshotBytes,
+        DoctorBasis? DoctorBasis,
+        long StateRevision,
+        ProjectContext? Project,
+        FixtureRun? CapturedRun,
+        string Text,
+        FixtureComparisonInput? ComparisonInput = null);
+
+    private sealed record DoctorBasis(
+        Guid? RunId,
+        RunLifecycle? Lifecycle,
+        int PlanRevision,
+        long? PlanPolicyRevision,
+        ProjectContext? Project,
+        PlannedTask[]? Plan,
+        Dictionary<string, IsolationRequirement>? IsolationRequirements,
+        SandboxBackend[]? SandboxBackends);
 
     private sealed class ActiveIoCommand(SlowCommand operation)
     {
@@ -59,46 +73,50 @@ public sealed partial class FixtureJournal
             if (state.Receipts.TryGetValue(command.Id, out var saved)) return saved;
             if (ExpectedRunChanged(command, state.Run))
                 return ExecuteLocked(command, resolvedProject);
+            if (HasTypedCommand(command))
+                return ExecuteLocked(command, resolvedProject);
 
             var text = command.Text.Trim();
-            if (!HasTypedCommand(command) && IsSlowBuiltIn(text))
-            {
-                // Match registered commands at their existing precedence point before entering a built-in path.
-                if (registeredCommands.FirstOrDefault(registered => registered.Matches(text)) is { } registered)
-                    return registered.Handle(text, state.Run);
-                if (text == "/changes" && state.Project == null)
-                    return new("Select a Git project to inspect changes.", state.Run);
-                if (text.StartsWith("/changes ", StringComparison.Ordinal))
-                    return new("Use /changes for the selected project worktree; task scopes are unsupported until the desktop integration binds them.", state.Run);
+            if (registeredCommands.FirstOrDefault(registered => registered.Matches(text)) is { } registered)
+                return registered.Handle(text, state.Run);
 
-                var kind = text == "/doctor" ? SlowCommandKind.Doctor : SlowCommandKind.Changes;
-                var snapshot = CloneState(state);
-                var operation = new SlowCommand(kind, snapshot, kind == SlowCommandKind.Doctor ? CaptureDoctorBasis(snapshot) : null,
-                    stateRevision, snapshot.Project, text);
+            if (builtInCommands.TryMatch(this, text, out var builtIn))
+            {
+                if (!builtIn!.IsSlow)
+                    return builtIn.FastHandler!(this, command.Id, text, state.Run);
+
+                var kind = builtIn.SlowKind!.Value;
+                if (kind == SlowCommandKind.Changes)
+                {
+                    if (text == "/changes" && state.Project == null)
+                        return new("Select a Git project to inspect changes.", state.Run);
+                    if (text.StartsWith("/changes ", StringComparison.Ordinal))
+                        return new("Use /changes for the selected project worktree; task scopes are unsupported until the desktop integration binds them.", state.Run);
+                }
+
+                FixtureComparisonInput? comparisonInput = null;
+                if (kind == SlowCommandKind.FixtureComparison)
+                {
+                    if (!string.Equals(Environment.GetEnvironmentVariable("HARNESS_FIXTURE_COMPARE"), "1", StringComparison.Ordinal))
+                        return CompareFixtureCommand(command.Id, text, state.Run);
+                    comparisonInput = PrepareFixtureComparison(state, text, out var validationReply);
+                    if (comparisonInput == null) return validationReply!;
+                }
+
+                var operation = new SlowCommand(
+                    kind,
+                    serializedState,
+                    kind == SlowCommandKind.Doctor ? CaptureDoctorBasis(state) : null,
+                    stateRevision,
+                    state.Project,
+                    state.Run,
+                    text,
+                    comparisonInput);
                 JoinSlowCommand(operation);
             }
             else
             {
-                if (!HasTypedCommand(command) && IsSlowExternalCommand(text))
-                {
-                    if (registeredCommands.FirstOrDefault(registered => registered.Matches(text)) is { } registered)
-                        return registered.Handle(text, state.Run);
-                    if (text.StartsWith("/compare-fixture", StringComparison.Ordinal) &&
-                        !string.Equals(Environment.GetEnvironmentVariable("HARNESS_FIXTURE_COMPARE"), "1", StringComparison.Ordinal))
-                        return CompareFixtureCommand(command.Id, text, state.Run);
-                    var kind = text.StartsWith("/handoff", StringComparison.Ordinal)
-                        ? SlowCommandKind.Handoff : SlowCommandKind.FixtureComparison;
-                    var snapshot = CloneState(state);
-                    FixtureComparisonInput? comparisonInput = null;
-                    if (kind == SlowCommandKind.FixtureComparison)
-                    {
-                        comparisonInput = PrepareFixtureComparison(snapshot, text, out var validationReply);
-                        if (comparisonInput == null) return validationReply!;
-                    }
-                    var operation = new SlowCommand(kind, snapshot, null, stateRevision, snapshot.Project, text, comparisonInput);
-                    JoinSlowCommand(operation);
-                }
-                else return ExecuteLocked(command, resolvedProject);
+                return PlainTextDirectionCommand(command.Id, text, state.Run);
             }
         }
 
@@ -121,7 +139,7 @@ public sealed partial class FixtureJournal
                     return new("The selected project changed while /changes was running; retry the inspection.", state.Run);
                 if (activeCommand.Operation.Kind == SlowCommandKind.Handoff &&
                     activeCommand.Operation.Text.StartsWith("/handoff preview", StringComparison.Ordinal) &&
-                    state.Run?.Id != activeCommand.Operation.Snapshot.Run?.Id)
+                    state.Run?.Id != activeCommand.Operation.CapturedRun?.Id)
                     return new("The selected run changed while the handoff preview was running; retry the preview.", state.Run);
                 return shared;
             }
@@ -141,9 +159,10 @@ public sealed partial class FixtureJournal
         {
             cancellationToken.ThrowIfCancellationRequested();
             Reply reply;
-            if (operation!.Kind == SlowCommandKind.Doctor)
+            if (operation.Kind == SlowCommandKind.Doctor)
             {
-                var observation = await ProbeDoctorAsync(operation.Snapshot, cancellationToken);
+                var snapshot = DeserializeSnapshot(operation.SnapshotBytes);
+                var observation = await ProbeDoctorAsync(snapshot, cancellationToken);
                 lock (gate)
                 {
                     if (clientToken != null) ClientForToken(clientToken);
@@ -159,7 +178,7 @@ public sealed partial class FixtureJournal
             }
             else if (operation.Kind == SlowCommandKind.Changes)
             {
-                reply = await InspectChangesAsync(operation, command, cancellationToken);
+                reply = await InspectChangesAsync(operation, cancellationToken);
                 lock (gate)
                 {
                     if (clientToken != null) ClientForToken(clientToken);
@@ -210,34 +229,89 @@ public sealed partial class FixtureJournal
     private static bool HasTypedCommand(Command command) => command.SelectProject != null || command.EditProject != null ||
         command.SaveProfile != null || command.LoadPlanningSkill != null;
 
-    private static bool IsSlowBuiltIn(string text) => text is "/doctor" or "/changes" ||
-        text.StartsWith("/changes ", StringComparison.Ordinal);
-
-    private static bool IsSlowExternalCommand(string text) => text is "/handoff" or "/compare-fixture" ||
-        text.StartsWith("/handoff ", StringComparison.Ordinal) || text.StartsWith("/compare-fixture ", StringComparison.Ordinal);
-
     private static bool ExpectedRunChanged(Command command, FixtureRun? run) =>
         command.ExpectedRunId is { } expected && expected != run?.Id;
 
-    private static State CloneState(State source) =>
-        JsonSerializer.Deserialize<State>(JsonSerializer.SerializeToUtf8Bytes(source))
+    private static State DeserializeSnapshot(byte[] snapshotBytes) =>
+        JsonSerializer.Deserialize<State>(snapshotBytes)
         ?? throw new InvalidDataException("Unable to snapshot the fixture journal state.");
 
-    private static DoctorBasis CaptureDoctorBasis(State snapshot)
-    {
-        var backend = (snapshot.SandboxBackends ?? []).FirstOrDefault(item => item.Id == "docker");
-        return new(snapshot.Run?.Id, snapshot.Run?.Lifecycle, snapshot.PlanRevision, snapshot.PlanPolicyRevision,
-            snapshot.Project, JsonSerializer.Serialize(snapshot.Plan), JsonSerializer.Serialize(snapshot.IsolationRequirements),
-            JsonSerializer.Serialize(backend));
-    }
+    private static DoctorBasis CaptureDoctorBasis(State snapshot) => new(
+        snapshot.Run?.Id,
+        snapshot.Run?.Lifecycle,
+        snapshot.PlanRevision,
+        snapshot.PlanPolicyRevision,
+        snapshot.Project,
+        snapshot.Plan,
+        snapshot.IsolationRequirements,
+        snapshot.SandboxBackends);
 
     private static bool SameDoctorBasis(DoctorBasis basis, State current)
     {
-        var latest = CaptureDoctorBasis(current);
-        return basis.RunId == latest.RunId && basis.Lifecycle == latest.Lifecycle &&
-            basis.PlanRevision == latest.PlanRevision && basis.PlanPolicyRevision == latest.PlanPolicyRevision &&
-            Equals(basis.Project, latest.Project) && basis.Plan == latest.Plan && basis.Isolation == latest.Isolation &&
-            basis.Backend == latest.Backend;
+        if (basis.RunId != current.Run?.Id ||
+            basis.Lifecycle != current.Run?.Lifecycle ||
+            basis.PlanRevision != current.PlanRevision ||
+            basis.PlanPolicyRevision != current.PlanPolicyRevision ||
+            !Equals(basis.Project, current.Project))
+            return false;
+
+        if (!ReferenceEquals(basis.Plan, current.Plan) && !PlanEquivalent(basis.Plan, current.Plan))
+            return false;
+        if (!ReferenceEquals(basis.IsolationRequirements, current.IsolationRequirements) &&
+            !IsolationEquivalent(basis.IsolationRequirements, current.IsolationRequirements))
+            return false;
+        if (!ReferenceEquals(basis.SandboxBackends, current.SandboxBackends) &&
+            !DockerBackendEquivalent(basis.SandboxBackends, current.SandboxBackends))
+            return false;
+        return true;
+    }
+
+    private static bool PlanEquivalent(PlannedTask[]? left, PlannedTask[]? right)
+    {
+        if (left == null && right == null) return true;
+        if (left == null || right == null || left.Length != right.Length) return false;
+        for (var i = 0; i < left.Length; i++)
+        {
+            var a = left[i];
+            var b = right[i];
+            if (a.Id != b.Id || a.Outcome != b.Outcome || a.Acceptance != b.Acceptance ||
+                a.EstimatedMinutes != b.EstimatedMinutes || a.ReviewEstimatedMinutes != b.ReviewEstimatedMinutes ||
+                !ListEquivalent(a.Prerequisites, b.Prerequisites) ||
+                !ListEquivalent(a.ExclusiveResources, b.ExclusiveResources) ||
+                !ListEquivalent(a.Files, b.Files) ||
+                !ListEquivalent(a.RequiredCapabilities, b.RequiredCapabilities))
+                return false;
+        }
+        return true;
+    }
+
+    private static bool ListEquivalent(IReadOnlyList<string>? left, IReadOnlyList<string>? right)
+    {
+        if (ReferenceEquals(left, right)) return true;
+        if (left == null || right == null || left.Count != right.Count) return false;
+        for (var i = 0; i < left.Count; i++)
+            if (!string.Equals(left[i], right[i], StringComparison.Ordinal)) return false;
+        return true;
+    }
+
+    private static bool IsolationEquivalent(Dictionary<string, IsolationRequirement>? left,
+        Dictionary<string, IsolationRequirement>? right)
+    {
+        if ((left?.Count ?? 0) != (right?.Count ?? 0)) return false;
+        if (left == null || right == null) return true;
+        foreach (var (key, value) in left)
+            if (!right.TryGetValue(key, out var other) || other != value) return false;
+        return true;
+    }
+
+    private static bool DockerBackendEquivalent(SandboxBackend[]? left, SandboxBackend[]? right)
+    {
+        var a = (left ?? []).FirstOrDefault(item => item.Id == "docker");
+        var b = (right ?? []).FirstOrDefault(item => item.Id == "docker");
+        if (a == null && b == null) return true;
+        if (a == null || b == null) return false;
+        return a.Id == b.Id && a.Available == b.Available && a.Configuration == b.Configuration &&
+            a.MissingPrerequisites.AsSpan().SequenceEqual(b.MissingPrerequisites);
     }
 
     private Reply ApplyDoctor(Guid commandId, DoctorObservation observation)
@@ -273,19 +347,18 @@ public sealed partial class FixtureJournal
         return reply;
     }
 
-    private async Task<Reply> InspectChangesAsync(SlowCommand operation, Command command,
-        CancellationToken cancellationToken)
+    private async Task<Reply> InspectChangesAsync(SlowCommand operation, CancellationToken cancellationToken)
     {
-        if (operation.Project == null) return new("Select a Git project to inspect changes.", operation.Snapshot.Run);
+        if (operation.Project == null) return new("Select a Git project to inspect changes.", operation.CapturedRun);
         try
         {
             var report = await WorktreeChanges.QueryAsync(operation.Project.Root, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
-            return new(DescribeChanges(report), operation.Snapshot.Run, Changes: report);
+            return new(DescribeChanges(report), operation.CapturedRun, Changes: report);
         }
         catch (Exception error) when (error is IOException or InvalidDataException)
         {
-            return new($"Changes inspection failed: {error.Message}", operation.Snapshot.Run);
+            return new($"Changes inspection failed: {error.Message}", operation.CapturedRun);
         }
     }
 }

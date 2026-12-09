@@ -13,7 +13,7 @@ public sealed partial class FixtureJournal
         var parts = operation.Text.Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
         var action = parts.Length > 1 ? parts[1] : "";
         if (action is not ("export" or "inspect" or "preview"))
-            return new("Use /handoff export <directory>, /handoff inspect <directory>, or /handoff preview.", operation.Snapshot.Run);
+            return new("Use /handoff export <directory>, /handoff inspect <directory>, or /handoff preview.", operation.CapturedRun);
         HandoffExportStage? stage = null;
         string? target = null;
         var promoted = false;
@@ -21,18 +21,19 @@ public sealed partial class FixtureJournal
         {
             if (action == "preview")
             {
-                var preview = await RunHandoff.PreviewAsync(operation.Snapshot, path, cancellationToken);
+                var snapshot = DeserializeSnapshot(operation.SnapshotBytes);
+                var preview = await RunHandoff.PreviewAsync(snapshot, path, cancellationToken);
                 lock (gate)
                 {
                     if (clientToken != null) ClientForToken(clientToken);
-                    if (ExpectedRunChanged(command, state.Run) || state.Run?.Id != operation.Snapshot.Run?.Id)
+                    if (ExpectedRunChanged(command, state.Run) || state.Run?.Id != operation.CapturedRun?.Id)
                         return new("The selected run changed while the handoff preview was running; retry the preview.", state.Run);
                 }
                 return new($"Handoff preview for run {preview.RunId:D} ({preview.Lifecycle}): " +
                     $"{preview.Artifacts.Length} artifacts and {preview.Files.Length} files would be exported. " +
-                    $"Redactions: {string.Join(", ", preview.Redactions)}. Export with /handoff export <directory>.", operation.Snapshot.Run);
+                    $"Redactions: {string.Join(", ", preview.Redactions)}. Export with /handoff export <directory>.", operation.CapturedRun);
             }
-            if (parts.Length != 3) return new($"Use /handoff {action} <directory>.", operation.Snapshot.Run);
+            if (parts.Length != 3) return new($"Use /handoff {action} <directory>.", operation.CapturedRun);
             target = ResolveLocalPath(parts[2]);
             if (action == "inspect")
             {
@@ -43,15 +44,16 @@ public sealed partial class FixtureJournal
                     if (ExpectedRunChanged(command, state.Run))
                         return new("The selected run changed while the handoff was inspected; retry the inspection.", state.Run);
                 }
-                return new(DescribeHandoff(report), operation.Snapshot.Run, Handoff: report);
+                return new(DescribeHandoff(report), operation.CapturedRun, Handoff: report);
             }
 
-            stage = await RunHandoff.PrepareExportAsync(operation.Snapshot, path, target, cancellationToken);
+            var exportSnapshot = DeserializeSnapshot(operation.SnapshotBytes);
+            stage = await RunHandoff.PrepareExportAsync(exportSnapshot, path, target, cancellationToken);
             lock (gate)
             {
                 if (clientToken != null) ClientForToken(clientToken);
                 if (state.Receipts.TryGetValue(command.Id, out var saved)) return saved;
-                if (stateRevision != operation.StateRevision || state.Run?.Id != operation.Snapshot.Run?.Id ||
+                if (stateRevision != operation.StateRevision || state.Run?.Id != operation.CapturedRun?.Id ||
                     ExpectedRunChanged(command, state.Run))
                     return new("Journal state changed while the handoff was being prepared; retry the export.", state.Run);
                 cancellationToken.ThrowIfCancellationRequested();
@@ -67,8 +69,8 @@ public sealed partial class FixtureJournal
         {
             if (promoted)
                 return new($"Handoff bundle is complete and inspectable at {Path.GetFullPath(target!)} but its journal receipt could not be saved: " +
-                    $"{error.Message} The bundle was left intact; inspect it and choose a new empty target for another export.", operation.Snapshot.Run);
-            return new($"Handoff {action} failed: {error.Message}", operation.Snapshot.Run);
+                    $"{error.Message} The bundle was left intact; inspect it and choose a new empty target for another export.", operation.CapturedRun);
+            return new($"Handoff {action} failed: {error.Message}", operation.CapturedRun);
         }
         finally
         {
@@ -80,7 +82,7 @@ public sealed partial class FixtureJournal
         string? clientToken, CancellationToken cancellationToken)
     {
         if (!string.Equals(Environment.GetEnvironmentVariable("HARNESS_FIXTURE_COMPARE"), "1", StringComparison.Ordinal))
-            return new("SIMULATED fixture-only comparison is disabled; set HARNESS_FIXTURE_COMPARE=1 to enable this test path.", operation.Snapshot.Run);
+            return new("SIMULATED fixture-only comparison is disabled; set HARNESS_FIXTURE_COMPARE=1 to enable this test path.", operation.CapturedRun);
 
         var input = operation.ComparisonInput!;
         var scratch = Path.Combine(Path.GetTempPath(), "hcmp-" + Guid.NewGuid().ToString("N"));
@@ -104,7 +106,7 @@ public sealed partial class FixtureJournal
             {
                 if (clientToken != null) ClientForToken(clientToken);
                 if (state.Receipts.TryGetValue(command.Id, out var saved)) return saved;
-                if (!SameFixtureComparisonBasis(operation.Snapshot, input, state) || ExpectedRunChanged(command, state.Run))
+                if (!SameFixtureComparisonBasis(operation.CapturedRun, operation.Project, input, state) || ExpectedRunChanged(command, state.Run))
                     return new("Journal state changed while the fixture comparison was running; retry the comparison.", state.Run);
                 var updatedRun = state.Run == null ? null : Append(state.Run, "Model comparison recorded",
                     $"{report.Spec.Name} · {report.Trials.Length} trials · leader {report.Leader}");
@@ -179,10 +181,11 @@ public sealed partial class FixtureJournal
             (snapshot.PriceRevisions ?? []).Where(price => price.Route == routeB).OrderByDescending(price => price.Revision).FirstOrDefault());
     }
 
-    private bool SameFixtureComparisonBasis(State captured, FixtureComparisonInput input, State current)
+    private bool SameFixtureComparisonBasis(FixtureRun? capturedRun, ProjectContext? capturedProject,
+        FixtureComparisonInput input, State current)
     {
-        if (captured.Run?.Id != current.Run?.Id || captured.Run?.Lifecycle != current.Run?.Lifecycle ||
-            !Equals(captured.Project, current.Project))
+        if (capturedRun?.Id != current.Run?.Id || capturedRun?.Lifecycle != current.Run?.Lifecycle ||
+            !Equals(capturedProject, current.Project))
             return false;
         var currentRoutes = Routes();
         if (!currentRoutes.Contains(input.RouteA) || !currentRoutes.Contains(input.RouteB)) return false;
