@@ -1,6 +1,6 @@
-# M4 current snapshot at `d16e736`
+# M4 current snapshot after the Linux gates wave (`826dd48`)
 
-This is the compact state recorded at `main` revision `d16e736`. Older resumptions and M2/M3 archives remain in Git history; this file does not create a new worker claim.
+This is the compact state recorded after the Linux gates wave — gates `d97149e`, providers `85795ee`, docs `73676ce`, merged at `826dd48`. Older resumptions and M2/M3 archives remain in Git history; this file does not create a new worker claim.
 
 ## Acceptance and gates
 
