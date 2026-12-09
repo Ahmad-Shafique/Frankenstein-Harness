@@ -98,6 +98,44 @@ run_capture() {
   fi
 }
 
+check_accessibility_drift() {
+  local tracked_dir="$ROOT/integrations/t3/desktop-ui/js/accessibility"
+  local compiled_dir="$VERIFY_TEMP_DIR/accessibility"
+  local tracked_inventory="$VERIFY_TEMP_DIR/accessibility-tracked-files"
+  local compiled_inventory="$VERIFY_TEMP_DIR/accessibility-compiled-files"
+  local relative mismatch=0
+
+  bash integrations/t3/desktop-ui/build-accessibility.sh "$compiled_dir" || return $?
+  (
+    cd "$tracked_dir"
+    find . -type f -print | sed 's#^\./##' | LC_ALL=C sort
+  ) >"$tracked_inventory" || return $?
+  (
+    cd "$compiled_dir"
+    find . -type f -print | sed 's#^\./##' | LC_ALL=C sort
+  ) >"$compiled_inventory" || return $?
+
+  while IFS= read -r relative; do
+    printf 'FAIL accessibility-drift integrations/t3/desktop-ui/js/accessibility/%s\n' "$relative"
+    mismatch=1
+  done < <(comm -23 "$tracked_inventory" "$compiled_inventory")
+  while IFS= read -r relative; do
+    printf 'FAIL accessibility-drift integrations/t3/desktop-ui/js/accessibility/%s\n' "$relative"
+    mismatch=1
+  done < <(comm -13 "$tracked_inventory" "$compiled_inventory")
+  while IFS= read -r relative; do
+    if ! cmp -s -- "$tracked_dir/$relative" "$compiled_dir/$relative"; then
+      printf 'FAIL accessibility-drift integrations/t3/desktop-ui/js/accessibility/%s\n' "$relative"
+      mismatch=1
+    fi
+  done < <(comm -12 "$tracked_inventory" "$compiled_inventory")
+
+  if (( mismatch )); then
+    return 1
+  fi
+  printf 'PASS accessibility-drift tracked files match compiled output\n'
+}
+
 run_contract() {
   local name=$1 minimum=$2
   shift 2
@@ -116,6 +154,15 @@ run_contract() {
   PASSED_SUITES+=("$name")
   CURRENT_SUITE=''
 }
+
+run_capture cross-device env TMPDIR="$VERIFY_TEMP_DIR" bash tests/m4/cross-device/run.sh
+run_capture android-notifications node integrations/t3/android/notifications/tests/run-tests.mjs
+run_capture android-ui bash -c 'cd integrations/t3/android/ui && exec node --test tests/'
+run_capture codex-vectors node integrations/t3/drivers/codex/run-vector-tests.mjs
+run_capture deepseek-vectors node integrations/t3/drivers/deepseek/run-vector-tests.mjs
+run_capture kimi-desktop-vectors node integrations/t3/drivers/kimi-desktop/run-route-vectors.mjs
+run_capture claude-vectors node integrations/t3/drivers/claude/run-vector-tests.mjs
+run_capture accessibility-drift check_accessibility_drift
 
 CURRENT_SUITE='solution-build'
 if build_out=$("$DOTNET_BIN" build Harness.sln -v q -m:1 \

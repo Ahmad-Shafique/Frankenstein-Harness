@@ -19,7 +19,11 @@ jobs:
           dotnet-version: 9.0.300
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 22.18.0
+      - name: Install pinned TypeScript compiler
+        run: |
+          npm install --global typescript@6.0.3
+          tsc --version
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -37,8 +41,58 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 9.0.300
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.18.0
       - name: Build solution
         run: dotnet build Harness.sln -m:1 -warnaserror -p:RestoreLockedMode=true
+      - name: Run cross-platform acceptance suites
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $evidence = Join-Path $env:RUNNER_TEMP ('gates-' + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $evidence | Out-Null
+          $env:C1_CAPTURE_DIR = Join-Path $evidence 'browser-captures'
+
+          dotnet test tests/M4ContractTests --no-build --no-restore --logger trx --results-directory $evidence
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $csv = Join-Path $evidence 'csv-project'
+          ./eng/new-csv-fixture.ps1 -Destination $csv
+          $csvOutput = dotnet run --project tests/ContractTests --no-build --no-restore -- $csv 2>&1
+          $csvExit = $LASTEXITCODE
+          $csvOutput | Out-Host
+          if ($csvExit) { exit $csvExit }
+          $csvCount = @($csvOutput | Where-Object { $_ -match '^PASS' }).Count
+          if ($csvCount -lt 220 -or ($csvOutput -match '^(FAIL|Unhandled exception|System\.Exception)')) {
+              throw "csv-project failed with $csvCount PASS lines (floor 220)."
+          }
+          Write-Output "PASS csv-project checks=$csvCount minimum=220"
+
+          ./eng/test-acceptance.ps1 -Evidence $evidence
+          ./tests/m4/cross-device/run.ps1
+
+          node integrations/t3/accessibility/tests/run-tests.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node integrations/t3/android/notifications/tests/run-tests.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Push-Location integrations/t3/android/ui
+          try {
+              node --test tests/
+              if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          } finally {
+              Pop-Location
+          }
+          node integrations/t3/drivers/codex/run-vector-tests.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node integrations/t3/drivers/deepseek/run-vector-tests.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node integrations/t3/drivers/kimi-desktop/run-route-vectors.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node integrations/t3/drivers/claude/run-vector-tests.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $desktopTests = @(Get-ChildItem integrations/t3/desktop-ui/tests -Filter '*.test.mjs' -File | ForEach-Object FullName)
+          node --test --experimental-test-isolation=none @desktopTests
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Run contract suites
         shell: pwsh
         run: |
