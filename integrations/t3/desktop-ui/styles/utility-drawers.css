@@ -1,0 +1,207 @@
+/* Shared web drawers for the retained WPF utility surfaces. */
+
+.utility-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--ch-space-1);
+  min-height: 38px;
+  padding: 2px var(--ch-space-3);
+  overflow-x: auto;
+  scrollbar-width: thin;
+  border-bottom: 1px solid var(--ch-hairline);
+  background: var(--ch-surface);
+}
+
+.utility-trigger {
+  flex: 0 0 auto;
+  min-height: 30px;
+  padding: 3px 9px;
+  border: 1px solid transparent;
+  border-radius: var(--ch-radius-row);
+  color: var(--ch-text-secondary);
+  font-size: var(--ch-fs-caption);
+  line-height: var(--ch-lh-caption);
+  white-space: nowrap;
+}
+
+.utility-trigger:hover,
+.utility-trigger[aria-expanded="true"] {
+  color: var(--ch-text);
+  background: var(--ch-surface-hover);
+  border-color: var(--ch-hairline);
+}
+
+.utility-backdrop {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: flex;
+  justify-content: flex-end;
+  background: color-mix(in srgb, var(--ch-text) 36%, transparent);
+}
+
+.utility-drawer {
+  display: flex;
+  flex-direction: column;
+  width: min(460px, 100vw);
+  height: 100%;
+  min-height: 0;
+  color: var(--ch-text);
+  background: var(--ch-surface);
+  border-left: 1px solid var(--ch-hairline-strong);
+  box-shadow: 0 0 28px color-mix(in srgb, var(--ch-text) 22%, transparent);
+  outline: none;
+}
+
+.utility-drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ch-space-3);
+  flex: none;
+  padding: var(--ch-space-4);
+  border-bottom: 1px solid var(--ch-hairline);
+}
+
+.utility-kicker {
+  margin: 0;
+  color: var(--ch-text-secondary);
+  font-size: var(--ch-fs-caption);
+  line-height: var(--ch-lh-caption);
+}
+
+.utility-title {
+  margin: 2px 0 0;
+  font-size: var(--ch-fs-title);
+  line-height: var(--ch-lh-title);
+  font-weight: 650;
+}
+
+.utility-close,
+.utility-button {
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 1px solid var(--ch-hairline-strong);
+  border-radius: var(--ch-radius-control);
+  color: var(--ch-text);
+  background: var(--ch-surface);
+  font: inherit;
+}
+
+.utility-close:hover,
+.utility-button:hover { background: var(--ch-surface-hover); }
+
+.utility-button.primary {
+  color: var(--ch-text-on-accent);
+  background: var(--ch-accent-fill);
+  border-color: var(--ch-accent-fill);
+  font-weight: 600;
+}
+
+.utility-button:disabled { opacity: .58; }
+
+.utility-content {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  padding: var(--ch-space-4);
+  font-size: var(--ch-fs-secondary);
+  line-height: var(--ch-lh-secondary);
+}
+
+.utility-content h3 {
+  margin: var(--ch-space-4) 0 var(--ch-space-2);
+  font-size: var(--ch-fs-row-title);
+  line-height: var(--ch-lh-row-title);
+}
+
+.utility-content p { margin: 0 0 var(--ch-space-2); }
+.utility-muted { color: var(--ch-text-secondary); }
+.utility-error { color: var(--ch-danger); }
+.utility-success { color: var(--ch-accent-ink); }
+
+.utility-field {
+  display: grid;
+  gap: 5px;
+  margin: 0 0 var(--ch-space-3);
+}
+
+.utility-field label,
+.utility-label { color: var(--ch-text-secondary); font-size: var(--ch-fs-caption); }
+
+.utility-field input,
+.utility-field textarea,
+.utility-field select {
+  width: 100%;
+  min-height: 40px;
+  padding: 7px 9px;
+  border: 1px solid var(--ch-hairline-strong);
+  border-radius: var(--ch-radius-control);
+  color: var(--ch-text);
+  background: var(--ch-surface);
+  font: inherit;
+}
+
+.utility-field textarea { min-height: 100px; resize: vertical; }
+.utility-actions { display: flex; flex-wrap: wrap; gap: var(--ch-space-2); margin: var(--ch-space-3) 0; }
+.utility-list { display: grid; gap: var(--ch-space-2); margin: 0; padding: 0; list-style: none; }
+.utility-card { padding: var(--ch-space-3); border: 1px solid var(--ch-hairline); border-radius: var(--ch-radius-row); background: var(--ch-surface); }
+.utility-card[aria-current="true"] { background: var(--ch-surface-selected); border-color: var(--ch-hairline-strong); }
+.utility-card button { width: 100%; min-height: 40px; text-align: left; overflow-wrap: anywhere; }
+.utility-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ch-space-2); }
+.utility-table-wrap { overflow: auto; max-width: 100%; border: 1px solid var(--ch-hairline); border-radius: var(--ch-radius-row); }
+.utility-table { width: 100%; border-collapse: collapse; font-size: var(--ch-fs-caption); }
+.utility-table th, .utility-table td { padding: 7px 9px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--ch-hairline); overflow-wrap: anywhere; }
+.utility-table th { position: sticky; top: 0; color: var(--ch-text-secondary); background: var(--ch-surface-muted); }
+.utility-pre { max-width: 100%; overflow: auto; padding: var(--ch-space-3); border: 1px solid var(--ch-hairline); border-radius: var(--ch-radius-row); background: var(--ch-code-bg); color: var(--ch-code-text); font: 12px/1.5 var(--ch-font-mono); white-space: pre; }
+.utility-toolbar .utility-trigger:focus-visible,
+.utility-content :focus-visible,
+.utility-drawer :focus-visible {
+  outline: var(--ch-focus-width) solid var(--ch-focus);
+  outline-offset: var(--ch-focus-offset);
+}
+
+@media (max-width: 600px) {
+  .utility-toolbar { padding-inline: var(--ch-space-2); }
+  .utility-drawer { width: 100vw; border-left: 0; }
+  .utility-content { padding: var(--ch-space-3); }
+  .utility-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-height: 400px) {
+  .header { height: 44px; }
+  .utility-toolbar { min-height: 26px; padding-block: 0; gap: 0; }
+  .utility-trigger { min-height: 24px; padding-block: 1px; line-height: 1.15; }
+}
+
+@media (forced-colors: active) {
+  .utility-toolbar,
+  .utility-drawer,
+  .utility-card,
+  .utility-field input,
+  .utility-field textarea,
+  .utility-field select,
+  .utility-table-wrap,
+  .utility-pre {
+    color: CanvasText;
+    background: Canvas;
+    border-color: CanvasText;
+    forced-color-adjust: auto;
+  }
+  .utility-backdrop { background: Canvas; }
+  .utility-trigger,
+  .utility-kicker,
+  .utility-label,
+  .utility-field label,
+  .utility-muted,
+  .utility-title { color: CanvasText; }
+  .utility-button,
+  .utility-close { color: ButtonText; background: ButtonFace; border-color: ButtonText; }
+  .utility-button.primary { color: HighlightText; background: Highlight; border-color: Highlight; }
+  .utility-card[aria-current="true"] { outline: 1px solid Highlight; }
+  .utility-error { color: Mark; }
+  .utility-success { color: Highlight; }
+  .utility-table th { color: CanvasText; background: Canvas; }
+  .utility-drawer :focus-visible,
+  .utility-toolbar .utility-trigger:focus-visible { outline: 2px solid Highlight; }
+}

@@ -9,6 +9,16 @@ import { createFocusReturnManager } from "./accessibility/web/focus-return.js";
 import { createJumpController } from "./accessibility/web/jump-to-latest.js";
 import { createReducedMotionSwitch } from "./accessibility/web/reduced-motion.js";
 import { M4LocalGatewayClient } from "./local-gateway/client.js";
+import { UtilityBridgeClient } from "./utilities/client.js";
+import { createUtilityDrawerHost } from "./utilities/drawer-host.js";
+import * as planningUtility from "./utilities/planning.js";
+import * as usageUtility from "./utilities/usage.js";
+import * as sessionsUtility from "./utilities/sessions.js";
+import * as changesUtility from "./utilities/changes.js";
+import * as readinessUtility from "./utilities/readiness.js";
+import * as modelsUtility from "./utilities/models.js";
+import * as switchModelUtility from "./utilities/switch-model.js";
+import * as assistanceUtility from "./utilities/assistance.js";
 import {
   createWorld,
   createLocalWorld,
@@ -80,6 +90,29 @@ const motionPreference = createReducedMotionSwitch();
 const focusReturn = createFocusReturnManager({
   doc: document,
   fallbackSelector: "[data-ch-focus-fallback], #transcript",
+});
+const utilityBridgeClient = window.chrome?.webview
+  ? new UtilityBridgeClient(window.chrome.webview)
+  : { request: async () => { throw new Error("Utility drawers require a local M4Bridge host."); }, dispose() {} };
+const utilityDrawerHost = createUtilityDrawerHost({
+  root: $("utility-drawer-root"),
+  app: $("app"),
+  content: $("utility-content"),
+  title: $("utility-title"),
+  kicker: $("utility-kicker"),
+  closeButton: $("utility-close"),
+  focusReturn,
+  client: utilityBridgeClient,
+  views: {
+    planning: planningUtility,
+    usage: usageUtility,
+    sessions: sessionsUtility,
+    changes: changesUtility,
+    readiness: readinessUtility,
+    models: modelsUtility,
+    "switch-model": switchModelUtility,
+    assistance: assistanceUtility,
+  },
 });
 const jumpController = createJumpController({
   scroller: els.transcript,
@@ -2183,6 +2216,12 @@ async function boot() {
     applyTheme,
     openDrawer: (tab) => openDrawer(tab ?? "changes"),
     closeDrawer,
+    openUtility: (key, scope = null) => {
+      const trigger = [...document.querySelectorAll("[data-utility]")].find((item) =>
+        item.dataset.utility === key && (scope == null || item.dataset.scope === scope));
+      return trigger ? utilityDrawerHost.open(trigger, key, scope) : null;
+    },
+    closeUtility: () => utilityDrawerHost.close(),
     info: () => ({
       contract: CONTRACT_VERSION,
       manifestSha: CONTRACT_MANIFEST_SHA,
@@ -2199,4 +2238,5 @@ async function boot() {
 wireStatic();
 window.addEventListener("pagehide", saveCurrentWorkspaceState);
 window.addEventListener("pagehide", () => gatewayClient?.dispose());
+window.addEventListener("pagehide", () => utilityDrawerHost.dispose());
 boot();
