@@ -30,14 +30,16 @@ Per-milestone detail: [`docs/checkpoints/`](docs/checkpoints) ·
 
 **Milestone 4.** 20 acceptance rows: **1 accepted**, **16 partial**, **3 open/owned**.
 
-The five Linux contract suites (`bash eng/verify-linux.sh`) report **251 default /
-502 M4 contract / 57 thread / 36 reading / 77 environment** checks, plus the
-desktop UI asset check and package guards. `bash eng/verify-all.sh` adds the M4
-xUnit suite, cross-device, Android, driver-vector, browser, accessibility and
+The five Linux contract suites (`bash eng/verify-linux.sh`) report **252 default /
+503 M4 contract / 58 thread / 37 reading / 78 environment** checks (928), plus the
+desktop UI asset check, package guards and the wave-demo guard. `bash eng/verify-all.sh`
+adds the M4 xUnit suite, cross-device, Android, driver-vector, browser, accessibility and
 link/evidence checks. These prove individual contract-tested modules, not a
 finished end-to-end product slice: some partial rows still need code and
 integration, while others need Windows, Android hardware, accounts, remote
 services or push delivery.
+
+What the latest wave actually changed, with numbers: [`docs/demo/W2.md`](docs/demo/W2.md).
 
 Register: [`docs/MILESTONE-4.md`](docs/MILESTONE-4.md) · gaps: [blocked closure](docs/evidence/milestone-4/COORDINATOR/LOG.md#blocked-closure-and-stopping-point)
 

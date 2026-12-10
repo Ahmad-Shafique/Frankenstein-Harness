@@ -133,9 +133,10 @@ run_xunit m4-reading tests/M4ContractTests FullyQualifiedName~M4ReadingScenarioT
 run_xunit m4-environments tests/M4ContractTests FullyQualifiedName~M4EnvironmentScenarioTests "${REQUIRED[m4-environments]}" || rc=1
 
 # Static package guards: the shipped asset set must match what the package test
-# demands, the launcher must pick the M4 surface, and every module the UI imports
-# must be verified by the Windows package test.
-for check in audit-package-drift.sh audit-desktop-package.sh; do
+# demands, the launcher must pick the M4 surface, every module the UI imports must
+# be verified by the Windows package test, and the newest wave demo must keep its
+# shape, budget and artifacts resolvable.
+for check in audit-package-drift.sh audit-desktop-package.sh check-demo.sh; do
   if out=$(bash "eng/$check" 2>&1) && grep -q 'SUMMARY .*PASS' <<<"$out"; then
     echo "PASS $check"
   else

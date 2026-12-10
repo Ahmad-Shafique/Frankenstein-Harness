@@ -2,6 +2,8 @@
 
 This is the compact state recorded after wave 2 — gates `d97149e`, providers `85795ee`, docs `73676ce`, then AF-07 `688cde7`, AF-16 `d1566d9`, AF-21 `a11a557` and AF-23 `b630b5e` under their code managers, merged at `3c8c765`. Older resumptions and M2/M3 archives remain in Git history; this file does not create a new worker claim.
 
+What that wave bought, with numbers and limits: [`demo/W2.md`](demo/W2.md). What M4 is for: [`PRODUCT.md`](PRODUCT.md).
+
 ## Acceptance and gates
 
 - The [acceptance register](MILESTONE-4.md#acceptance-register) has 20 rows: **1 accepted** (`M4-08`), **16 partial**, and **3 open** (`M4-07`, `M4-10`, `M4-20`).

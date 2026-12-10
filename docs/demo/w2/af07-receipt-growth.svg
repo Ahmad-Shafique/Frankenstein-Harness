@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="620" viewBox="0 0 1200 620" font-family="Inter, 'DejaVu Sans', Arial, sans-serif">
+  <rect width="1200" height="620" fill="#FBFAF8"/>
+
+  <text x="70" y="62" font-size="30" font-weight="600" fill="#1D1B19">Receipt storage growth per 32 commands</text>
+  <text x="70" y="94" font-size="17" fill="#5C5752">FixtureJournal · bytes added to fixture.json at commands 0/32/64/96 · same 32-command workload, two revisions</text>
+
+  <rect x="70" y="118" width="14" height="14" rx="3" fill="#B4434F"/>
+  <text x="92" y="130" font-size="15" fill="#3A3632">before · 0cfaf88</text>
+  <rect x="230" y="118" width="14" height="14" rx="3" fill="#2F6B4F"/>
+  <text x="252" y="130" font-size="15" fill="#3A3632">after · 688cde7</text>
+
+  <!-- grid -->
+  <g stroke="#E3DED6" stroke-width="1">
+    <line x1="120" y1="140" x2="1120" y2="140"/>
+    <line x1="120" y1="230" x2="1120" y2="230"/>
+    <line x1="120" y1="320" x2="1120" y2="320"/>
+    <line x1="120" y1="410" x2="1120" y2="410"/>
+    <line x1="120" y1="500" x2="1120" y2="500" stroke="#B8B1A7"/>
+  </g>
+  <g font-size="13" fill="#8A827A" text-anchor="end">
+    <text x="106" y="145">2.0 MB</text>
+    <text x="106" y="235">1.5</text>
+    <text x="106" y="325">1.0</text>
+    <text x="106" y="415">0.5</text>
+    <text x="106" y="505">0</text>
+  </g>
+
+  <!-- block 1 -->
+  <rect x="199" y="423.0" width="110" height="77.0" fill="#B4434F" rx="2"/>
+  <rect x="331" y="484.9" width="110" height="15.1" fill="#2F6B4F" rx="2"/>
+  <text x="254" y="412" font-size="15" font-weight="600" fill="#8E2E39" text-anchor="middle">+0.43 MB</text>
+  <text x="386" y="474" font-size="15" font-weight="600" fill="#255A41" text-anchor="middle">+84 KB</text>
+
+  <!-- block 2 -->
+  <rect x="519" y="294.5" width="110" height="205.5" fill="#B4434F" rx="2"/>
+  <rect x="651" y="484.9" width="110" height="15.1" fill="#2F6B4F" rx="2"/>
+  <text x="574" y="283" font-size="15" font-weight="600" fill="#8E2E39" text-anchor="middle">+1.14 MB</text>
+  <text x="706" y="474" font-size="15" font-weight="600" fill="#255A41" text-anchor="middle">+84 KB</text>
+
+  <!-- block 3 -->
+  <rect x="839" y="166.1" width="110" height="333.9" fill="#B4434F" rx="2"/>
+  <rect x="971" y="484.9" width="110" height="15.1" fill="#2F6B4F" rx="2"/>
+  <text x="894" y="155" font-size="15" font-weight="600" fill="#8E2E39" text-anchor="middle">+1.85 MB</text>
+  <text x="1026" y="474" font-size="15" font-weight="600" fill="#255A41" text-anchor="middle">+84 KB</text>
+
+  <g font-size="15" fill="#3A3632" text-anchor="middle">
+    <text x="320" y="532">commands 1–32</text>
+    <text x="640" y="532">33–64</text>
+    <text x="960" y="532">65–96</text>
+  </g>
+
+  <text x="70" y="580" font-size="16" fill="#5C5752">The old map rewrote the whole journal per receipt: growth climbs 4.3× across three blocks.</text>
+  <text x="70" y="604" font-size="16" fill="#5C5752">The new receipt spine is fixed-width: 96 commands write 255 KB where the old one wrote 3.4 MB.</text>
+</svg>
