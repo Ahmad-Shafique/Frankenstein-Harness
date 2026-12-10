@@ -50,6 +50,8 @@ public static class OwnedProcessGuard
             raw, @"(?i)(bearer\s+[a-z0-9._\-]+|api[_-]?key\s*[:=]\s*\S+|password\s*[:=]\s*\S+)", "[redacted-secret]");
         redacted = System.Text.RegularExpressions.Regex.Replace(
             redacted, @"[A-Za-z]:\\[^\s""']+", "[host-path]");
+        redacted = System.Text.RegularExpressions.Regex.Replace(
+            redacted, @"(?<![A-Za-z0-9_])/(?:home|Users|tmp|var|etc|opt|srv|mnt)/[^\s""'<>]+", "[host-path]");
         return redacted;
     }
 }

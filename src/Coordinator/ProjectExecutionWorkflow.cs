@@ -332,7 +332,7 @@ internal static class ProjectExecutionWorkflow
     internal static Task<GitResult> CheckIntegratedDiffAsync(string tree, string revision) =>
         GitIntegration.RunAsync(tree, "diff", "--check", revision + "^1", revision, "--");
 
-    private static void ValidateCheck(ProjectCheck check)
+    internal static void ValidateCheck(ProjectCheck check)
     {
         if (check.SandboxImage != null)
         {
@@ -342,10 +342,26 @@ internal static class ProjectExecutionWorkflow
                 throw new InvalidDataException("Choose a valid sandbox image and command for the project check.");
             return;
         }
-        if (!Path.IsPathFullyQualified(check.Executable) || !File.Exists(check.Executable) ||
-            !string.Equals(Path.GetExtension(check.Executable), ".exe", StringComparison.OrdinalIgnoreCase) ||
-            check.Arguments == null || check.Arguments.Any(argument => argument == null))
-            throw new InvalidDataException("Choose an existing absolute .exe and an argument array for the project check.");
+        var executable = Path.IsPathFullyQualified(check.Executable) && File.Exists(check.Executable) &&
+            (OperatingSystem.IsWindows()
+                ? string.Equals(Path.GetExtension(check.Executable), ".exe", StringComparison.OrdinalIgnoreCase)
+                : HasUnixExecutePermission(check.Executable));
+        if (!executable || check.Arguments == null || check.Arguments.Any(argument => argument == null))
+            throw new InvalidDataException("Choose an existing executable by absolute path and an argument array for the project check.");
+    }
+
+    private static bool HasUnixExecutePermission(string path)
+    {
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) return false;
+        try
+        {
+            return (File.GetUnixFileMode(path) &
+                (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        {
+            return false;
+        }
     }
 
     internal static async Task<bool> RunFinalCheckAsync(string repository, string scratch, Guid runId,
@@ -434,7 +450,7 @@ internal static class ProjectExecutionWorkflow
             else
             {
                 var listed = (await GitIntegration.RunAsync(repository, "worktree", "list", "--porcelain")).RequireSuccess();
-                if (listed.Contains(fullTree, StringComparison.OrdinalIgnoreCase))
+                if (listed.Contains(fullTree, PathComparison.Host))
                     (await GitIntegration.RunAsync(repository, "worktree", "remove", "--force", "--", fullTree)).RequireSuccess();
                 if (Directory.Exists(fullTree)) Directory.Delete(fullTree, recursive: true);
                 File.Delete(marker);
@@ -453,7 +469,7 @@ internal static class ProjectExecutionWorkflow
         var marker = Path.Combine(owner, ".harness-final-check");
         var markerValue = Path.GetFullPath(repository) + "\n" + runId.ToString("N");
         var listed = (await GitIntegration.RunAsync(repository, "worktree", "list", "--porcelain")).RequireSuccess();
-        if (listed.Contains(fullTree, StringComparison.OrdinalIgnoreCase))
+        if (listed.Contains(fullTree, PathComparison.Host))
             (await GitIntegration.RunAsync(repository, "worktree", "remove", "--force", "--", fullTree)).RequireSuccess();
 
         if (File.Exists(marker) && string.Equals(await File.ReadAllTextAsync(marker), markerValue, StringComparison.Ordinal))
@@ -624,7 +640,7 @@ internal static class ProjectExecutionWorkflow
     {
         var fullRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
         var fullPath = Path.GetFullPath(path);
-        return fullPath.StartsWith(fullRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+        return fullPath.StartsWith(fullRoot + Path.DirectorySeparatorChar, PathComparison.Host);
     }
 }
 

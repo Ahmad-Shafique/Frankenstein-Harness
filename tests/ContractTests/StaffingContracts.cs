@@ -7,6 +7,7 @@ internal static class StaffingContracts
 {
     public static void Run(Action<bool, string> check)
     {
+        LinuxParityContracts.RecordDefaultAssertions(check);
         var plan = Enumerable.Range(1, 4).SelectMany(chain => Chain($"chain-{chain}", 7)).ToArray();
         foreach (var (days, count, forecast) in new[] { (30, 1, 28), (15, 2, 14), (7, 4, 7) })
         {
@@ -917,9 +918,9 @@ internal static class StaffingContracts
                 await Task.Delay(50, stop.Token);
             }
 
-            var checkExecutable = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),
-                "WindowsPowerShell", "v1.0", "powershell.exe");
-            var executionCommand = $"/execute-plan \"{checkExecutable}\" -NoProfile -Command \"if ((Get-Content contract.txt -Raw) -notmatch 'Shared contract worker') {{ exit 1 }}; if ((Get-Content people.csv -Raw) -notmatch 'First worker') {{ exit 1 }}; if ((Get-Content alternate.txt -Raw) -notmatch 'Second worker') {{ exit 1 }}; if ((Get-Content coverage.txt -Raw) -notmatch 'Coverage worker') {{ exit 1 }}\"";
+            var executionCommand = OperatingSystem.IsWindows()
+                ? $"/execute-plan \"{Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe")}\" -NoProfile -Command \"if ((Get-Content contract.txt -Raw) -notmatch 'Shared contract worker') {{ exit 1 }}; if ((Get-Content people.csv -Raw) -notmatch 'First worker') {{ exit 1 }}; if ((Get-Content alternate.txt -Raw) -notmatch 'Second worker') {{ exit 1 }}; if ((Get-Content coverage.txt -Raw) -notmatch 'Coverage worker') {{ exit 1 }}\""
+                : "/execute-plan \"/bin/sh\" -c \"grep -q 'Shared contract worker' contract.txt && grep -q 'First worker' people.csv && grep -q 'Second worker' alternate.txt && grep -q 'Coverage worker' coverage.txt\"";
             var executeId = Guid.NewGuid();
             var execution = await FixtureClient.SendAsync(pipe, new(executeId, executionCommand), stop.Token);
             var executionReplay = await FixtureClient.SendAsync(pipe, new(executeId, executionCommand), stop.Token);

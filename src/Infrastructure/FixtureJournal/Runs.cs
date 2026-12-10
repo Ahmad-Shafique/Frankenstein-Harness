@@ -225,7 +225,7 @@ public sealed partial class FixtureJournal
         return new(walkthrough, run, Artifacts: artifacts);
     }
 
-    private static bool TryParseProjectCheck(string command, out ProjectCheck? check)
+    internal static bool TryParseProjectCheck(string command, out ProjectCheck? check)
     {
         check = null;
         var source = command["/execute-plan".Length..].Trim();
@@ -265,11 +265,26 @@ public sealed partial class FixtureJournal
             check = new(values[2], values.Skip(3).ToArray(), values[1]);
             return true;
         }
-        if (values.Count == 0 || values[0].Contains('"') || !Path.IsPathFullyQualified(values[0]) ||
-            !string.Equals(Path.GetExtension(values[0]), ".exe", StringComparison.OrdinalIgnoreCase) ||
-            !File.Exists(values[0])) return false;
+        if (values.Count == 0 || values[0].Contains('"') || !IsHostExecutable(values[0])) return false;
         check = new(values[0], values.Skip(1).ToArray());
         return true;
+    }
+
+    private static bool IsHostExecutable(string path)
+    {
+        if (!Path.IsPathFullyQualified(path) || !File.Exists(path)) return false;
+        if (OperatingSystem.IsWindows())
+            return string.Equals(Path.GetExtension(path), ".exe", StringComparison.OrdinalIgnoreCase);
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) return false;
+        try
+        {
+            return (File.GetUnixFileMode(path) &
+                (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        {
+            return false;
+        }
     }
 
     public void Advance()

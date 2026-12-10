@@ -94,7 +94,7 @@ public sealed partial class FixtureJournal
             (purpose == null || string.Equals(attempt.Purpose, purpose, StringComparison.OrdinalIgnoreCase)) &&
             (runId == null || attempt.RunId == runId) &&
             (projectPath == null || attempt.ProjectRoot != null &&
-                string.Equals(CanonicalProjectPath(attempt.ProjectRoot), projectPath, StringComparison.OrdinalIgnoreCase)) &&
+                string.Equals(CanonicalProjectPath(attempt.ProjectRoot), projectPath, PathComparison.Host)) &&
             (since == null || attempt.CreatedAt >= since) && (until == null || attempt.CreatedAt <= until)).ToArray();
         var usage = UsageSummary.From(selected, retryIds);
         var groups = by == null ? [] : selected.GroupBy(attempt => by switch

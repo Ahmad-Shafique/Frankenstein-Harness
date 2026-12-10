@@ -37,7 +37,7 @@ public sealed partial class FixtureJournal
     private ModelProfileRevision[] ProfileRevisions(string scope, ProjectContext? project) =>
         (state.ProfileHistory ?? []).Where(revision => revision.Scope == scope &&
             (scope == "application" || project != null &&
-                string.Equals(revision.ProjectRoot, project.Root, StringComparison.OrdinalIgnoreCase)))
+                string.Equals(revision.ProjectRoot, project.Root, PathComparison.Host)))
             .OrderBy(revision => revision.Revision).ToArray();
 
     private Reply ModelProfile(Guid id, string text, FixtureRun? run, bool application)
@@ -127,7 +127,7 @@ public sealed partial class FixtureJournal
         var currentProjectProfile = state.Profiles?.GetValueOrDefault(projectKey);
         var projectRevisionNumber = checked(Math.Max(currentProjectProfile?.Revision ?? 0,
             (state.ProfileHistory ?? []).Where(item => item.Scope == "project" &&
-                    string.Equals(item.ProjectRoot, project.Root, StringComparison.OrdinalIgnoreCase))
+                    string.Equals(item.ProjectRoot, project.Root, PathComparison.Host))
                 .Select(item => item.Revision).DefaultIfEmpty(0).Max()) + 1);
         var projectProfile = profile with { Revision = projectRevisionNumber, Workers = profile.Workers?.ToArray() };
         var projectRevision = new ModelProfileRevision("project", projectRevisionNumber, DateTimeOffset.UtcNow,
@@ -140,7 +140,7 @@ public sealed partial class FixtureJournal
         var reply = new Reply("Project model profile saved.", run,
             Project: project, Profile: projectProfile,
             ProfileHistory: nextHistory.Where(item => item.Scope == "project" &&
-                string.Equals(item.ProjectRoot, project.Root, StringComparison.OrdinalIgnoreCase)).ToArray());
+                string.Equals(item.ProjectRoot, project.Root, PathComparison.Host)).ToArray());
         Save(state with { Profiles = profiles, ProfileHistory = nextHistory,
             Receipts = new(state.Receipts) { [id] = reply } });
         return reply;
