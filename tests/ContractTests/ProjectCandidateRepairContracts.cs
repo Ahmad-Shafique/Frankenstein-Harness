@@ -113,9 +113,9 @@ internal static class ProjectCandidateRepairContracts
             if (status.Run?.Events.Any(item => item.Kind == "Plan accepted") != true)
                 throw new TimeoutException("Project repair plan was not accepted.");
 
-            var checkExecutable = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),
-                "WindowsPowerShell", "v1.0", "powershell.exe");
-            var executionCommand = $"/execute-plan \"{checkExecutable}\" -NoProfile -Command \"exit 0\"";
+            var executionCommand = OperatingSystem.IsWindows()
+                ? $"/execute-plan \"{Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe")}\" -NoProfile -Command \"exit 0\""
+                : "/execute-plan \"/bin/sh\" -c \"exit 0\"";
             var execution = await Send(executionCommand);
             if (execution.Run?.Id == null) throw new InvalidOperationException("Project plan execution did not start.");
             var integrationRef = $"refs/heads/harness/run-{execution.Run.Id:N}";

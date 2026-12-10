@@ -15,7 +15,7 @@ internal static class ProjectTextWorkflow
         {
             if (intent.Ref != integrationRef || intent.Previous != project.BaseCommit ||
                 !string.Equals(Path.GetDirectoryName(intent.Worktree), Path.TrimEndingDirectorySeparator(scratch),
-                    StringComparison.OrdinalIgnoreCase))
+                    PathComparison.Host))
                 throw new InvalidDataException("The integration intent does not belong to the checked edit.");
             await journal.WaitUntilRunningAsync(cancellationToken);
 
@@ -97,7 +97,7 @@ internal static class ProjectTextWorkflow
                 .Text.Split(' ', 4)[3];
             recoveryTree = Path.GetFullPath(folder);
             if (!string.Equals(Path.GetDirectoryName(recoveryTree), Path.TrimEndingDirectorySeparator(scratch),
-                    StringComparison.OrdinalIgnoreCase) ||
+                    PathComparison.Host) ||
                 await CodingRun.Git(recoveryTree, "rev-parse", "HEAD") != project.BaseCommit ||
                 await CodingRun.Git(project.Root, "rev-parse", "--verify", integrationRef) != project.BaseCommit ||
                 await CodingRun.Git(recoveryTree, "rev-parse", "--path-format=absolute", "--git-common-dir") !=
@@ -114,7 +114,7 @@ internal static class ProjectTextWorkflow
                 var bytes = await File.ReadAllBytesAsync(target, cancellationToken);
                 if (savedAction != null)
                 {
-                    if (!string.Equals(target, savedAction.WorkspacePath, StringComparison.OrdinalIgnoreCase))
+                    if (!string.Equals(target, savedAction.WorkspacePath, PathComparison.Host))
                         throw new InvalidDataException("The proposal file path changed.");
                     await VerifyScopeAsync(tree);
                     var hash = Hash(bytes);

@@ -42,7 +42,7 @@ internal static class CsvCodingFixture
         if (resume && journal!.IntegrationCheckpoint() is { Intent: { } intent } finalCheckpoint)
         {
             if (intent.Ref != integrationRef || !string.Equals(Path.GetDirectoryName(intent.Worktree),
-                    Path.TrimEndingDirectorySeparator(scratch), StringComparison.OrdinalIgnoreCase))
+                    Path.TrimEndingDirectorySeparator(scratch), PathComparison.Host))
                 throw new InvalidOperationException("Integration checkpoint does not belong to the fixture.");
             try
             {
@@ -278,7 +278,7 @@ internal static class CsvCodingFixture
             var basis = project?.BaseCommit ?? await CodingRun.Git(repository, "rev-parse", "HEAD");
             if (formatIntent.Ref != integrationRef || formatIntent.Previous != basis ||
                 !string.Equals(Path.GetDirectoryName(formatIntent.Worktree),
-                    Path.TrimEndingDirectorySeparator(scratch), StringComparison.OrdinalIgnoreCase))
+                    Path.TrimEndingDirectorySeparator(scratch), PathComparison.Host))
                 throw new InvalidDataException("The format integration intent does not belong to this run.");
             await Checkpoint();
             if (Directory.Exists(formatIntent.Worktree) &&
@@ -374,7 +374,7 @@ internal static class CsvCodingFixture
                     if (expected != interrupted.ExpectedSha256)
                         throw new InvalidOperationException("Recorded draft does not match the fixture schema.");
                     if (interrupted.WorkspacePath != null &&
-                        !string.Equals(interrupted.WorkspacePath, outputPath, StringComparison.OrdinalIgnoreCase))
+                        !string.Equals(interrupted.WorkspacePath, outputPath, PathComparison.Host))
                         throw new InvalidOperationException("Recovered action scope changed.");
                     await waitWithoutSlot(() => journal!.WaitForApprovalAsync(interrupted.Id, cancellationToken));
                     var exists = File.Exists(outputPath);
@@ -604,7 +604,7 @@ internal static class CsvCodingFixture
         }
 
         bool InScratch(string path) =>
-            string.Equals(Path.GetDirectoryName(path), Path.TrimEndingDirectorySeparator(scratch), StringComparison.OrdinalIgnoreCase);
+            string.Equals(Path.GetDirectoryName(path), Path.TrimEndingDirectorySeparator(scratch), PathComparison.Host);
 
         async Task ValidateTree(string tree, string revision, bool clean)
         {

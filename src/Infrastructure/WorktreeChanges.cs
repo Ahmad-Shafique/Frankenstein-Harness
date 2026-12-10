@@ -29,7 +29,7 @@ public static class WorktreeChanges
         {
             throw new InvalidDataException($"{Path.GetFullPath(checkoutPath)} is not a Git checkout root or usable Git checkout: {error.Message}");
         }
-        if (!string.Equals(Path.GetFullPath(root), Path.GetFullPath(checkoutPath), StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(Path.GetFullPath(root), Path.GetFullPath(checkoutPath), PathComparison.Host))
             throw new InvalidDataException($"{Path.GetFullPath(checkoutPath)} is not a Git checkout root (git resolved {root}).");
         var head = (await GitAsync(root, cancellationToken, "rev-parse", "HEAD")).RequireSuccess();
         var branch = (await GitAsync(root, cancellationToken, "rev-parse", "--abbrev-ref", "HEAD")).RequireSuccess();

@@ -1,3 +1,5 @@
+using Harness.Core;
+
 internal static class AssistanceScopePolicy
 {
     public static string RequireTransferPath(string? transferRoot, string path)
@@ -6,7 +8,7 @@ internal static class AssistanceScopePolicy
             throw new InvalidOperationException("Upload and download are disabled until a local transfer root is explicitly scoped.");
         var root = Path.GetFullPath(transferRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
         var candidate = Path.GetFullPath(path);
-        if (!candidate.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+        if (!candidate.StartsWith(root, PathComparison.Host))
             throw new InvalidOperationException("Transfer refused: the path is outside the session's explicit local transfer root.");
         return candidate;
     }

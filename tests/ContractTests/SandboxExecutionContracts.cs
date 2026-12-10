@@ -124,7 +124,7 @@ internal static class SandboxExecutionContracts
         check(discovered is { Id: "docker", Available: true, Configuration: Image },
             "the live Docker backend discovers the selected Linux engine and local SDK image");
         var context = runner.Results.FirstOrDefault(item => item.Arguments is ["context", "show"]);
-        check(context?.Result.Output.Trim() == "desktop-linux",
+        check(context?.Result.Output.Trim() is "desktop-linux" or "default",
             "the live Docker backend uses the selected desktop-linux context");
 
         await VerifyLiveBoundariesAndCancellationAsync(Path.Combine(directory, "live-policy"), check, dockerExecutable);

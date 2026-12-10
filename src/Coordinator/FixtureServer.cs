@@ -5,6 +5,7 @@ using System.Text.Json;
 using Harness.Core;
 using Harness.Core.M4.LocalGateway;
 using Harness.Infrastructure;
+using Harness.Infrastructure.Credentials;
 using Harness.Coordinator.M4.LocalGateway;
 
 internal static class FixtureServer
@@ -47,8 +48,8 @@ internal static class FixtureServer
         IModelConnection Connect(ProviderConnection configuration)
         {
             if (providerFactory != null) return providerFactory(configuration);
-            if (!OperatingSystem.IsWindows()) throw new IOException("Windows Credential Manager is unavailable.");
-            return providerFactories.Create(configuration, new ProviderFactoryContext(http, WindowsCredential.ReadGenericPassword));
+            var credentials = HostCredentialStore.CreateDefault();
+            return providerFactories.Create(configuration, new ProviderFactoryContext(http, credentials.ReadGenericPassword));
         }
         var sandbox = sandboxBackend ?? new DockerSandboxBackend();
         var providers = new ProviderCommands(journal, Connect, providerFactories.Contains);
