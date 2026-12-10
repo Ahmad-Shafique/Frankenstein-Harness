@@ -249,6 +249,8 @@ esac
 if (( HAS_BROWSER )); then
   run_capture desktop-ui-browser-tests node --test --experimental-test-isolation=none \
     integrations/t3/desktop-ui/tests/*.test.mjs
+  run_capture linux-host-journey node --test --experimental-test-isolation=none \
+    tests/m4/linux-host/
 else
   run_capture desktop-ui-browser-tests node --test --experimental-test-isolation=none \
     integrations/t3/desktop-ui/tests/browser-test-support.test.mjs \
