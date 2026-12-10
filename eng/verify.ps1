@@ -139,6 +139,12 @@ try {
         }
         Invoke-EvidenceCommand 'tree' './eng/verify-tree.ps1' @()
         Invoke-EvidenceCommand 'negative-tree' './eng/test-tree.ps1' @()
+        if ((Get-Command bash -ErrorAction SilentlyContinue) -and (
+                (Get-Command python3 -ErrorAction SilentlyContinue) -or
+                (Get-Command python -ErrorAction SilentlyContinue) -or
+                (Get-Command py -ErrorAction SilentlyContinue))) {
+            Invoke-EvidenceCommand 'demo-guard' 'bash' @('./eng/check-demo.sh')
+        }
         Invoke-EvidenceCommand 'csv-fixture' './eng/new-csv-fixture.ps1' @((Join-Path $evidence 'csv-project'))
         Invoke-EvidenceCommand 'sdk' 'dotnet' @('--version')
         Invoke-EvidenceCommand 'restore' 'dotnet' @('restore','Harness.sln','--locked-mode','-m:1')

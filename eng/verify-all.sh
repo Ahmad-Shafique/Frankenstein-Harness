@@ -261,3 +261,4 @@ run_capture audit-desktop-package bash eng/audit-desktop-package.sh
 run_capture route-matrix bash eng/route-matrix-check.sh
 run_capture evidence-size bash eng/check-evidence.sh
 run_capture markdown-links bash eng/check-links.sh
+run_capture demo-guard bash eng/check-demo.sh
