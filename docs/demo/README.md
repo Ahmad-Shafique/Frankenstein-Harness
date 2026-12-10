@@ -15,24 +15,50 @@ looks like, in under two minutes of reading.
   demoable today, what is not. Plus a recorded 5-minute walkthrough of two journeys
   run end to end. Recording, not screenshots; it proves the thing runs.
 
-## Card anatomy
+## Owner brief (R3)
 
-One card per slice, maximum 200 words, always in this order:
+Every `W<N>.md` opens with an `## Owner brief` section (maximum 12 non-empty lines,
+≤140 words) containing:
 
-1. **Why.** The person and the job it unblocks, in one sentence. Not the module,
-   not the defect class — who can now do what.
+- What changed for the user or what risk was retired, in plain language.
+- One visual artifact pointer (`w<N>/...`).
+- One wave-cost line: lanes, wall clock (if measured, or `not measured`), M4
+  acceptance rows moved, and audit findings closed.
+
+## Card anatomy (R1, R4)
+
+One card per slice, maximum 200 prose words (320 total words including tables),
+always in this exact order:
+
+1. **Why.** The person and the job it unblocks, in one sentence (quoting a bullet
+   from [`docs/PRODUCT.md`](../PRODUCT.md)). Not the module, not the defect class —
+   who can now do what.
 2. **See it.** One artifact: screenshot, short capture, or for work with no
    user-visible surface a measured before/after table or chart. Every card owes
-   one.
-3. **Delta.** Before → after, with numbers copied from the lane receipt and the
-   commit named. Checks, bytes, milliseconds, lines. No adjectives standing in for
-   a measurement.
-4. **Still not true.** The honest boundary. `PENDING-WINDOWS`, unproven device,
+   one. **R4 (journey visual):** user-facing waves owe a before/after journey
+   visual or timeline; implementation charts (such as
+   `w2/af07-receipt-growth.png`) belong in an `## Engineering appendix` unless
+   paired with a user-latency measurement.
+3. **Delta.** **R1 (user-unit headline):** `Delta` must open with a user-unit
+   figure (seconds, taps, concurrent clients, failures avoided, or clone MiB for
+   contributor hygiene). If none exists, the first token of `Delta` must be
+   `User impact: not measured` paired with a mandatory `**Protects.**` sentence
+   for remediation-only waves. Every card must include an explicit Markdown link to
+   its lane receipt under `docs/evidence/...` and its 7-to-40-char commit SHA.
+4. **Protects.** Mandatory for remediation-only cards whose `Delta` starts with
+   `User impact: not measured` (naming the user or CI guarantee preserved and
+   quoting one bullet from [`docs/PRODUCT.md`](../PRODUCT.md)).
+5. **Still not true.** The honest boundary. `PENDING-WINDOWS`, unproven device,
    row still partial, work deliberately deferred.
 
-`bash eng/check-demo.sh` enforces the shape: the newest wave file exists, every card
-has all four fields, every card is within budget, and every image link resolves. It
-runs inside `eng/verify-linux.sh`.
+Every UI or runtime wave must also include one runnable command in `## Reproduce`
+that launches or replays the changed journey.
+
+`bash eng/check-demo.sh` enforces the shape across all `docs/demo/W<N>.md` files:
+the `## Owner brief` budget, field order and ≥6-word field bodies, word budgets,
+resolving artifacts and media, lane receipt links + commit SHAs, and matching rows
+in [`docs/PRODUCT.md`](../PRODUCT.md)'s `## Capability ledger` (**R2**). It runs
+inside both `eng/verify-all.sh` and `eng/verify-linux.sh`.
 
 ## Rules that keep it honest
 

@@ -30,23 +30,39 @@ works on a phone in a lift as well as on the desktop.
   commands and a durable journal, so an interrupted run can be picked up rather
   than restarted.
 
+## Capability ledger
+
+Append-only log of user-facing capabilities and remediation waves (R2).
+
+| Wave | Date | Capability added for end user | Type (Capability / Remediation) | Proof |
+|---|---|---|---|---|
+| W1 (M4 baseline) | Pre-W2 | Review inbox flow with a live Codex route; Android companion emulator install and cold launch | Capability | [`MILESTONE-4.md`](MILESTONE-4.md), [`N1/02`](evidence/milestone-4/N1/02/attempt-1.md) |
+| W2 | 2026-12-09 | Remediation — no new user surface; protects inbox responsiveness and CI signal | Remediation | [`W2.md`](demo/W2.md), [`af07`](evidence/milestone-4/COORDINATOR/wave2/af07.md), [`af16`](evidence/milestone-4/COORDINATOR/wave2/af16.md), [`af21`](evidence/milestone-4/COORDINATOR/wave2/af21.md), [`af23`](evidence/milestone-4/COORDINATOR/wave2/af23.md) |
+
 ## Demoable today
 
 - The review inbox flow with a live Codex route (route matrix: Codex proven;
   DeepSeek and Kimi partial; Claude and ZCode blocked on accounts).
 - Android companion on an API 36 emulator: install plus two cold launches
   (signed receipt `N1/02`).
-- 928 Linux contract checks and the five-suite gate, including the wave-demo guard.
-- The wave 2 numbers: journal growth flat, tests that name failures, a 8.45 MiB
-  clone, a clean worktree set — see [`W2.md`](demo/W2.md).
+- The wave 2 remediation baseline: journal growth flat, tests that name failures,
+  an 8.45 MiB clone, a clean worktree set — see [`W2.md`](demo/W2.md).
+
+**Verification baseline:** 928 cross-platform Linux contract checks across five
+suites plus static package and demo guards (`eng/verify-linux.sh` /
+`eng/verify-all.sh`).
 
 ## Not demoable today
 
 Packaged Windows desktop startup and native accessibility (`M4-05`, `M4-12`); a
 physical phone on cellular (`M4-12`, `M4-15`, `M4-20`); identity, relay and FCM push
 (`M4-13`, `M4-15`, `M4-19`); Claude sign-in (`M4-07`); ZCode pairing (`M4-10`); Kimi
-acting as controller (`M4-09`). These need accounts, hardware or deployed services,
-not more code.
+acting as controller (`M4-09`). These remain blocked on a mix of **remaining code
+gaps** tracked in [`AUDIT-FINDINGS.md`](AUDIT-FINDINGS.md) — specifically `AF-01`
+(local provider stub in `M4LocalTurnProvider`, missing `decision.resolve` / live
+Stop wiring, and no unmocked desktop → bridge → coordinator E2E test) and `AF-10`
+(Android `ui/src/components/**` excluded from `tsconfig.json` and overlay wiring
+not yet landed) — alongside accounts, hardware, and deployed services.
 
 ## What M4 promises
 
