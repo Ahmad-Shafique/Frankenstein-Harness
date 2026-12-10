@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import redirect_stdout
+import gzip
 import hashlib
 import io
 import json
@@ -12,14 +13,18 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
+import stat
 import sys
+import tarfile
 import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 
 RUNTIME = ".NET 9 Windows Desktop Runtime"
+LINUX_RUNTIME = ".NET 9 Runtime (linux-x64) + Electron"
 ZIP_TIME = (2020, 1, 1, 0, 0, 0)
 ZIP_MODE = 0o100644
+LINUX_MTIME = 1577836800
 UI_PREFIX = "desktop/integrations/t3/desktop-ui/"
 
 
@@ -458,6 +463,234 @@ def source_audit_self_test() -> list[str]:
     return failures
 
 
+def staged_linux_files(stage: Path) -> list[tuple[str, bytes, int]]:
+    stage = stage.resolve(strict=True)
+    result: list[tuple[str, bytes, int]] = []
+    for path in stage.rglob("*"):
+        if path.is_symlink():
+            raise ValueError(f"package stage contains a symbolic link: {path}")
+        if not path.is_file():
+            continue
+        relative = path.relative_to(stage).as_posix()
+        if relative == "package.json":
+            continue
+        normalized = PurePosixPath(relative)
+        if normalized.is_absolute() or ".." in normalized.parts or "\\" in relative:
+            raise ValueError(f"package path is not a normalized relative path: {relative}")
+        mode = 0o755 if (path.stat().st_mode & 0o111) else 0o644
+        result.append((relative, path.read_bytes(), mode))
+    result.sort(key=lambda item: item[0])
+    return result
+
+
+def write_linux_package(
+    stage: Path,
+    archive: Path,
+    version: str,
+    source: str,
+    dirty: bool,
+    runtime: str = LINUX_RUNTIME,
+) -> dict:
+    if not version.strip() or not source.strip():
+        raise ValueError("version and source SHA must be nonempty")
+    stage.mkdir(parents=True, exist_ok=True)
+    archive.parent.mkdir(parents=True, exist_ok=True)
+    entries = staged_linux_files(stage)
+    manifest = {
+        "version": version,
+        "source": source,
+        "runtime": runtime,
+        "files": [{"path": name, "sha256": sha256(data)} for name, data, _ in entries],
+    }
+    if dirty:
+        manifest["dirty"] = True
+    manifest_bytes = canonical_json(manifest)
+    (stage / "package.json").write_bytes(manifest_bytes)
+    entries.append(("package.json", manifest_bytes, 0o644))
+    entries.sort(key=lambda item: item[0])
+
+    with open(archive, "wb") as raw_out:
+        with gzip.GzipFile(fileobj=raw_out, mode="wb", compresslevel=6, mtime=0) as gz:
+            with tarfile.open(fileobj=gz, mode="w", format=tarfile.PAX_FORMAT) as bundle:
+                for name, data, mode in entries:
+                    info = tarfile.TarInfo(name=name)
+                    info.size = len(data)
+                    info.mtime = LINUX_MTIME
+                    info.mode = mode
+                    info.type = tarfile.REGTYPE
+                    info.uid = 0
+                    info.gid = 0
+                    info.uname = ""
+                    info.gname = ""
+                    bundle.addfile(info, io.BytesIO(data))
+    return manifest
+
+
+def _check_ui_closure(data: dict[str, bytes], failures: list[str], notes: list[str]) -> None:
+    index = data.get(UI_PREFIX + "index.html")
+    if index is None:
+        failures.append("missing packaged desktop UI index.html")
+        return
+    queue = [value.decode("utf-8") for value in re.findall(rb'(?:src|href)=["\']([^"\']+)["\']', index)
+             if not re.match(rb"(?:https?:|#|data:|//)", value)]
+    seen: set[str] = set()
+    while queue:
+        reference = queue.pop(0).lstrip("./")
+        if reference in seen:
+            continue
+        seen.add(reference)
+        body = data.get(UI_PREFIX + reference)
+        if body is None:
+            failures.append(f"packaged UI loads {reference} but the archive does not contain it")
+            continue
+        if reference.endswith(".js"):
+            directory = reference.rsplit("/", 1)[0] + "/" if "/" in reference else ""
+            imports = re.findall(rb"from\s+[\"']\./([^\"']+)[\"']", body)
+            for imported in imports:
+                queue.append(directory + imported.decode("utf-8"))
+    notes.append(f"PASS packaged UI HTML/ES import closure ({len(seen)} referenced files)")
+    if UI_PREFIX + "js/announce.js" not in data:
+        failures.append("packaged UI is missing js/announce.js")
+
+
+def _validate_manifest_common(
+    data: dict[str, bytes],
+    expected_runtime: str,
+    failures: list[str],
+    notes: list[str],
+) -> None:
+    manifest_bytes = data.get("package.json")
+    manifest = None
+    if manifest_bytes is None:
+        failures.append("missing package.json manifest")
+    else:
+        try:
+            manifest = json.loads(manifest_bytes.decode("utf-8"))
+            if canonical_json(manifest) != manifest_bytes:
+                failures.append("package.json is not canonical UTF-8/LF JSON")
+        except (UnicodeDecodeError, json.JSONDecodeError) as error:
+            failures.append(f"package.json is invalid UTF-8 JSON: {error}")
+
+    if manifest is not None:
+        expected_manifest_keys = {"version", "source", "runtime", "files"}
+        if manifest.get("dirty") is True:
+            expected_manifest_keys.add("dirty")
+        if set(manifest) != expected_manifest_keys:
+            failures.append(f"package.json fields differ from contract: {sorted(manifest)}")
+        if manifest.get("runtime") != expected_runtime:
+            failures.append(f"package.json runtime does not identify {expected_runtime}")
+        if not isinstance(manifest.get("source"), str) or not re.fullmatch(r"[0-9a-f]{40,64}", manifest["source"], re.I):
+            failures.append("package.json source is not a Git object ID")
+        listed = manifest.get("files")
+        if not isinstance(listed, list):
+            failures.append("package.json files is not an array")
+            listed = []
+        listed_names = [item.get("path") for item in listed if isinstance(item, dict)]
+        if len(listed_names) != len(listed) or len(listed_names) != len(set(listed_names)):
+            failures.append("package.json files contains malformed or duplicate rows")
+        if listed_names != sorted(listed_names):
+            failures.append("package.json files are not in ordinal path order")
+        expected_names = set(data) - {"package.json"}
+        if set(listed_names) != expected_names:
+            failures.append("package.json inventory does not match the archive payload")
+        for row in listed:
+            if not isinstance(row, dict) or not isinstance(row.get("path"), str):
+                continue
+            payload = data.get(row["path"])
+            if payload is not None and row.get("sha256") != sha256(payload):
+                failures.append(f"manifest hash mismatch for {row['path']}")
+
+
+def verify_linux_archive(
+    archive: Path,
+    source_ui: Path | None = None,
+    expected_runtime: str = LINUX_RUNTIME,
+) -> list[str]:
+    notes: list[str] = []
+    failures: list[str] = []
+    data: dict[str, bytes] = {}
+    modes: dict[str, int] = {}
+
+    with tarfile.open(archive, "r:gz") as bundle:
+        members = bundle.getmembers()
+        names = [member.name for member in members]
+        if len(names) != len(set(names)):
+            failures.append("tar.gz contains duplicate entry paths")
+        if names != sorted(names):
+            failures.append("tar.gz entries are not in global ordinal path order")
+        for member in members:
+            name = member.name
+            if member.isdir():
+                failures.append(f"tar.gz contains an unnecessary directory entry: {name}")
+                continue
+            if not member.isreg():
+                failures.append(f"tar.gz contains non-regular file entry: {name}")
+                continue
+            if "\\" in name or name.startswith("/") or ".." in PurePosixPath(name).parts:
+                failures.append(f"tar.gz path is not a normalized relative path: {name}")
+            mode = stat.S_IMODE(member.mode)
+            if (member.mtime != LINUX_MTIME or member.uid != 0 or member.gid != 0 or
+                    member.uname != "" or member.gname != "" or mode not in (0o644, 0o755)):
+                failures.append(f"tar.gz metadata is not normalized for {name}")
+            extracted = bundle.extractfile(member)
+            if extracted is None:
+                failures.append(f"cannot read tar.gz entry: {name}")
+                continue
+            data[name] = extracted.read()
+            modes[name] = mode
+
+    _validate_manifest_common(data, expected_runtime, failures, notes)
+
+    for required in ("coordinator/Coordinator", "linux-host/LinuxHost", "desktop/frankenstein-harness"):
+        if required not in data:
+            failures.append(f"missing executable {required}")
+        elif len(data[required]) < 1024:
+            failures.append(f"{required} is implausibly small ({len(data[required])} bytes)")
+        elif modes.get(required) != 0o755:
+            failures.append(f"{required} is missing 0755 executable mode (got {oct(modes.get(required, 0))})")
+        else:
+            notes.append(f"PASS {required} present ({len(data[required]) // 1024} KiB, 0755)")
+
+    if "package.json" in data:
+        notes.append(f"PASS manifest and normalized tar.gz metadata ({len(data) - 1} payload files)")
+
+    ui_names = {name for name in data if name.startswith(UI_PREFIX)}
+    if source_ui is not None:
+        try:
+            expected_ui = source_ui_files(source_ui)
+            if ui_names != expected_ui:
+                failures.append(
+                    "packaged desktop UI file set differs from source: "
+                    f"missing={sorted(expected_ui - ui_names)[:5]} extra={sorted(ui_names - expected_ui)[:5]}"
+                )
+            else:
+                notes.append(f"PASS exact desktop UI source inventory ({len(expected_ui)} files)")
+        except (OSError, ValueError) as error:
+            failures.append(str(error))
+
+    _check_ui_closure(data, failures, notes)
+
+    launcher = data.get("start-harness.sh")
+    if launcher is None:
+        failures.append("missing start-harness.sh")
+    elif modes.get("start-harness.sh") != 0o755:
+        failures.append("start-harness.sh is missing 0755 executable mode")
+    elif b"--m4-desktop" not in launcher:
+        failures.append("start-harness.sh does not select --m4-desktop")
+    else:
+        notes.append("PASS portable Linux launcher selects --m4-desktop (0755)")
+
+    if failures:
+        for failure in failures:
+            print("FAIL " + failure)
+        print("SUMMARY linux package contents FAIL")
+    else:
+        for note in notes:
+            print(note)
+        print("SUMMARY linux package contents PASS")
+    return failures
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -470,6 +703,17 @@ def parse_args() -> argparse.Namespace:
     verify = subparsers.add_parser("verify", help="verify ZIP inventory, hashes, metadata and UI closure")
     verify.add_argument("--archive", required=True, type=Path)
     verify.add_argument("--source-ui", type=Path)
+    create_linux = subparsers.add_parser("create-linux", help="write package.json and deterministic Linux tar.gz")
+    create_linux.add_argument("--stage", required=True, type=Path)
+    create_linux.add_argument("--archive", required=True, type=Path)
+    create_linux.add_argument("--version", required=True)
+    create_linux.add_argument("--source", required=True)
+    create_linux.add_argument("--dirty", action="store_true")
+    create_linux.add_argument("--runtime", default=LINUX_RUNTIME)
+    verify_linux = subparsers.add_parser("verify-linux", help="verify Linux tar.gz inventory, hashes, metadata and UI closure")
+    verify_linux.add_argument("--archive", required=True, type=Path)
+    verify_linux.add_argument("--source-ui", type=Path)
+    verify_linux.add_argument("--runtime", default=LINUX_RUNTIME)
     source_audit = subparsers.add_parser("audit-source", help="audit project shipping items, source closure and launch dispatch")
     source_audit.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
     source_audit.add_argument("--self-test", action="store_true")
@@ -487,6 +731,15 @@ def main() -> int:
             print(f"manifest: {len(manifest['files'])} payload files")
             print(f"archive: {args.archive}")
             return 0
+        if args.command == "create-linux":
+            manifest = write_linux_package(
+                args.stage, args.archive, args.version, args.source, args.dirty, runtime=args.runtime
+            )
+            print(f"manifest: {len(manifest['files'])} payload files")
+            print(f"archive: {args.archive}")
+            return 0
+        if args.command == "verify-linux":
+            return 0 if not verify_linux_archive(args.archive, args.source_ui, expected_runtime=args.runtime) else 1
         if args.command == "audit-source":
             failed = source_audit_self_test() if args.self_test else []
             failed.extend(audit_source(args.root))
@@ -494,7 +747,7 @@ def main() -> int:
         if args.command == "verify-ui":
             return 0 if not verify_ui_directory(args.directory, args.source_ui) else 1
         return 0 if not verify_archive(args.archive, args.source_ui) else 1
-    except (OSError, ValueError, zipfile.BadZipFile) as error:
+    except (OSError, ValueError, zipfile.BadZipFile, tarfile.TarError) as error:
         print(f"FAIL package archive: {error}", file=sys.stderr)
         return 1
 

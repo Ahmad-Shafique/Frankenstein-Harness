@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Frankenstein Harness
+Comment=Frankenstein Harness M4 Desktop Workspace
+Exec=@EXEC@
+Icon=@ICON@
+Terminal=false
+Categories=Development;Utility;
+StartupNotify=true
