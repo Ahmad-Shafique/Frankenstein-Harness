@@ -38,6 +38,8 @@ Append-only log of user-facing capabilities and remediation waves (R2).
 |---|---|---|---|---|
 | W1 (M4 baseline) | Pre-W2 | Review inbox flow with a live Codex route; Android companion emulator install and cold launch | Capability | [`MILESTONE-4.md`](MILESTONE-4.md), [`N1/02`](evidence/milestone-4/N1/02/attempt-1.md) |
 | W2 | 2026-12-09 | Remediation — no new user surface; protects inbox responsiveness and CI signal | Remediation | [`W2.md`](demo/W2.md), [`af07`](evidence/milestone-4/COORDINATOR/wave2/af07.md), [`af16`](evidence/milestone-4/COORDINATOR/wave2/af16.md), [`af21`](evidence/milestone-4/COORDINATOR/wave2/af21.md), [`af23`](evidence/milestone-4/COORDINATOR/wave2/af23.md) |
+| W3 | 2026-12-10 | The review loop runs end to end on Linux without a Windows machine — thread, stream, settle, undo | Enabler | [`W3.md`](demo/W3.md), [`LX-01`](evidence/milestone-5/LX-01.md), [`LX-02`](evidence/milestone-5/LX-02.md) |
+| W4 | 2026-12-10 | An installable Linux desktop: the same nine panels as Windows, tray-resident, from a reproducible package | Capability | [`W4.md`](demo/W4.md), [`LX-03`](evidence/milestone-5/LX-03.md), [`LX-04`](evidence/milestone-5/LX-04.md), [`LX-05`](evidence/milestone-5/LX-05.md) |
 
 ## Demoable today
 
@@ -47,8 +49,12 @@ Append-only log of user-facing capabilities and remediation waves (R2).
   (signed receipt `N1/02`).
 - The wave 2 remediation baseline: journal growth flat, tests that name failures,
   an 8.45 MiB clone, a clean worktree set — see [`W2.md`](demo/W2.md).
+- Linux: the review loop end to end (thread, stream, settle, undo) — [`W3.md`](demo/W3.md).
+- Linux desktop: all nine panels, tray-resident, installable from a `.deb` or a
+  reproducible 107 MiB tarball — [`W4.md`](demo/W4.md). The window itself is
+  unproven here (`PENDING-DESKTOP-SESSION`).
 
-**Verification baseline:** 928 cross-platform Linux contract checks across five
+**Verification baseline:** 973 cross-platform Linux contract checks across five
 suites plus static package and demo guards (`eng/verify-linux.sh` /
 `eng/verify-all.sh`).
 

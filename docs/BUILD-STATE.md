@@ -4,10 +4,20 @@ This is the compact state recorded after wave 2 — gates `d97149e`, providers `
 
 What that wave bought, with numbers and limits: [`demo/W2.md`](demo/W2.md). What M4 is for: [`PRODUCT.md`](PRODUCT.md).
 
+## Linux parity (`51279dc`, 10 Dec 2026)
+
+Five slices landed behind [`demo/W3.md`](demo/W3.md) and [`demo/W4.md`](demo/W4.md): the extracted `M4Bridge` and a loopback host,
+six coordinator seams (credentials, executable detection, child lifetime, path confinement, redaction, CSV fixtures), an Electron
+shell with tray and XDG autostart, the eight Windows-only panels as shared web drawers, and a deterministic `linux-x64` package
+with a relocated smoke. A Linux user can now run the review loop, open all nine panels and install from a `.deb` or tarball.
+Not proven: the window and every visual behaviour (`PENDING-DESKTOP-SESSION`), Windows WebView2 runtime (`PENDING-WINDOWS`),
+structured `/handoff preview` (Readiness drawer still shows prose), and AppImage (no `appimagetool` on this host).
+
+
 ## Acceptance and gates
 
 - The [acceptance register](MILESTONE-4.md#acceptance-register) has 20 rows: **1 accepted** (`M4-08`), **16 partial**, and **3 open** (`M4-07`, `M4-10`, `M4-20`).
-- `bash eng/verify-linux.sh` exits 0 with **default 252 / m4-contracts 503 / m4-threads 58 / m4-reading 37 / m4-environments 78** (928 checks across five suites), plus the desktop UI asset check and package guards (`audit-package-drift.sh`, `audit-desktop-package.sh`). `bash eng/verify-all.sh` adds the M4 xUnit suite, cross-device, Android, driver-vector, browser, accessibility and link/evidence checks.
+- `bash eng/verify-linux.sh` exits 0 with **default 297 / m4-contracts 503 / m4-threads 58 / m4-reading 37 / m4-environments 78** (973 checks across five suites), plus the desktop UI asset check and package guards (`audit-package-drift.sh`, `audit-desktop-package.sh`). `bash eng/verify-all.sh` adds the M4 xUnit suite, cross-device, Android, driver-vector, browser, accessibility and link/evidence checks.
 - Linux compilation and contract checks verify individual modules and packaging inputs; they do not establish Windows packaged WPF startup, native keyboard behavior, OS high contrast/scaling, or end-to-end cross-device wiring.
 - The signed Android receipt (`N1/02`) records an API 36 emulator install and two cold launches. A physical phone cross-device cellular journey and same-revision APK rebuild remain unproven.
 
