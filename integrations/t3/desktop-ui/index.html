@@ -6,6 +6,7 @@
   <title>Frankenstein Harness</title>
   <link rel="stylesheet" href="styles/tokens.css" />
   <link rel="stylesheet" href="styles/app.css" />
+  <link rel="stylesheet" href="styles/utility-drawers.css" />
 </head>
 <body>
   <!-- Diagnostic trap: module-eval errors otherwise disappear silently. -->
@@ -104,6 +105,18 @@
         </div>
       </header>
 
+      <nav id="utility-toolbar" class="utility-toolbar" aria-label="Utility views">
+        <button class="utility-trigger" type="button" data-utility="planning" aria-haspopup="dialog" aria-expanded="false">Planning</button>
+        <button class="utility-trigger" type="button" data-utility="usage" aria-haspopup="dialog" aria-expanded="false">Usage</button>
+        <button class="utility-trigger" type="button" data-utility="sessions" aria-haspopup="dialog" aria-expanded="false">Sessions</button>
+        <button class="utility-trigger" type="button" data-utility="changes" aria-haspopup="dialog" aria-expanded="false">Changes</button>
+        <button class="utility-trigger" type="button" data-utility="readiness" aria-haspopup="dialog" aria-expanded="false">Readiness</button>
+        <button class="utility-trigger" type="button" data-utility="models" data-scope="project" aria-haspopup="dialog" aria-expanded="false">Project models</button>
+        <button class="utility-trigger" type="button" data-utility="models" data-scope="application" aria-haspopup="dialog" aria-expanded="false">Application models</button>
+        <button class="utility-trigger" type="button" data-utility="switch-model" aria-haspopup="dialog" aria-expanded="false">Switch model</button>
+        <button class="utility-trigger" type="button" data-utility="assistance" aria-haspopup="dialog" aria-expanded="false">Browser assistance</button>
+      </nav>
+
       <div id="connection-banner" class="banner" role="status" hidden>
         <span id="banner-text">Reconnecting to Studio PC…</span>
         <span id="banner-meta" class="banner-meta">· Last confirmed 14:32</span>
@@ -156,6 +169,19 @@
         </div>
       </aside>
     </main>
+  </div>
+
+  <div id="utility-drawer-root" class="utility-backdrop" hidden>
+    <section id="utility-drawer" class="utility-drawer" role="dialog" aria-modal="true" aria-labelledby="utility-title" tabindex="-1">
+      <header class="utility-drawer-header">
+        <div>
+          <p id="utility-kicker" class="utility-kicker">Coordinator utility</p>
+          <h2 id="utility-title" class="utility-title">Utility</h2>
+        </div>
+        <button id="utility-close" class="utility-close" type="button" aria-label="Close utility drawer">Close</button>
+      </header>
+      <div id="utility-content" class="utility-content"></div>
+    </section>
   </div>
 
   <!-- Popover layer: pickers, previews, menus -->

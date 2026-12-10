@@ -206,7 +206,9 @@ public sealed class M4BridgeCore : IDisposable
                     }
 
                 default:
-                    if (TryGetOperation(type) is { } operation)
+                    if (UtilityCommands.IsSupported(type))
+                        await HandleUtilityAsync(payload, type, sentAt, session, cancellationToken);
+                    else if (TryGetOperation(type) is { } operation)
                         await HandleM4Async(payload, operation, sentAt, session, cancellationToken);
                     else if (IsCurrent(session, cancellationToken))
                         Ack(new { type = "error-ack", detail = "Unknown message type '" + type + "'." }, session);
@@ -222,6 +224,65 @@ public sealed class M4BridgeCore : IDisposable
             if (IsCurrent(session, cancellationToken))
                 Ack(new { type = "error-ack", detail = error.GetType().Name + ": " + error.Message }, session);
         }
+    }
+
+    private async Task HandleUtilityAsync(JsonElement payload, string operation, DateTimeOffset sentAt,
+        Guid session, CancellationToken cancellationToken)
+    {
+        var requestId = TryGetGuid(payload, "requestId");
+        if (requestId == null)
+        {
+            Ack(new { type = "utility-ack", operation, requestId = (Guid?)null, bridgeSession = SessionId,
+                success = false, status = "invalid_request", reasonCode = "invalid_request_id" }, session);
+            return;
+        }
+
+        var claimedSession = TryGetGuid(payload, "bridgeSession");
+        if (claimedSession != session || claimedSession != SessionId)
+        {
+            Ack(new { type = "utility-ack", operation, requestId, bridgeSession = SessionId,
+                success = false, status = "stale_session", reasonCode = "bridge_session_mismatch" }, session);
+            return;
+        }
+
+        var allowed = new HashSet<string>(["type", "requestId", "bridgeSession", "arguments", "sentAt"], StringComparer.Ordinal);
+        if (payload.EnumerateObject().Any(property => !allowed.Contains(property.Name)))
+        {
+            Ack(new { type = "utility-ack", operation, requestId, bridgeSession = SessionId,
+                success = false, status = "invalid_request", reasonCode = "unexpected_argument",
+                reason = "Utility message contains an unknown top-level argument." }, session);
+            return;
+        }
+
+        Command command;
+        try
+        {
+            command = UtilityCommands.Build(operation, payload, requestId.Value);
+        }
+        catch (UtilityCommands.InvalidUtilityRequestException error)
+        {
+            Ack(new { type = "utility-ack", operation, requestId, bridgeSession = SessionId,
+                success = false, status = "invalid_request", reasonCode = error.Code, reason = error.Message }, session);
+            return;
+        }
+
+        Reply reply;
+        try
+        {
+            reply = await FixtureClient.SendAsync(_pipeName, command, cancellationToken);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or TimeoutException)
+        {
+            if (!IsCurrent(session, cancellationToken)) return;
+            Ack(new { type = "utility-ack", operation, requestId, bridgeSession = SessionId,
+                success = false, status = "unavailable", reasonCode = "coordinator_unavailable",
+                reason = "The Coordinator did not return this utility result." }, session);
+            return;
+        }
+
+        if (!IsCurrent(session, cancellationToken)) return;
+        Ack(new { type = "utility-ack", operation, requestId, bridgeSession = SessionId,
+            success = true, status = "ok", reply, sentAt = ReadSentAt(payload, sentAt) }, session);
     }
 
     private async Task HandleM4Async(JsonElement payload, string operation, DateTimeOffset sentAt,
