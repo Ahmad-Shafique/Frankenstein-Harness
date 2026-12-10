@@ -103,3 +103,29 @@ jobs:
           $evidence = Join-Path $env:RUNNER_TEMP 'frankenstein-harness-package'
           New-Item -ItemType Directory -Force $evidence | Out-Null
           ./eng/package.ps1 -Evidence $evidence
+
+  linux-package-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.300
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.18.0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Linux desktop and packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb desktop-file-utils libgtk-3-0 libnss3 libasound2t64
+      - name: Build Linux packages (.tar.gz and .deb)
+        run: |
+          EVIDENCE="${RUNNER_TEMP}/linux-pkg"
+          bash eng/package-linux-app.sh --evidence-dir "$EVIDENCE" --deb
+      - name: Run relocated Linux package smoke under Xvfb
+        run: |
+          ARCHIVE=$(find "${RUNNER_TEMP}/linux-pkg" -maxdepth 1 -name 'FrankensteinHarness-*-linux-x64.tar.gz' | head -n 1)
+          xvfb-run -a bash eng/test-linux-package.sh --archive "$ARCHIVE"
