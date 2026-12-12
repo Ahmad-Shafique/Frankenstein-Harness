@@ -36,15 +36,16 @@ Append-only log of user-facing capabilities and remediation waves (R2).
 
 | Wave | Date | Capability added for end user | Type (Capability / Remediation) | Proof |
 |---|---|---|---|---|
-| W1 (M4 baseline) | Pre-W2 | Review inbox flow with a live Codex route; Android companion emulator install and cold launch | Capability | [`MILESTONE-4.md`](MILESTONE-4.md), [`N1/02`](evidence/milestone-4/N1/02/attempt-1.md) |
+| W1 (M4 baseline) | Pre-W2 | Review inbox scaffold; Android companion emulator install and cold launch | Capability | [`MILESTONE-4.md`](MILESTONE-4.md), [`N1/02`](evidence/milestone-4/N1/02/attempt-1.md) |
 | W2 | 2026-12-09 | Remediation — no new user surface; protects inbox responsiveness and CI signal | Remediation | [`W2.md`](demo/W2.md), [`af07`](evidence/milestone-4/COORDINATOR/wave2/af07.md), [`af16`](evidence/milestone-4/COORDINATOR/wave2/af16.md), [`af21`](evidence/milestone-4/COORDINATOR/wave2/af21.md), [`af23`](evidence/milestone-4/COORDINATOR/wave2/af23.md) |
 | W3 | 2026-12-10 | The review loop runs end to end on Linux without a Windows machine — thread, stream, settle, undo | Enabler | [`W3.md`](demo/W3.md), [`LX-01`](evidence/milestone-5/LX-01.md), [`LX-02`](evidence/milestone-5/LX-02.md) |
 | W4 | 2026-12-10 | An installable Linux desktop: the same nine panels as Windows, tray-resident, from a reproducible package | Capability | [`W4.md`](demo/W4.md), [`LX-03`](evidence/milestone-5/LX-03.md), [`LX-04`](evidence/milestone-5/LX-04.md), [`LX-05`](evidence/milestone-5/LX-05.md) |
 
 ## Demoable today
 
-- The review inbox flow with a live Codex route (route matrix: Codex proven;
-  DeepSeek and Kimi partial; Claude and ZCode blocked on accounts).
+- The Linux review loop (thread, stream, settle, undo) through the local
+  Coordinator — [`W3.md`](demo/W3.md). A live Codex route through review is not
+  claimed before S10.
 - Android companion on an API 36 emulator: install plus two cold launches
   (signed receipt `N1/02`).
 - The wave 2 remediation baseline: journal growth flat, tests that name failures,
@@ -63,7 +64,7 @@ suites plus static package and demo guards (`eng/verify-linux.sh` /
 Packaged Windows desktop startup and native accessibility (`M4-05`, `M4-12`); a
 physical phone on cellular (`M4-12`, `M4-15`, `M4-20`); identity, relay and FCM push
 (`M4-13`, `M4-15`, `M4-19`); Claude sign-in (`M4-07`); ZCode pairing (`M4-10`); Kimi
-acting as controller (`M4-09`). These remain blocked on a mix of **remaining code
+acting as controller (`M4-09`); and the live Codex review route pending S10. These remain blocked on a mix of **remaining code
 gaps** tracked in [`AUDIT-FINDINGS.md`](AUDIT-FINDINGS.md) — specifically `AF-01`
 (local provider stub in `M4LocalTurnProvider`, missing `decision.resolve` / live
 Stop wiring, and no unmocked desktop → bridge → coordinator E2E test) and `AF-10`
