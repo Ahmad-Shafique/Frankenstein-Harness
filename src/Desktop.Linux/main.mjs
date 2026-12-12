@@ -135,7 +135,6 @@ async function runCliOrApp() {
     dialog,
     ipcMain,
     nativeTheme,
-    session,
   } = await import("electron");
 
   if (!parsed.demoMode && !parsed.windowSmoke) {
@@ -185,15 +184,13 @@ async function runCliOrApp() {
 
     const allowedOrigin = new URL(host.url).origin;
 
-    // Prevent LoopbackWebHost's injected /__m4_shim.js from opening a duplicate WebSocket;
-    // preload.cjs provides window.chrome.webview backed by our authenticated main-process socket.
-    session.defaultSession.webRequest.onBeforeRequest(
-      { urls: [`${allowedOrigin}/__m4_shim.js`] },
-      (_details, callback) => callback({ cancel: true }),
-    );
-
-    const wsUrl = `${allowedOrigin.replace(/^http:/, "ws:")}/__m4_ws?token=${host.token}`;
-    bridgeSocket = new WebSocket(wsUrl, { headers: { Origin: allowedOrigin } });
+    const wsUrl = `${allowedOrigin.replace(/^http:/, "ws:")}/__m4_ws`;
+    bridgeSocket = new WebSocket(wsUrl, {
+      headers: {
+        Authorization: `Bearer ${host.token}`,
+        Origin: allowedOrigin,
+      },
+    });
 
     const sendToBridge = (payload) => {
       const frame = typeof payload === "string" ? payload : JSON.stringify(payload);
