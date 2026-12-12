@@ -244,11 +244,45 @@ run_linux_host_tests() {
   git -C "$ROOT" ls-files -z -- src tests/m4/linux-host integrations/t3/desktop-ui \
     eng/start-linux-package.sh eng/resolve-dotnet.sh Directory.Build.props global.json |
     tar --null -T - -cf - | tar -C "$test_root" -xf -
+  mkdir -p "$test_root/integrations/t3/drivers/codex" "$test_root/tests/m4/linux-host"
+  cp -a "$ROOT/integrations/t3/drivers/codex/." "$test_root/integrations/t3/drivers/codex/"
+  cp "$ROOT/src/Coordinator/M4/LocalGateway/M4CodexDriverBackend.cs" \
+    "$test_root/src/Coordinator/M4/LocalGateway/M4CodexDriverBackend.cs"
+  cp "$ROOT/tests/m4/linux-host/codex-vertical-e2e.test.mjs" \
+    "$test_root/tests/m4/linux-host/codex-vertical-e2e.test.mjs"
   cp -a "$coordinator_output/." "$staged_coordinator/"
   cp -a "$linux_host_output/." "$staged_linux_host/"
   diff -qr "$ROOT/tests/m4/linux-host" "$test_root/tests/m4/linux-host" >/dev/null
   diff -qr "$ROOT/integrations/t3/desktop-ui" "$test_root/integrations/t3/desktop-ui" >/dev/null
-  (cd "$test_root" && node --test --experimental-test-isolation=none tests/m4/linux-host/)
+  # Keep the no-harness assertions deterministic on developer machines that
+  # happen to have Codex installed; the explicit offline journey opts in with
+  # --codex-offline-stub, while its guard still verifies Unavailable/no fallback.
+  local stub_out
+  if ! stub_out=$(cd "$test_root" && CODEX_EXE="$test_root/.no-codex-for-tests" FH_CODEX_OFFLINE_STUB=1 \
+      node --test --experimental-test-isolation=none tests/m4/linux-host/ 2>&1); then
+    printf '%s\n' "$stub_out"
+    return 1
+  fi
+  printf '%s\n' "$stub_out"
+  grep -q 'Restart resume: thread/resume' <<<"$stub_out" || {
+    echo 'FAIL codex-vertical-journey did not execute its restart assertion' >&2
+    return 1
+  }
+  # Run the same file with the stub absent and no codex binary reachable, so the
+  # substitution guard really executes instead of being skipped: the codex route
+  # must publish codex_binary_not_found and local_stub must never appear.
+  local guard_out
+  if ! guard_out=$(cd "$test_root" && env -u FH_CODEX_OFFLINE_STUB CODEX_EXE="$test_root/.no-codex-for-tests" \
+      node --test --experimental-test-isolation=none tests/m4/linux-host/codex-vertical-e2e.test.mjs 2>&1); then
+    printf '%s\n' "$guard_out"
+    return 1
+  fi
+  printf '%s\n' "$guard_out"
+  # A skip is not a pass: the guard test itself must have run.
+  grep -q 'Substitution guard: codex.available=false; reason=codex_binary_not_found; local_stub=absent' <<<"$guard_out" || {
+    echo 'FAIL codex-vertical-guard did not execute its substitution assertion' >&2
+    return 1
+  }
 }
 
 run_xunit() {  # name, project, filter, minimum executed cases, discovered suite ID

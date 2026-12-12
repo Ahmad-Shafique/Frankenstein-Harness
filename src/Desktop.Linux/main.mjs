@@ -374,6 +374,15 @@ async function runCliOrApp() {
       }));
     });
 
+    ipcMain.handle("fh:pick-workspace-dir", async () => {
+      if (!mainWindow) return null;
+      const result = await dialog.showOpenDialog(mainWindow, {
+        title: "Select Git Workspace",
+        properties: ["openDirectory"],
+      });
+      return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0];
+    });
+
     mainWindow = new BrowserWindow({
       width: 1440,
       height: 860,

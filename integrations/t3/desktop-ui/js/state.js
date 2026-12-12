@@ -203,6 +203,10 @@ export function createLocalWorld() {
     threadsById: new Map(),
     localMode: true,
     route: null,
+    routes: [],
+    selectedRouteId: null,
+    selectedModelId: null,
+    workspacePath: null,
     host: null,
     localDraft: "",
   };
@@ -213,12 +217,41 @@ export function localThreadKey(threadKey) {
 }
 
 function localLifecycle(projection) {
+  if (projection?.activeWorkRunning === true &&
+      !["approval_needed", "question", "recovery_decision"].includes(projection?.attentionReason)) return "working";
   if (projection?.group === "needs_attention") return "attention";
   if (projection?.group === "settled") return "settled";
   return "working";
 }
 
-function applyLocalHostAndRoute(store, host, route) {
+function applyLocalHostAndRoute(store, host, route, reply = {}) {
+  if (Array.isArray(reply.routes)) {
+    store.routes = reply.routes;
+    for (const capability of reply.routes) {
+      const harnessKind = capability.id === "deepseek_harness" ? "deepseek_acp"
+        : capability.id === "local_stub" ? "local_stub" : "codex";
+      const harnessInstanceId = capability.id === "codex" ? "m4-codex-native"
+        : capability.id === "local_stub" ? "m4-local-deterministic" : `m4-route-${capability.id}`;
+      store.instances.set(harnessInstanceId, {
+        harnessInstanceId,
+        harnessKind,
+        displayName: capability.label,
+        bridgeStatus: capability.available ? "ready" : "unavailable",
+        available: capability.available,
+        unavailableReason: capability.reason ?? null,
+        models: (capability.models ?? []).map((model) => ({
+          modelId: model.modelId, displayName: model.displayName, availability: model.availability,
+          unavailableReason: model.unavailableReason, isDefault: model.isDefault,
+          supportsNextTurnSwitch: model.supportsNextTurnSwitch, requiresFreshSession: model.requiresFreshSession,
+        })),
+      });
+    }
+    if (!store.selectedRouteId || !reply.routes.some((item) => item.id === store.selectedRouteId))
+      store.selectedRouteId = reply.routes.find((item) => item.available)?.id ?? null;
+    const selected = reply.routes.find((item) => item.id === store.selectedRouteId);
+    store.selectedModelId ??= selected?.models?.find((model) => model.isDefault)?.modelId ?? selected?.models?.[0]?.modelId ?? null;
+  }
+  if (typeof reply.workspacePath === "string") store.workspacePath = reply.workspacePath;
   if (host) {
     const mappedHost = {
       environmentId: host.environmentId,
@@ -228,7 +261,7 @@ function applyLocalHostAndRoute(store, host, route) {
       connectionStatus: host.connectionStatus,
       isCurrentDevice: host.isCurrentDevice,
       lastSeenAt: host.lastConfirmedAt,
-      workspaceName: host.workspaceName ?? null,
+      workspaceName: host.workspaceName ?? (store.workspacePath ? store.workspacePath.split(/[\\/]/).filter(Boolean).at(-1) : null),
     };
     store.host = mappedHost;
     store.hosts.set(host.environmentId, mappedHost);
@@ -236,6 +269,7 @@ function applyLocalHostAndRoute(store, host, route) {
   }
   if (route) {
     store.route = route;
+    const existing = store.instances.get(route.harnessInstanceId);
     store.instances.set(route.harnessInstanceId, {
       harnessInstanceId: route.harnessInstanceId,
       environmentId: host?.environmentId ?? store.host?.environmentId,
@@ -244,7 +278,7 @@ function applyLocalHostAndRoute(store, host, route) {
       accountAlias: route.accountAlias,
       bridgeStatus: "ready",
       capabilities: (route.capabilities ?? []).map((capability) => ({ capability, status: "available" })),
-      models: [{
+      models: existing?.models?.length ? existing.models : [{
         modelId: route.modelId,
         displayName: route.modelDisplayName,
         availability: "available",
@@ -268,6 +302,7 @@ function localThreadFromRow(store, row, previous = null) {
   thread.threadKey = row.threadKey;
   thread.title = row.title;
   thread.workspacePath = row.workspacePath;
+  thread.worktreePath = row.worktreePath ?? row.workspacePath;
   thread.segment = row.activeSegment ?? null;
   thread.harnessInstanceId = row.activeSegment?.harnessInstanceId ?? instance?.harnessInstanceId;
   thread.instance = instance;
@@ -286,7 +321,7 @@ function localThreadFromRow(store, row, previous = null) {
 }
 
 export function applyLocalList(store, reply) {
-  applyLocalHostAndRoute(store, reply?.host, reply?.route);
+  applyLocalHostAndRoute(store, reply?.host, reply?.route, reply);
   const sidebar = reply?.sidebar;
   if (!sidebar) return;
   const prior = store.threadsById;
@@ -377,7 +412,7 @@ function applyLocalEvent(thread, event) {
 
 export function applyLocalSnapshot(store, snapshot, reply = {}) {
   if (!snapshot?.threadKey) return null;
-  applyLocalHostAndRoute(store, reply.host, reply.route);
+  applyLocalHostAndRoute(store, reply.host, reply.route, reply);
   const key = localThreadKey(snapshot.threadKey);
   const existing = store.threadsById.get(key);
   const thread = existing ?? {
@@ -388,6 +423,7 @@ export function applyLocalSnapshot(store, snapshot, reply = {}) {
   thread.threadKey = snapshot.threadKey;
   thread.title = snapshot.title;
   thread.workspacePath = snapshot.workspacePath;
+  thread.worktreePath = snapshot.worktreePath ?? snapshot.workspacePath;
   thread.segment = snapshot.activeSegment;
   thread.harnessInstanceId = snapshot.activeSegment?.harnessInstanceId ?? store.route?.harnessInstanceId;
   thread.instance = store.instances.get(thread.harnessInstanceId) ?? [...store.instances.values()][0] ?? null;
@@ -416,7 +452,8 @@ export function applyLocalSnapshot(store, snapshot, reply = {}) {
       nativeTurnId: completion.nativeTurnId,
       heading: "The local response is ready.",
       summary: completion.summary,
-      changedFiles: completion.changedFiles ?? [],
+      changedFiles: snapshot.changedFiles ?? completion.changedFiles ?? [],
+      unifiedDiff: snapshot.unifiedDiff ?? completion.unifiedDiff ?? null,
     };
   }
   if (snapshot.pendingDecision) {
@@ -442,6 +479,11 @@ export function applyLocalPollPage(store, page) {
     if (event.eventKind === "root_completed" && event.nativeTurnId === page.nativeTurnId) terminalApplied = true;
   }
   thread.cursor = Math.max(thread.cursor ?? 0, page.nextCursor ?? 0);
+  if (page.changedFiles || page.unifiedDiff != null) {
+    thread.completion ??= { completionId: null, nativeTurnId: page.nativeTurnId, heading: "The local response is ready.", summary: "", changedFiles: [] };
+    thread.completion.changedFiles = page.changedFiles ?? thread.completion.changedFiles ?? [];
+    thread.completion.unifiedDiff = page.unifiedDiff ?? thread.completion.unifiedDiff ?? null;
+  }
   if (terminalApplied) applyLocalProjection(thread, page.projection);
   return thread;
 }

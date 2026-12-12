@@ -29,9 +29,12 @@ ipcRenderer.on("fh:webview-message", (_event, data) => {
 
 contextBridge.exposeInMainWorld("chrome", Object.freeze({ webview }));
 
-contextBridge.exposeInMainWorld(
-  "fhDesktop",
-  Object.freeze({
-    pickMarkdownSkill: () => ipcRenderer.invoke("fh:pick-markdown-skill"),
-  }),
-);
+const desktopApi = {
+  pickMarkdownSkill: () => ipcRenderer.invoke("fh:pick-markdown-skill"),
+};
+Object.defineProperty(desktopApi, "pickWorkspaceDir", {
+  value: () => ipcRenderer.invoke("fh:pick-workspace-dir"),
+  enumerable: false,
+});
+
+contextBridge.exposeInMainWorld("fhDesktop", Object.freeze(desktopApi));

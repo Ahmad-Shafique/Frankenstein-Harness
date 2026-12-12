@@ -19,15 +19,16 @@ if (args is ["f10-local-target", var targetEvidence, var targetPort] && int.TryP
 
 if (args.Length >= 3 && args[0] == "serve")
 {
-    if (!TryReadServeOptions(args.Skip(3).ToArray(), out var steeringTest, out var assistanceCdp, out var enableLocalStub))
+    if (!TryReadServeOptions(args.Skip(3).ToArray(), out var steeringTest, out var assistanceCdp,
+            out var enableLocalStub, out var codexOfflineStub))
     {
-        Console.Error.WriteLine("Use serve <directory> <pipe> [--steering-test] [--assistance-cdp <loopback-url>] [--enable-local-stub].");
+        Console.Error.WriteLine("Use serve <directory> <pipe> [--steering-test] [--assistance-cdp <loopback-url>] [--enable-local-stub | --codex-offline-stub].");
         return 2;
     }
     CoordinatorProcessLifetime.Bind();
     IM4TurnBackend localTurnBackend = enableLocalStub
         ? new M4StubTurnBackend()
-        : new M4UnavailableTurnBackend();
+        : await M4CodexDriverBackend.CreateAsync(args[1], codexOfflineStub);
     return await FixtureServer.RunAsync(args[1], args[2], steeringTest: steeringTest,
         assistanceCdp: assistanceCdp, enableM4LocalGateway: true, localTurnBackend: localTurnBackend);
 }
@@ -135,11 +136,13 @@ static bool IsCsvHoldOption(string option) => option is
     "--hold-after-import-ref" or "--hold-import-first" or "--hold-before-ref" or "--hold-after-ref" or
     "--approve-draft" or "--hold-child-process" or "--budget-fixture" or "--worker-limit-fixture";
 
-static bool TryReadServeOptions(string[] options, out bool steeringTest, out string? assistanceCdp, out bool enableLocalStub)
+static bool TryReadServeOptions(string[] options, out bool steeringTest, out string? assistanceCdp,
+    out bool enableLocalStub, out bool codexOfflineStub)
 {
     steeringTest = false;
     assistanceCdp = null;
     enableLocalStub = false;
+    codexOfflineStub = false;
     for (var index = 0; index < options.Length; index++)
     {
         switch (options[index])
@@ -150,6 +153,9 @@ static bool TryReadServeOptions(string[] options, out bool steeringTest, out str
             case "--enable-local-stub" when !enableLocalStub:
                 enableLocalStub = true;
                 break;
+            case "--codex-offline-stub" when !codexOfflineStub:
+                codexOfflineStub = true;
+                break;
             case "--assistance-cdp" when assistanceCdp == null && index + 1 < options.Length:
                 assistanceCdp = options[++index];
                 if (!Uri.TryCreate(assistanceCdp, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttp)
@@ -159,5 +165,5 @@ static bool TryReadServeOptions(string[] options, out bool steeringTest, out str
                 return false;
         }
     }
-    return true;
+    return !(enableLocalStub && codexOfflineStub);
 }

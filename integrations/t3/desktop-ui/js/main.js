@@ -299,6 +299,13 @@ async function requestLocalRead(operation, payload = {}) {
 
 async function applyLiveMutation(operation, payload, result) {
   if (!store?.localMode) return;
+  if (operation === "workspace.select") {
+    store.workspacePath = result.workspacePath;
+    if (store.host) store.host.workspaceName = result.workspacePath?.split(/[\\/]/).filter(Boolean).at(-1) ?? null;
+    renderAll();
+    toast(`Workspace selected: ${result.workspacePath}`);
+    return;
+  }
   if (operation === "thread.create") {
     const thread = applyLocalSnapshot(store, result.snapshot, result);
     if (thread) {
@@ -356,11 +363,14 @@ async function applyLiveMutation(operation, payload, result) {
     announceProjectionTransition(thread.title, result.projection);
   } else if (operation === "turn.interrupt") {
     if (thread.activeNativeTurnId === payload.nativeTurnId) thread.activeNativeTurnId = null;
+    thread.activeWorkRunning = false;
+    thread.reason = "Stopped";
+    if (!thread.messages.some((message) => message.kind === "note" && message.text === "Stopped"))
+      thread.messages.push({ kind: "note", text: "Stopped" });
     if (!result.projection) {
       thread.lifecycle = "attention";
       thread.attentionReason = "decision";
       thread.pendingDecision = null;
-      thread.reason = "Stopped";
     }
     renderAll();
     toast(result.reason ?? result.receipt?.reasonDetail ?? "Stop acknowledged by the local host.");
@@ -421,7 +431,10 @@ async function createLocalThread() {
   }
   const pending = { id: localRequestId(), promise: null };
   pendingCreate = pending;
-  pending.promise = runLocalMutation("thread.create", {}, pending.id)
+  pending.promise = runLocalMutation("thread.create", {
+    routeId: store.selectedRouteId ?? undefined,
+    modelId: store.selectedModelId ?? undefined,
+  }, pending.id)
     .then((result) => {
       if (pendingCreate === pending) pendingCreate = null;
       return result;
@@ -500,6 +513,12 @@ async function startLocalPolling(key, nativeTurnId, afterSequence) {
 }
 
 async function refreshLocalWorld({ restore = false } = {}) {
+  // Routes are a first-class live capability response, not inferred from a fixture.
+  void gatewayClient.request("routes.list").then((routes) => {
+    if (!store?.localMode) return;
+    applyLocalList(store, routes);
+    renderAll();
+  }).catch(() => {});
   const result = await requestLocalRead("thread.list");
   const selectedKey = store.selectedKey;
   applyLocalList(store, result);
@@ -1113,9 +1132,13 @@ function updateHeaderChips(thread) {
   const instance = thread?.instance ?? (store.localMode
     ? [...store.instances.values()][0]
     : store.instances.get("inst-codex-studio"));
-  const model = instance?.models?.find((m) => m.modelId === (thread?.modelId ?? instance?.models?.find((m) => m.isDefault)?.modelId));
+  const selectedCapability = store.localMode ? store.routes?.find((route) => route.id === store.selectedRouteId) : null;
+  const selectedModel = selectedCapability?.models?.find((item) => item.modelId === (store.selectedModelId ?? thread?.modelId))
+    ?? selectedCapability?.models?.find((item) => item.isDefault) ?? selectedCapability?.models?.[0];
+  const model = store.localMode ? selectedModel
+    : instance?.models?.find((m) => m.modelId === (thread?.modelId ?? instance?.models?.find((m) => m.isDefault)?.modelId));
   const displayName = store.localMode
-    ? (store.route?.displayName ?? instance?.displayName ?? "Unavailable")
+    ? (selectedCapability?.label ?? store.route?.displayName ?? instance?.displayName ?? "Unavailable")
     : harnessName(instance?.harnessKind ?? "codex");
   els.harnessLabel.textContent = displayName;
   els.modelLabel.textContent = model?.displayName ?? "—";
@@ -1123,13 +1146,13 @@ function updateHeaderChips(thread) {
   els.modelPicker.setAttribute(
     "aria-label",
     `Model: ${model?.displayName ?? "unknown"}${model?.availability === "unavailable" ? ", unavailable" : ""}, change model`);
-  els.harnessPicker.disabled = store.localMode;
-  els.modelPicker.disabled = store.localMode;
+  els.harnessPicker.disabled = store.localMode ? !store.routes?.length : false;
+  els.modelPicker.disabled = store.localMode ? !selectedCapability?.available || !selectedCapability?.models?.length : false;
 }
 
 function updateWorkspaceSwitcher(thread) {
   const workspaceName = store.localMode
-    ? (thread?.host?.workspaceName ?? store.host?.workspaceName ?? "No workspace selected")
+    ? (store.workspacePath?.split(/[\\/]/).filter(Boolean).at(-1) ?? thread?.host?.workspaceName ?? store.host?.workspaceName ?? "No workspace selected")
     : "Acme Studio";
   els.workspaceName.textContent = workspaceName;
   els.workspaceSwitcher.setAttribute("aria-label", `Workspace: ${workspaceName}${store.localMode ? "" : ", switch workspace"}`);
@@ -1299,7 +1322,11 @@ async function sendLocalDraft(text) {
     return;
   }
   thread.draft = text;
-  await runLocalMutation("turn.send", { threadKey: thread.threadKey, prompt: text });
+  await runLocalMutation("turn.send", {
+    threadKey: thread.threadKey, prompt: text,
+    routeId: store.selectedRouteId ?? undefined,
+    modelId: store.selectedModelId ?? thread.modelId ?? undefined,
+  });
 }
 
 els.stopBtn.addEventListener("click", () => {
@@ -1444,10 +1471,44 @@ function openMenu(anchor, title, items) {
 /* ---- model picker: search, one checkmark, plain-language reasons (§4) ---- */
 
 els.modelPicker.addEventListener("click", () => {
+  if (store.localMode) {
+    openLiveModelPicker();
+    return;
+  }
   const thread = store.threadsById.get(store.selectedKey);
   const instance = thread?.instance ?? store.instances.get("inst-codex-studio");
   openModelPicker(instance, thread);
 });
+
+function openLiveModelPicker() {
+  const route = store.routes?.find((item) => item.id === store.selectedRouteId);
+  if (!route?.available) { toast(route?.reason ?? "No available harness route."); return; }
+  const popover = openPopover(els.modelPicker, (pop) => {
+    const head = document.createElement("div"); head.className = "popover-head";
+    const title = document.createElement("div"); title.className = "popover-title"; title.textContent = `Models · ${route.label}`;
+    head.appendChild(title); pop.appendChild(head);
+    const list = document.createElement("ul"); list.className = "model-list"; list.setAttribute("role", "listbox");
+    for (const model of route.models ?? []) {
+      const row = document.createElement("button"); row.type = "button"; row.className = "model-row";
+      row.dataset.modelId = model.modelId;
+      const active = model.modelId === (store.selectedModelId ?? route.models.find((item) => item.isDefault)?.modelId);
+      if (active) row.classList.add("selected");
+      const name = document.createElement("span"); name.className = "model-name"; name.textContent = model.displayName;
+      const id = document.createElement("span"); id.className = "model-id"; id.textContent = model.modelId; name.appendChild(id);
+      row.appendChild(name);
+      if (model.availability === "unavailable") {
+        const reason = document.createElement("span"); reason.className = "model-reason"; reason.textContent = model.unavailableReason ?? "unavailable"; row.appendChild(reason);
+      }
+      row.addEventListener("click", () => {
+        if (model.availability === "unavailable") { toast(model.unavailableReason ?? `${model.displayName} is unavailable.`); return; }
+        store.selectedModelId = model.modelId; closePopover(); renderAll();
+      });
+      const li = document.createElement("li"); li.appendChild(row); list.appendChild(li);
+    }
+    pop.appendChild(list);
+  });
+  popover.querySelector(".model-row")?.focus();
+}
 
 function openModelPicker(instance, thread) {
   let query = "";
@@ -1631,6 +1692,10 @@ function openSwitchPreview(selection, thread) {
 /* ---- harness picker: same preview semantics, instance list ---- */
 
 els.harnessPicker.addEventListener("click", () => {
+  if (store.localMode) {
+    openLiveHarnessPicker();
+    return;
+  }
   const thread = store.threadsById.get(store.selectedKey);
   openPopover(els.harnessPicker, (pop) => {
     const head = document.createElement("div");
@@ -1675,6 +1740,38 @@ els.harnessPicker.addEventListener("click", () => {
     list.querySelector(".model-row")?.focus();
   });
 });
+
+function openLiveHarnessPicker() {
+  openPopover(els.harnessPicker, (pop) => {
+    const head = document.createElement("div"); head.className = "popover-head";
+    const title = document.createElement("div"); title.className = "popover-title"; title.textContent = "Harness routes";
+    head.appendChild(title); pop.appendChild(head);
+    const list = document.createElement("ul"); list.className = "model-list"; list.setAttribute("role", "listbox");
+    for (const route of store.routes ?? []) {
+      const row = document.createElement("button"); row.type = "button"; row.className = "model-row";
+      row.dataset.routeId = route.id;
+      const selected = route.id === store.selectedRouteId;
+      if (selected) row.classList.add("selected");
+      const name = document.createElement("span"); name.className = "model-name"; name.textContent = route.label;
+      const id = document.createElement("span"); id.className = "model-id"; id.textContent = route.id; name.appendChild(id);
+      row.appendChild(name);
+      if (!route.available) {
+        const reason = document.createElement("span"); reason.className = "model-reason"; reason.textContent = route.reason ?? "unavailable"; row.appendChild(reason);
+        row.setAttribute("aria-disabled", "true");
+      }
+      row.setAttribute("aria-label", `${route.label}${route.available ? "" : `, unavailable: ${route.reason}`}`);
+      row.addEventListener("click", () => {
+        if (!route.available) { closePopover(); toast(route.reason ?? `${route.label} is unavailable.`); return; }
+        store.selectedRouteId = route.id;
+        store.selectedModelId = route.models?.find((model) => model.isDefault)?.modelId ?? route.models?.[0]?.modelId ?? null;
+        closePopover(); renderAll();
+      });
+      const li = document.createElement("li"); li.appendChild(row); list.appendChild(li);
+    }
+    pop.appendChild(list);
+    list.querySelector(".model-row.selected")?.focus();
+  });
+}
 
 /* ============================ drawer ============================ */
 
@@ -1805,6 +1902,25 @@ function drawerContent(name, thread) {
         code.className = "code";
         code.textContent = line.text;
         row.append(ln, sign, code);
+        diff.appendChild(row);
+      }
+      frag.appendChild(diff);
+    }
+    if (liveMode && thread?.completion?.unifiedDiff) {
+      const diff = document.createElement("div");
+      diff.className = "diff";
+      diff.setAttribute("role", "group");
+      diff.setAttribute("aria-label", "Unified diff from Git worktree");
+      for (const line of thread.completion.unifiedDiff.split(/\r?\n/)) {
+        if (line === "") continue;
+        const row = document.createElement("div");
+        const added = line.startsWith("+") && !line.startsWith("+++");
+        const deleted = line.startsWith("-") && !line.startsWith("---");
+        row.className = `diff-line ${added ? "add" : deleted ? "del" : "ctx"}`;
+        const number = document.createElement("span"); number.className = "ln"; number.textContent = "";
+        const sign = document.createElement("span"); sign.className = "sign"; sign.textContent = line.slice(0, 1);
+        const code = document.createElement("span"); code.className = "code"; code.textContent = line.slice(1);
+        row.append(number, sign, code);
         diff.appendChild(row);
       }
       frag.appendChild(diff);
@@ -2131,7 +2247,20 @@ function newThread() {
 }
 
 $("new-thread").addEventListener("click", newThread);
-$("workspace-switcher").addEventListener("click", () => toast("Single workspace in the fixture client"));
+$("workspace-switcher").addEventListener("click", async () => {
+  if (!store?.localMode) { toast("Single workspace in the fixture client"); return; }
+  if (typeof window.fhDesktop?.pickWorkspaceDir !== "function") {
+    toast("Workspace picker is unavailable in this desktop host.");
+    return;
+  }
+  try {
+    const workspacePath = await window.fhDesktop.pickWorkspaceDir();
+    if (!workspacePath) return;
+    await runLocalMutation("workspace.select", { workspacePath });
+  } catch (error) {
+    toast(error.result?.reason ?? error.message ?? "Workspace selection failed.");
+  }
+});
 
 /* ============================ render all ============================ */
 
