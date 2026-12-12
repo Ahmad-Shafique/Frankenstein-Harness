@@ -4,6 +4,15 @@ This is the compact state recorded after wave 2 — gates `d97149e`, providers `
 
 What that wave bought, with numbers and limits: [`demo/W2.md`](demo/W2.md). What M4 is for: [`PRODUCT.md`](PRODUCT.md).
 
+## Alpha scope (`D14`, 12 Dec 2026)
+
+The owner narrowed the shipped product to a **local Linux desktop alpha**; Windows follows the owner's
+acceptance of it, Android after Windows. The work is inventoried in
+[`audit/ALPHA-REGISTER.md`](audit/ALPHA-REGISTER.md) (`AA-01`–`AA-16`) against the joint cross-family audit
+[`audit/AUDIT-2026-12-12-JOINT.md`](audit/AUDIT-2026-12-12-JOINT.md) and its two-round debate in
+[`audit/debate-2026-12-12/`](audit/debate-2026-12-12/). `MILESTONE-4.md` rows `M4-12`–`M4-20` stay open and
+deferred; they are not the alpha gate.
+
 ## Linux parity (`51279dc`, 10 Dec 2026)
 
 Five slices landed behind [`demo/W3.md`](demo/W3.md) and [`demo/W4.md`](demo/W4.md): the extracted `M4Bridge` and a loopback host,
