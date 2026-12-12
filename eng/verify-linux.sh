@@ -94,9 +94,29 @@ done
 declare -A REQUIRED=(
   [default]=251 [m4-contracts]=502 [m4-threads]=57 [m4-reading]=36 [m4-environments]=77
 )
+EXECUTED_SUITES=()
+PENDING_SUITES=()
 
-run_xunit() {  # name, project, filter, minimum executed cases
-  local name=$1 project=$2 filter=$3 minimum=$4
+record_executed() {
+  local suite=$1 existing
+  for existing in "${EXECUTED_SUITES[@]}"; do
+    [ "$existing" = "$suite" ] && return 0
+  done
+  EXECUTED_SUITES+=("$suite")
+}
+
+record_pending() {
+  local marker=$1 reason=$2 existing
+  for existing in "${PENDING_SUITES[@]}"; do
+    [ "$existing" = "$marker" ] && return 0
+  done
+  PENDING_SUITES+=("$marker")
+  printf '%s reason=%s\n' "$marker" "$reason"
+}
+
+run_xunit() {  # name, project, filter, minimum executed cases, discovered suite ID
+  local name=$1 project=$2 filter=$3 minimum=$4 suite_id=$5
+  record_executed "$suite_id"
   local trx_dir="$TRX_ROOT/$name" out rc trx_out executed
   mkdir -p -- "$trx_dir"
   if out=$(env TMPDIR="$TEST_TMP" FH_REPOSITORY_ROOT="$REPO" \
@@ -124,13 +144,47 @@ run_xunit() {  # name, project, filter, minimum executed cases
   REQUIRED_COUNTS+=("$name:$executed")
 }
 
+run_linux_desktop_tests() {
+  local test_root="$BUILD_ROOT/linux-desktop-test-root"
+  local coordinator_output="$BUILD_ROOT/bin/Coordinator/Debug/net9.0"
+  local staged_coordinator="$test_root/src/Coordinator/bin/Debug/net9.0"
+  # runtime-contracts.test.mjs reads src/Coordinator/bin directly. Stage the
+  # exact tracked source and externally built output under the temporary root.
+  mkdir -p "$test_root" "$staged_coordinator"
+  git -C "$REPO" ls-files -z -- src eng/start-linux-package.sh eng/resolve-dotnet.sh Directory.Build.props global.json |
+    tar --null -T - -cf - | tar -C "$test_root" -xf -
+  cp -a "$coordinator_output/." "$staged_coordinator/"
+  diff -qr "$REPO/src/Desktop.Linux" "$test_root/src/Desktop.Linux" >/dev/null
+  node --test "$test_root/src/Desktop.Linux/tests/"
+}
+
+run_capture_suite() {  # name, discovered suite ID, command...
+  local name=$1 suite_id=$2
+  shift 2
+  local out
+  record_executed "$suite_id"
+  if out=$("$@" 2>&1); then
+    printf '%s\n' "$out"
+  else
+    local check_rc=$?
+    printf '%s\n' "$out" >&2
+    echo "FAIL $name exit=$check_rc" >&2
+    return "$check_rc"
+  fi
+}
+
 rc=0
 REQUIRED_COUNTS=()
-run_xunit default tests/ContractTests FullyQualifiedName~DefaultContractAssertionTests "${REQUIRED[default]}" || rc=1
-run_xunit m4-contracts tests/M4ContractTests FullyQualifiedName~M4ContractsScenarioTests "${REQUIRED[m4-contracts]}" || rc=1
-run_xunit m4-threads tests/M4ContractTests FullyQualifiedName~M4ThreadStateScenarioTests "${REQUIRED[m4-threads]}" || rc=1
-run_xunit m4-reading tests/M4ContractTests FullyQualifiedName~M4ReadingScenarioTests "${REQUIRED[m4-reading]}" || rc=1
-run_xunit m4-environments tests/M4ContractTests FullyQualifiedName~M4EnvironmentScenarioTests "${REQUIRED[m4-environments]}" || rc=1
+run_xunit default tests/ContractTests FullyQualifiedName~DefaultContractAssertionTests "${REQUIRED[default]}" xunit:DefaultContractAssertionTests || rc=1
+run_xunit m4-contracts tests/M4ContractTests FullyQualifiedName~M4ContractsScenarioTests "${REQUIRED[m4-contracts]}" xunit:M4ContractsScenarioTests || rc=1
+run_xunit m4-threads tests/M4ContractTests FullyQualifiedName~M4ThreadStateScenarioTests "${REQUIRED[m4-threads]}" xunit:M4ThreadStateScenarioTests || rc=1
+run_xunit m4-reading tests/M4ContractTests FullyQualifiedName~M4ReadingScenarioTests "${REQUIRED[m4-reading]}" xunit:M4ReadingScenarioTests || rc=1
+run_xunit m4-environments tests/M4ContractTests FullyQualifiedName~M4EnvironmentScenarioTests "${REQUIRED[m4-environments]}" xunit:M4EnvironmentScenarioTests || rc=1
+run_capture_suite linux-desktop-unit-tests node-tests:src/Desktop.Linux/tests run_linux_desktop_tests || rc=1
+run_capture_suite linux-package-tests python:eng/package/test_package_linux.py "$PYTHON_BIN" -B eng/package/test_package_linux.py || rc=1
+run_xunit linux-parity tests/ContractTests FullyQualifiedName~LinuxParityContracts 6 xunit:LinuxParityContracts || rc=1
+run_xunit csv-project-crossplatform tests/ContractTests Category=CrossPlatform 1 xunit:CsvProjectAssertionTests || rc=1
+run_xunit m4-local-gateway tests/ContractTests FullyQualifiedName~M4LocalGatewayBridgeTests 1 xunit:M4LocalGatewayBridgeTests || rc=1
 
 # Static package guards: the shipped asset set must match what the package test
 # demands, the launcher must pick the M4 surface, every module the UI imports must
@@ -139,6 +193,9 @@ run_xunit m4-environments tests/M4ContractTests FullyQualifiedName~M4Environment
 for check in audit-package-drift.sh audit-desktop-package.sh check-demo.sh; do
   if out=$(bash "eng/$check" 2>&1) && grep -q 'SUMMARY .*PASS' <<<"$out"; then
     echo "PASS $check"
+    if [ "$check" = audit-package-drift.sh ]; then
+      record_executed 'python:eng/package/test_package.py'
+    fi
   else
     echo "FAIL $check"
     printf '%s\n' "$out" | grep -E '^(FAIL|SUMMARY)' | head -10
@@ -146,9 +203,12 @@ for check in audit-package-drift.sh audit-desktop-package.sh check-demo.sh; do
   fi
 done
 
+record_pending "PENDING-WINDOWS:csv-project-windowsonly" \
+  "Windows credential-store and process-crash contracts run under verify.ps1 -Scope All."
+
 if [ "$rc" -eq 0 ]; then
-  echo "SUMMARY build=0 warnings/errors; counts=${REQUIRED_COUNTS[*]}; default + all M4 contract suites and package guards passed"
+  echo "SUMMARY build=0 warnings/errors; counts=${REQUIRED_COUNTS[*]}; executed=${EXECUTED_SUITES[*]}; pending=${PENDING_SUITES[*]}"
 else
-  echo "SUMMARY build ok but at least one check failed; counts=${REQUIRED_COUNTS[*]:-none}"
+  echo "SUMMARY build ok but at least one check failed; counts=${REQUIRED_COUNTS[*]:-none}; executed=${EXECUTED_SUITES[*]}; pending=${PENDING_SUITES[*]:-none}"
 fi
 exit "$rc"

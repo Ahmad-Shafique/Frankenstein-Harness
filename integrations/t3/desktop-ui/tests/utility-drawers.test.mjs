@@ -45,6 +45,7 @@ test("utility drawers use the real Coordinator through LinuxHost", async (t) => 
   // Keep the coordinator's disposable doctor pipe path below Linux sun_path's
   // 108-byte limit even when the runner's default TMPDIR is deeply nested.
   const tempRoot = await mkdtemp(path.join("/tmp", "m4-ud-"));
+  const buildOptions = dotnetBuildOptions(tempRoot);
   const stateDirectory = path.join(tempRoot, "coordinator-state");
   const profileRoot = path.join(tempRoot, "browser-profiles");
   const profileDirectory = path.join(profileRoot, "utilities");
@@ -102,7 +103,8 @@ test("utility drawers use the real Coordinator through LinuxHost", async (t) => 
 
   assistanceCdp = await connectBrowser(browser, debugPort, { timeoutMs: 20000, requestTimeoutMs: 15000 });
   coordinator = startChild(dotnet, [
-    "run", "--project", coordinatorProject, "--configuration", "Debug", "--no-launch-profile", "--",
+    "run", "--project", coordinatorProject, "--configuration", "Debug", "--no-launch-profile",
+    ...buildOptions, "--",
     "serve", stateDirectory, pipeName, "--assistance-cdp", debugEndpoint,
   ], "Coordinator", { TMPDIR: tempRoot });
   const ready = await waitFor(async () => {
@@ -125,7 +127,8 @@ test("utility drawers use the real Coordinator through LinuxHost", async (t) => 
   verify(projectBase.length >= 40, "project fixture has a committed Git base revision");
 
   linuxHost = startChild(dotnet, [
-    "run", "--project", linuxHostProject, "--configuration", "Debug", "--no-launch-profile", "--",
+    "run", "--project", linuxHostProject, "--configuration", "Debug", "--no-launch-profile",
+    ...buildOptions, "--",
     "--pipe", pipeName, "--ui-dir", uiDirectory,
   ], "LinuxHost", { TMPDIR: tempRoot });
   const host = await waitFor(() => {
@@ -407,6 +410,17 @@ test("utility drawers use the real Coordinator through LinuxHost", async (t) => 
   t.diagnostic(`Browser assistance completed start, observe, capture, takeover, release, reconnect and stop through utility.* operations.`);
   t.diagnostic(`utility-drawers assertions: ${assertionCount}`);
 });
+
+function dotnetBuildOptions(tempRoot) {
+  const suppliedBuildRoot = process.env.FH_BUILD_ROOT?.trim();
+  const buildRoot = suppliedBuildRoot
+    ? path.resolve(repo, suppliedBuildRoot)
+    : path.join(tempRoot, "build");
+  return [
+    ...(suppliedBuildRoot ? ["--no-build"] : []),
+    `-p:FH_BUILD_ROOT=${buildRoot}`,
+  ];
+}
 
 function verify(condition, message) { assertionCount++; assert.ok(condition, message); }
 function equal(actual, expected, message) { assertionCount++; assert.equal(actual, expected, message); }

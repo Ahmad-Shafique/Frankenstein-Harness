@@ -27,12 +27,14 @@ const negativeControl = process.env.LX01_NEGATIVE_CONTROL === "dead-pipe";
 
 test("default Coordinator serve advertises unavailable and refuses turns without a harness", async (t) => {
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), "m4-linux-unavailable-"));
+  const buildOptions = dotnetBuildOptions(tempRoot);
   const stateDirectory = path.join(tempRoot, "coordinator-state");
   await mkdir(stateDirectory);
   const pipeName = `fh-${createHash("sha256").update(path.resolve(stateDirectory)).digest("hex").slice(0, 16)}`;
   const pipePath = path.join(tempRoot, `CoreFxPipe_${pipeName}`);
   const coordinator = startChild(dotnet, [
-    "run", "--project", coordinatorProject, "--configuration", "Debug", "--no-launch-profile", "--",
+    "run", "--project", coordinatorProject, "--configuration", "Debug", "--no-launch-profile",
+    ...buildOptions, "--",
     "serve", stateDirectory, pipeName,
   ], "Coordinator default serve", { TMPDIR: tempRoot });
   t.after(async () => {
@@ -79,6 +81,7 @@ test("default Coordinator serve advertises unavailable and refuses turns without
 test("headless Linux bridge completes the live M4 review journey", async (t) => {
   assert.ok(browserPath, "C1_BROWSER_PATH must name the installed Chromium executable");
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), "m4-linux-host-"));
+  const buildOptions = dotnetBuildOptions(tempRoot);
   const stateDirectory = path.join(tempRoot, "coordinator-state");
   const profileRoot = path.join(tempRoot, "browser-profiles");
   const profileDirectory = path.join(profileRoot, "journey");
@@ -91,7 +94,8 @@ test("headless Linux bridge completes the live M4 review journey", async (t) => 
   const oldPipePaths = new Set((await Promise.all(pipeDirectories.flatMap((directory) =>
     readdir(directory).then((names) => names.filter((name) => name.startsWith("CoreFxPipe_")).map((name) => path.join(directory, name)))))).flat());
   const coordinator = startChild(dotnet, [
-    "run", "--project", coordinatorProject, "--configuration", "Debug", "--no-launch-profile", "--",
+    "run", "--project", coordinatorProject, "--configuration", "Debug", "--no-launch-profile",
+    ...buildOptions, "--",
     "serve", stateDirectory, pipeName,
     "--enable-local-stub",
   ], "Coordinator", { TMPDIR: tempRoot });
@@ -140,7 +144,8 @@ test("headless Linux bridge completes the live M4 review journey", async (t) => 
   assert.equal(typeof status.Message, "string", "Coordinator /status did not return a message");
 
   linuxHost = startChild(dotnet, [
-    "run", "--project", linuxHostProject, "--configuration", "Debug", "--no-launch-profile", "--",
+    "run", "--project", linuxHostProject, "--configuration", "Debug", "--no-launch-profile",
+    ...buildOptions, "--",
     "--pipe", hostPipeName, "--ui-dir", uiDirectory,
   ], "LinuxHost", { TMPDIR: tempRoot });
   const ready = await waitFor(() => {
@@ -368,6 +373,17 @@ test("headless Linux bridge completes the live M4 review journey", async (t) => 
   t.diagnostic(`Thread B: review.settle -> visible Undo -> review.undo; completion ${secondCompletionId} preserved; zero browser errors.`);
   t.diagnostic("Plan note: the unmodified UI does not restore the transient Undo chip after reload, so the visible Undo proof uses Thread B.");
 });
+
+function dotnetBuildOptions(tempRoot) {
+  const suppliedBuildRoot = process.env.FH_BUILD_ROOT?.trim();
+  const buildRoot = suppliedBuildRoot
+    ? path.resolve(repo, suppliedBuildRoot)
+    : path.join(tempRoot, "build");
+  return [
+    ...(suppliedBuildRoot ? ["--no-build"] : []),
+    `-p:FH_BUILD_ROOT=${buildRoot}`,
+  ];
+}
 
 function mkdir(directory) {
   return import("node:fs/promises").then(({ mkdir: makeDirectory }) => makeDirectory(directory, { recursive: true }));
