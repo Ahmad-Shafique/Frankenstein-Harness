@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using Harness.Coordinator;
+using Harness.Core;
 using Xunit;
 
 public sealed class CsvProjectAssertionTests
@@ -20,6 +22,17 @@ public sealed class CsvProjectAssertionTests
         Assert.True(failed.Length == 0,
             "CSV project assertion failures:" + Environment.NewLine +
             string.Join(Environment.NewLine, failed.Select(check => $"[{check.Index + 1}] {check.Name}")));
+    }
+
+    [WindowsOnlyFact]
+    [Trait("Category", "WindowsOnly")]
+    public void WindowsTransferScopeAcceptsCaseOnlyPathDifferences()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "fh-transfer-" + Guid.NewGuid().ToString("N"));
+        var candidate = Path.Combine(root.ToUpperInvariant(), "file.txt");
+
+        Assert.Equal(StringComparison.OrdinalIgnoreCase, PathComparison.Host);
+        Assert.Equal(Path.GetFullPath(candidate), AssistanceScopePolicy.RequireTransferPath(root, candidate));
     }
 
     internal static async Task RunCrossPlatformCsvAsync(string fixture, Action<bool, string> check)
@@ -92,7 +105,7 @@ public sealed class CsvProjectAssertionTests
         return repository;
     }
 
-    private static void RunGit(string repository, params string[] arguments)
+    internal static string RunGit(string repository, params string[] arguments)
     {
         using var process = new Process
         {
@@ -122,8 +135,19 @@ public sealed class CsvProjectAssertionTests
             process.WaitForExit();
             throw new TimeoutException($"Git fixture command timed out: git {string.Join(' ', arguments)}");
         }
-        var combined = output.GetAwaiter().GetResult() + error.GetAwaiter().GetResult();
+        var standardOutput = output.GetAwaiter().GetResult();
+        var standardError = error.GetAwaiter().GetResult();
+        var combined = standardOutput + standardError;
         if (process.ExitCode != 0)
             throw new InvalidOperationException($"Git fixture command failed ({process.ExitCode}): {combined}");
+        return standardOutput;
+    }
+}
+
+internal sealed class WindowsOnlyFactAttribute : FactAttribute
+{
+    public WindowsOnlyFactAttribute()
+    {
+        if (!OperatingSystem.IsWindows()) Skip = "Windows host contract.";
     }
 }
