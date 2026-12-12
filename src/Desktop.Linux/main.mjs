@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -11,10 +12,100 @@ import {
   startCoordinatorForSignIn,
 } from "./coordinator-launcher.mjs";
 import { handleWindowOpen, isAllowedNavigation } from "./navigation.mjs";
-import { createTrayState } from "./tray.mjs";
+import { createAssistanceStop, createTrayState } from "./tray.mjs";
+
+export { createAssistanceStop };
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
+
+/** Matches the Coordinator's cap on skill Markdown (UtilityCommands.cs, planning "skill"). */
+export const SKILL_MARKDOWN_MAX_BYTES = 65536;
+
+/**
+ * Read a Markdown skill as UTF-8 and return the shape planning.js expects: { name, markdown }.
+ * Oversized, unreadable or non-UTF-8 files reject; nothing is truncated.
+ */
+export async function readMarkdownSkill(filePath) {
+  const name = path.basename(filePath);
+  let bytes;
+  try {
+    const handle = await fs.promises.open(filePath, "r");
+    try {
+      const { size } = await handle.stat();
+      if (size > SKILL_MARKDOWN_MAX_BYTES) {
+        throw new RangeError(`Markdown skill ${name} is ${size} bytes; the limit is 64 KiB (${SKILL_MARKDOWN_MAX_BYTES} bytes).`);
+      }
+      // Read one byte past the cap so a file that grew after stat() is still rejected.
+      const buffer = Buffer.alloc(SKILL_MARKDOWN_MAX_BYTES + 1);
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+      if (bytesRead > SKILL_MARKDOWN_MAX_BYTES) {
+        throw new RangeError(`Markdown skill ${name} exceeds the 64 KiB (${SKILL_MARKDOWN_MAX_BYTES} bytes) limit.`);
+      }
+      bytes = buffer.subarray(0, bytesRead);
+    } finally {
+      await handle.close();
+    }
+  } catch (error) {
+    if (error instanceof RangeError) throw error;
+    throw new Error(`Could not read Markdown skill ${name}: ${error?.code || error?.message || error}`);
+  }
+  try {
+    return { name, markdown: new TextDecoder("utf-8", { fatal: true }).decode(bytes) };
+  } catch {
+    throw new Error(`Could not read Markdown skill ${name}: the file is not valid UTF-8.`);
+  }
+}
+
+/** Run the open dialog and return { name, markdown }, or null when the user cancels. */
+export async function pickMarkdownSkill(showOpenDialog) {
+  const result = await showOpenDialog();
+  if (!result || result.canceled || !Array.isArray(result.filePaths) || result.filePaths.length === 0) {
+    return null;
+  }
+  return readMarkdownSkill(result.filePaths[0]);
+}
+
+/**
+ * Window-smoke verdict for a bridge frame: 0 for a coordinator-backed hello-ack, 1 for any other
+ * hello-ack (for example a local-binding echo), null when the frame is not a hello-ack.
+ */
+export function smokeHandshakeExitCode(frame) {
+  if (!frame || typeof frame !== "object" || frame.type !== "hello-ack") return null;
+  return frame.echoMode === "coordinator" ? 0 : 1;
+}
+
+/**
+ * `--smoke <pipe> <runId>`: ask the Coordinator for /status with a fresh GUID command id and
+ * exit 0 only when the active run id matches (parity with src/Desktop/Program.cs).
+ */
+export function runSmoke({ pipe, runId, launch, spawnSyncImpl = spawnSync }) {
+  if (!launch) return 3;
+  const res = spawnSyncImpl(launch.command, [...launch.argsPrefix, "send", pipe, randomUUID(), "/status"], {
+    cwd: launch.cwd,
+    encoding: "utf8",
+    timeout: 10_000,
+  });
+  if (res.status !== 0) return 3;
+  try {
+    const reply = JSON.parse(res.stdout.trim().split(/\r?\n/).pop());
+    const activeRunId = reply?.Run?.Id;
+    return typeof activeRunId === "string" && activeRunId.toLowerCase() === String(runId).toLowerCase() ? 0 : 3;
+  } catch {
+    return 3;
+  }
+}
+
+export function isMainModule(argv = process.argv, moduleUrl = import.meta.url, versions = process.versions) {
+  // Electron's main process (packaged or `electron .`) always runs this file as its entrypoint.
+  if (versions.electron && !process.env.ELECTRON_RUN_AS_NODE) return true;
+  if (!argv[1]) return false;
+  try {
+    return fs.realpathSync(path.resolve(argv[1])) === fs.realpathSync(fileURLToPath(moduleUrl));
+  } catch {
+    return false;
+  }
+}
 
 function getRawAppArgs(argv) {
   // When invoked as `electron . ...` (defaultApp) or `node main.mjs ...`, strip executable + entrypoint.
@@ -115,15 +206,7 @@ async function runCliOrApp() {
 
   if (parsed.mode === "smoke") {
     const launch = resolveCoordinatorLaunch({ baseDir: __dirname, repoRoot: REPO_ROOT });
-    if (!launch) {
-      process.exit(3);
-    }
-    const res = spawnSync(launch.command, [...launch.argsPrefix, "send", parsed.pipe, "/status"], {
-      cwd: launch.cwd,
-      encoding: "utf8",
-      timeout: 10_000,
-    });
-    process.exit(res.status === 0 && res.stdout.includes(parsed.runId) ? 0 : 3);
+    process.exit(runSmoke({ pipe: parsed.pipe, runId: parsed.runId, launch }));
   }
 
   // Interactive / desktop mode requires Electron.
@@ -201,6 +284,11 @@ async function runCliOrApp() {
       }
     };
 
+    const assistance = createAssistanceStop({
+      sendToBridge,
+      log: (notice) => process.stderr.write(`Desktop.Linux: ${notice}\n`),
+    });
+
     bridgeSocket.addEventListener("open", () => {
       while (pendingOutbound.length > 0) {
         bridgeSocket.send(pendingOutbound.shift());
@@ -225,7 +313,7 @@ async function runCliOrApp() {
         if (mainWindow) mainWindow.hide();
       },
       stopAssistance: () => {
-        sendToBridge({ type: "send", text: "/assist stop" });
+        assistance.stop();
       },
       destroyTray: () => {
         if (tray) {
@@ -246,12 +334,20 @@ async function runCliOrApp() {
         data = event.data;
       }
 
+      assistance.observe(data);
+
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send("fh:webview-message", data);
       }
 
-      if (parsed.windowSmoke && data && data.type === "hello-ack") {
+      const smokeExit = parsed.windowSmoke ? smokeHandshakeExitCode(data) : null;
+      if (smokeExit !== null) {
         if (smokeTimer) clearTimeout(smokeTimer);
+        if (smokeExit !== 0) {
+          process.stderr.write(`Desktop.Linux: window smoke failed; hello-ack echoMode=${data.echoMode ?? "missing"}, expected coordinator.\n`);
+          app.exit(1);
+          return;
+        }
         setTimeout(() => {
           trayState.exitFromTray();
         }, 200);
@@ -266,19 +362,16 @@ async function runCliOrApp() {
         }
       }
       sendToBridge(message);
+      assistance.observe(message);
     });
 
     ipcMain.handle("fh:pick-markdown-skill", async () => {
       if (!mainWindow) return null;
-      const result = await dialog.showOpenDialog(mainWindow, {
+      return pickMarkdownSkill(() => dialog.showOpenDialog(mainWindow, {
         title: "Select Markdown Skill",
         properties: ["openFile"],
         filters: [{ name: "Markdown files", extensions: ["md", "markdown"] }],
-      });
-      if (result.canceled || result.filePaths.length === 0) {
-        return null;
-      }
-      return result.filePaths[0];
+      }));
     });
 
     mainWindow = new BrowserWindow({
@@ -333,7 +426,9 @@ async function runCliOrApp() {
   });
 }
 
-runCliOrApp().catch((error) => {
-  process.stderr.write(`Desktop.Linux fatal error: ${error?.stack || error}\n`);
-  process.exit(1);
-});
+if (isMainModule()) {
+  runCliOrApp().catch((error) => {
+    process.stderr.write(`Desktop.Linux fatal error: ${error?.stack || error}\n`);
+    process.exit(1);
+  });
+}

@@ -3,6 +3,8 @@
  * src/Desktop/M4/Host/M4DesktopWindow.cs:124-147.
  */
 
+import { randomUUID } from "node:crypto";
+
 export const TRAY_LABELS = Object.freeze({
   OPEN: "Open Harness",
   STOP_ASSISTANCE: "Stop browser assistance",
@@ -39,6 +41,60 @@ export function decideWindowClose(state) {
     return { preventDefault: true, action: "hide-to-tray" };
   }
   return { preventDefault: false, action: "quit" };
+}
+
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function asGuid(value) {
+  return typeof value === "string" && GUID.test(value) ? value : null;
+}
+
+function runIdFromReply(reply) {
+  const run = reply?.Run ?? reply?.run;
+  return asGuid(run?.Id ?? run?.id);
+}
+
+/**
+ * Tracks the bridge session and active run from bridge frames, and turns the tray's
+ * "Stop browser assistance" into the coordinator's typed assistance action.
+ * With no known run or session it sends nothing and logs a notice.
+ */
+export function createAssistanceStop({ sendToBridge, log = () => {}, newRequestId = randomUUID }) {
+  let bridgeSession = null;
+  let runId = null;
+
+  return {
+    get bridgeSession() { return bridgeSession; },
+    get runId() { return runId; },
+    /** Observe an inbound bridge frame (or an outbound renderer frame naming a run). */
+    observe(frame) {
+      if (!frame || typeof frame !== "object") return;
+      const session = asGuid(frame.bridgeSession);
+      if (session && session !== bridgeSession) {
+        bridgeSession = session;
+      }
+      if (frame.type === "hello-ack") {
+        // A new bridge session starts without a known run.
+        runId = null;
+      }
+      const observedRun = asGuid(frame.coordinatorRunId) ?? runIdFromReply(frame.reply) ?? asGuid(frame.arguments?.runId);
+      if (observedRun) runId = observedRun;
+    },
+    stop() {
+      if (!runId || !bridgeSession) {
+        log(`Stop browser assistance ignored: no active ${runId ? "bridge session" : "run"}.`);
+        return null;
+      }
+      const message = {
+        type: "utility.assistance.action",
+        requestId: newRequestId(),
+        bridgeSession,
+        arguments: { action: "stop", runId },
+      };
+      sendToBridge(message);
+      return message;
+    },
+  };
 }
 
 /**

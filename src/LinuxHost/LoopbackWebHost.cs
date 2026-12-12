@@ -22,6 +22,9 @@ public sealed class LoopbackWebHost
     private const string SessionCookieName = "__m4_session";
     private const string WebSocketGuid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
     private static readonly TimeSpan HeaderReadTimeout = TimeSpan.FromSeconds(5);
+    // Bound on flushing queued frames before a smoke-handshake stop, so a client that never
+    // reads cannot keep the host alive.
+    internal static readonly TimeSpan SmokeDrainTimeout = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan AuthProbeReadTimeout = TimeSpan.FromMilliseconds(200);
     private readonly string _pipeName;
     private readonly string _uiDirectory;
@@ -368,7 +371,15 @@ public sealed class LoopbackWebHost
             if (!_smokeHandshake) return;
             Console.WriteLine($"SMOKE-HANDSHAKE PASS echoMode={bridge.LastEchoMode}");
             Console.Out.Flush();
-            _stop.Cancel();
+            // The hello-ack is queued but not yet written; stopping now can close the socket
+            // before the client sees it. Drain first (bounded), then stop.
+            _ = Task.Run(async () =>
+            {
+                if (!await transport.DrainAndCloseAsync(SmokeDrainTimeout))
+                    Console.Error.WriteLine($"SMOKE-HANDSHAKE drain did not finish within {SmokeDrainTimeout.TotalSeconds:0}s; stopping anyway.");
+                try { _stop.Cancel(); }
+                catch (ObjectDisposedException) { }
+            });
         };
         bridge.Attach(transport);
         await transport.RunAsync(cancellationToken);
@@ -691,7 +702,41 @@ internal sealed class LoopbackWebSocketTransport : IM4WebViewTransport, IAsyncDi
 
     public event Action<string, string>? MessageReceived;
 
-    public void PostMessageAsJson(string json) => _outbound.Writer.TryWrite(json);
+    private readonly TaskCompletionSource _writerStopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private int _unsent;
+
+    public void PostMessageAsJson(string json)
+    {
+        Interlocked.Increment(ref _unsent);
+        if (!_outbound.Writer.TryWrite(json)) Interlocked.Decrement(ref _unsent);
+    }
+
+    /// <summary>
+    /// Waits until every queued frame has been handed to the socket, then starts a normal
+    /// WebSocket close. Returns false if the bound elapsed or the writer stopped first.
+    /// </summary>
+    public async Task<bool> DrainAndCloseAsync(TimeSpan timeout)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (Volatile.Read(ref _unsent) > 0)
+        {
+            if (_writerStopped.Task.IsCompleted || clock.Elapsed >= timeout) return false;
+            await Task.Delay(10);
+        }
+        var remaining = timeout - clock.Elapsed;
+        if (remaining <= TimeSpan.Zero) return false;
+        using var closeTimeout = new CancellationTokenSource(remaining);
+        try
+        {
+            if (_socket.State == WebSocketState.Open)
+                await _socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "smoke handshake complete", closeTimeout.Token);
+            return true;
+        }
+        catch (Exception error) when (error is OperationCanceledException or WebSocketException or ObjectDisposedException or IOException)
+        {
+            return false;
+        }
+    }
     public void Reload() { /* Browser navigation is controlled by the browser host. */ }
 
     public async Task RunAsync(CancellationToken cancellationToken)
@@ -745,10 +790,24 @@ internal sealed class LoopbackWebSocketTransport : IM4WebViewTransport, IAsyncDi
 
     private async Task WriteLoopAsync(CancellationToken cancellationToken)
     {
-        await foreach (var json in _outbound.Reader.ReadAllAsync(cancellationToken))
+        try
         {
-            var bytes = Encoding.UTF8.GetBytes(json);
-            await _socket.SendAsync(bytes, WebSocketMessageType.Text, endOfMessage: true, cancellationToken);
+            await foreach (var json in _outbound.Reader.ReadAllAsync(cancellationToken))
+            {
+                try
+                {
+                    var bytes = Encoding.UTF8.GetBytes(json);
+                    await _socket.SendAsync(bytes, WebSocketMessageType.Text, endOfMessage: true, cancellationToken);
+                }
+                finally
+                {
+                    Interlocked.Decrement(ref _unsent);
+                }
+            }
+        }
+        finally
+        {
+            _writerStopped.TrySetResult();
         }
     }
 }

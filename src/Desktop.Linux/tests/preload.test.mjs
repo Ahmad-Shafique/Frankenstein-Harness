@@ -26,7 +26,7 @@ function loadPreloadWithMocks() {
       },
       invoke(channel, ...args) {
         invoked.push({ channel, args });
-        return Promise.resolve("/tmp/skill.md");
+        return Promise.resolve({ name: "skill.md", markdown: "# Skill\n" });
       },
       on(channel, listener) {
         if (!ipcHandlers.has(channel)) ipcHandlers.set(channel, []);
@@ -93,6 +93,7 @@ test("preload.cjs exposes exact window.chrome.webview surface and nothing else",
   // fhDesktop exposes only pickMarkdownSkill
   assert.deepEqual(Object.keys(exposed.fhDesktop), ["pickMarkdownSkill"]);
   const picked = await exposed.fhDesktop.pickMarkdownSkill();
-  assert.equal(picked, "/tmp/skill.md");
+  // The renderer (planning.js chooseSkill) needs { name, markdown }, not a path.
+  assert.deepEqual(picked, { name: "skill.md", markdown: "# Skill\n" });
   assert.deepEqual(invoked, [{ channel: "fh:pick-markdown-skill", args: [] }]);
 });
