@@ -25,6 +25,57 @@ const browserPath = process.env.C1_BROWSER_PATH;
 const noSandbox = process.env.C1_BROWSER_NO_SANDBOX === "1";
 const negativeControl = process.env.LX01_NEGATIVE_CONTROL === "dead-pipe";
 
+test("default Coordinator serve advertises unavailable and refuses turns without a harness", async (t) => {
+  const tempRoot = await mkdtemp(path.join(os.tmpdir(), "m4-linux-unavailable-"));
+  const stateDirectory = path.join(tempRoot, "coordinator-state");
+  await mkdir(stateDirectory);
+  const pipeName = `fh-${createHash("sha256").update(path.resolve(stateDirectory)).digest("hex").slice(0, 16)}`;
+  const pipePath = path.join(tempRoot, `CoreFxPipe_${pipeName}`);
+  const coordinator = startChild(dotnet, [
+    "run", "--project", coordinatorProject, "--configuration", "Debug", "--no-launch-profile", "--",
+    "serve", stateDirectory, pipeName,
+  ], "Coordinator default serve", { TMPDIR: tempRoot });
+  t.after(async () => {
+    await stopChild(coordinator);
+    if (await exists(pipePath)) {
+      const socketInfo = await lstat(pipePath);
+      assert.equal(socketInfo.isSocket(), true, `refusing to remove non-socket Coordinator path: ${pipePath}`);
+      await unlink(pipePath);
+    }
+    await rm(tempRoot, { recursive: true, force: true, maxRetries: 4, retryDelay: 200 });
+    assert.equal(await exists(tempRoot), false, `temporary test directory was not removed: ${tempRoot}`);
+  });
+
+  await waitFor(async () => {
+    if (hasExited(coordinator)) throw childFailure(coordinator, "default Coordinator exited before /status was ready");
+    try { return await queryStatus(pipePath); }
+    catch { return null; }
+  }, "default Coordinator /status", 20000);
+  const listed = await queryCommand(pipePath, { Id: randomUUID(), Text: "", M4: { Operation: "thread.list" } });
+  const route = listed.M4?.Route ?? listed.M4?.route;
+  const routeKind = route?.HarnessKind ?? route?.harnessKind;
+  const routeName = route?.DisplayName ?? route?.displayName;
+  assert.equal(routeKind, "unavailable", `default route kind was ${routeKind}`);
+  assert.equal(routeName, "Unavailable", `default route name was ${routeName}`);
+  const created = await queryCommand(pipePath, { Id: randomUUID(), Text: "", M4: { Operation: "thread.create" } });
+  const createResult = created.M4 ?? created.m4;
+  const snapshot = createResult?.Snapshot ?? createResult?.snapshot;
+  const key = snapshot?.ThreadKey ?? snapshot?.threadKey;
+  assert.ok(key, `default thread creation did not return a key: ${JSON.stringify(created)}`);
+  const turn = await queryCommand(pipePath, { Id: randomUUID(), Text: "", M4: {
+    Operation: "turn.send", ThreadKey: key, Prompt: "Must not be answered by a stub.",
+  } });
+  const response = turn.M4 ?? turn.m4;
+  assert.equal(response?.Status ?? response?.status, "unavailable");
+  assert.equal(response?.ReasonCode ?? response?.reasonCode, "no_harness_available");
+  const readBack = await queryCommand(pipePath, { Id: randomUUID(), Text: "", M4: { Operation: "thread.get", ThreadKey: key } });
+  const after = readBack.M4?.Snapshot ?? readBack.M4?.snapshot;
+  const events = after?.Events ?? after?.events ?? [];
+  assert.equal(events.some((event) => (event.EventKind ?? event.eventKind) === "turn_submitted"), false,
+    "unavailable route must not accept a turn or create a synthetic answer");
+  t.diagnostic(`default serve transcript: route=${JSON.stringify(route)} turn.send=${JSON.stringify(response)}`);
+});
+
 test("headless Linux bridge completes the live M4 review journey", async (t) => {
   assert.ok(browserPath, "C1_BROWSER_PATH must name the installed Chromium executable");
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), "m4-linux-host-"));
@@ -42,6 +93,7 @@ test("headless Linux bridge completes the live M4 review journey", async (t) => 
   const coordinator = startChild(dotnet, [
     "run", "--project", coordinatorProject, "--configuration", "Debug", "--no-launch-profile", "--",
     "serve", stateDirectory, pipeName,
+    "--enable-local-stub",
   ], "Coordinator", { TMPDIR: tempRoot });
   let linuxHost;
   let browser;
@@ -212,6 +264,10 @@ test("headless Linux bridge completes the live M4 review journey", async (t) => 
     `hello-ack must be echoed by the real Coordinator (observed ${hello.echoMode ?? "no echoMode"})`);
   await waitFor(() => evaluate(`window.__ch?.info().liveMode === true`), "live UI boot after initial Coordinator reads");
   assert.equal(await evaluate(`new URL(location.href).search`), "", "browser must not navigate with ?demo=1");
+  const stubRoute = await waitFor(() => evaluate(`window.__ch?.store?.route?.harnessKind === "local_stub"
+    ? { kind: window.__ch.store.route.harnessKind, name: window.__ch.store.route.displayName }
+    : null`), "explicit local-stub route metadata");
+  assert.deepEqual(stubRoute, { kind: "local_stub", name: "Local stub (test only)" });
   await waitFor(() => evaluate(`window.__m4Shim.inbound.some(message => message.type === "m4-ack" && message.operation === "thread.list")`),
     "initial thread.list response before UI interaction");
 
@@ -344,6 +400,10 @@ function childFailure(record, message) {
 }
 
 async function queryStatus(socketPath) {
+  return queryCommand(socketPath, { Id: randomUUID(), Text: "/status" });
+}
+
+async function queryCommand(socketPath, command) {
   return new Promise((resolve, reject) => {
     const client = createConnection(socketPath);
     let received = "";
@@ -352,7 +412,7 @@ async function queryStatus(socketPath) {
       reject(new Error("Coordinator /status probe timed out"));
     }, 2500);
     client.once("connect", () => {
-      client.write(`${JSON.stringify({ Id: randomUUID(), Text: "/status" })}\n`);
+      client.write(`${JSON.stringify(command)}\n`);
     });
     client.on("data", (chunk) => {
       received += chunk.toString("utf8");

@@ -41,7 +41,9 @@ public enum M4HarnessKind
     [JsonStringEnumMemberName("claude_code")] ClaudeCode,
     [JsonStringEnumMemberName("deepseek_harness")] DeepSeekHarness,
     [JsonStringEnumMemberName("kimi_desktop")] KimiDesktop,
-    [JsonStringEnumMemberName("zcode")] ZCode
+    [JsonStringEnumMemberName("zcode")] ZCode,
+    [JsonStringEnumMemberName("unavailable")] Unavailable,
+    [JsonStringEnumMemberName("local_stub")] LocalStub
 }
 
 public enum M4SessionOwnership

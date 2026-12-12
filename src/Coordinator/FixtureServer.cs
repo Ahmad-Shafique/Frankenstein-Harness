@@ -14,7 +14,7 @@ internal static class FixtureServer
     public static async Task<int> RunAsync(string directory, string pipeName, string? csvRepository = null, string? scratch = null, string? hold = null,
         Func<ProviderConnection, IModelConnection>? providerFactory = null, CancellationToken serverToken = default,
         bool steeringTest = false, string? assistanceCdp = null, ISandboxExecutionBackend? sandboxBackend = null,
-        bool enableM4LocalGateway = false, M4LocalTurnProvider? localTurnProvider = null)
+        bool enableM4LocalGateway = false, IM4TurnBackend? localTurnBackend = null)
     {
         Directory.CreateDirectory(directory);
         using var singleton = new FileStream(
@@ -54,7 +54,7 @@ internal static class FixtureServer
         var sandbox = sandboxBackend ?? new DockerSandboxBackend();
         var providers = new ProviderCommands(journal, Connect, providerFactories.Contains);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(serverToken);
-        using var localGateway = enableM4LocalGateway ? new M4LocalGateway(directory, localTurnProvider) : null;
+        using var localGateway = enableM4LocalGateway ? new M4LocalGateway(directory, localTurnBackend) : null;
         await providers.RefreshConfiguredAsync(stop.Token);
         using var runStop = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
         var progress = csvRepository == null

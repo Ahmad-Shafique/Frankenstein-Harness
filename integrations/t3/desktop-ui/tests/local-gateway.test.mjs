@@ -34,7 +34,7 @@ const host = {
   lastConfirmedAt: "2026-12-08T10:00:00Z",
 };
 const route = {
-  harnessInstanceId: "m4-local-deterministic", harnessKind: "codex", displayName: "Local deterministic",
+  harnessInstanceId: "m4-local-stub", harnessKind: "local_stub", displayName: "Local stub (test only)",
   accountAlias: "This device", modelId: "m4-local-deterministic-v1", modelDisplayName: "Local deterministic",
   capabilities: ["start_session", "submit_turn", "stream_events", "mark_reviewed_and_settle"],
 };
@@ -148,6 +148,189 @@ function listResult(settled) {
     sidebar: { needsAttention: [], working: [], settled: settled ? [row] : [] },
   };
 }
+
+test("live mode does not load demo fixtures and presents an unavailable route honestly", async (t) => {
+  const { server, port } = await startStaticServer(desktopUiRoot, { cacheControl: "no-store" });
+  const profile = await mkdtemp(path.join(tmpdir(), "m4-local-unavailable-"));
+  const debugPort = await unusedPort();
+  const browser = startBrowser(browserExe, debugPort, profile, "about:blank", extraBrowserArgs);
+  let cdp;
+  t.after(() => cleanupBrowser(browser, cdp, server, profile));
+
+  cdp = await connectBrowser(browser, debugPort);
+  const stub = `(() => {
+    const listeners = new Set();
+    const dispatch = (data) => { for (const listener of listeners) listener({ data }); };
+    window.__m4Outbox = [];
+    window.__m4Dispatch = dispatch;
+    const webview = {
+      postMessage(message) {
+        window.__m4Outbox.push(message);
+        if (message.type === "hello") setTimeout(() => dispatch({ type: "hello-ack", bridgeSession: "unavailable-session" }), 0);
+      },
+      addEventListener(type, listener) { if (type === "message") listeners.add(listener); },
+      removeEventListener(type, listener) { if (type === "message") listeners.delete(listener); },
+    };
+    try { window.chrome = { ...(window.chrome || {}), webview }; } catch { }
+    if (!window.chrome?.webview) Object.defineProperty(window.chrome, "webview", { value: webview, configurable: true });
+  })()`;
+  await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: stub });
+  await cdp.send("Page.navigate", { url: `http://127.0.0.1:${port}/` });
+  const run = (expression) => evaluate(cdp, expression);
+  const waitOperation = async (operation) => waitFor(async () =>
+    (await run("window.__m4Outbox")).find((message) => message.operation === operation) ?? null,
+  `${operation} request`);
+  const ack = (request, result) => run(`window.__m4Dispatch(${JSON.stringify({
+    type: "m4-ack", requestId: request.requestId, operation: request.operation,
+    bridgeSession: request.bridgeSession, result,
+  })})`);
+
+  const unavailableRoute = {
+    harnessInstanceId: "m4-unavailable", harnessKind: "unavailable", displayName: "Unavailable",
+    accountAlias: "This device", modelId: "unavailable", modelDisplayName: "No model available", capabilities: [],
+  };
+  const list = await waitOperation("thread.list");
+  await ack(list, { success: true, status: "ok", host, route: unavailableRoute,
+    sidebar: { needsAttention: [], working: [], settled: [] } });
+  await waitFor(() => run("window.__ch?.info().liveMode === true"), "live M4 UI boot");
+  await run("window.__ch.openDrawer('changes')");
+  const changes = await run("document.querySelector('#panel-changes').innerText");
+  await run("window.__ch.openDrawer('activity')");
+  const activity = await run("document.querySelector('#panel-activity').innerText");
+  await run("window.__ch.openDrawer('plan')");
+  const plan = await run("document.querySelector('#panel-plan').innerText");
+  const liveEvidence = await run(`(() => ({
+    workspace: document.querySelector('.workspace-name')?.textContent,
+    workspaceLabel: document.querySelector('#workspace-switcher')?.getAttribute('aria-label'),
+    route: document.querySelector('#harness-label')?.textContent,
+    routeLabel: document.querySelector('#harness-picker')?.getAttribute('aria-label'),
+    sendDisabled: document.querySelector('#send-btn')?.disabled,
+    reason: document.querySelector('#composer-status')?.textContent,
+    reasonHidden: document.querySelector('#composer-status')?.hidden,
+    fetchedFixtures: performance.getEntriesByType('resource').map(entry => entry.name)
+      .filter(name => new URL(name).pathname.includes('/fixtures/') && name.endsWith('.json')),
+  }))()`);
+  const violations = [];
+  if (liveEvidence.workspace !== "No workspace selected") violations.push(`workspace: ${liveEvidence.workspace}`);
+  if (liveEvidence.workspaceLabel !== "Workspace: No workspace selected") violations.push(`workspace label: ${liveEvidence.workspaceLabel}`);
+  if (liveEvidence.route !== "Unavailable") violations.push(`route display: ${liveEvidence.route}`);
+  if (liveEvidence.routeLabel !== "Harness: Unavailable") violations.push(`route aria-label: ${liveEvidence.routeLabel}`);
+  if (liveEvidence.sendDisabled !== true) violations.push("Send is enabled");
+  if (liveEvidence.reasonHidden || !liveEvidence.reason?.includes("No harness is available")) violations.push(`unavailable reason: ${liveEvidence.reason}`);
+  if (liveEvidence.fetchedFixtures.length) violations.push(`fixture requests: ${liveEvidence.fetchedFixtures.join(", ")}`);
+  for (const [label, text] of [["Changes", changes], ["Activity", activity], ["Plan", plan]]) {
+    for (const forbidden of ["src/session/protocol.cs", "cmd-lc-0", "summarize(rows: Row[])", "Read ledger sheet", "Write verified.csv", "Tool: read ledger rows"]) {
+      if (text.includes(forbidden)) violations.push(`${label} contains ${forbidden}`);
+    }
+  }
+  if (!changes.includes("No changed files in this turn")) violations.push(`Changes empty state: ${changes}`);
+  if (!activity.includes("No activity recorded for this thread")) violations.push(`Activity empty state: ${activity}`);
+  if (!plan.includes("No structured plan reported for this thread")) violations.push(`Plan empty state: ${plan}`);
+  assert.deepEqual(violations, [], `live UI fabricated data or misrepresented route: ${JSON.stringify(violations)}`);
+
+  await cdp.send("Page.navigate", { url: `http://127.0.0.1:${port}/?demo=1` });
+  await waitFor(() => run("window.__ch?.info().liveMode === false"), "demo fixture UI boot");
+  await run("window.__ch.selectThread('env-studio-7f3a/thread-0101')");
+  await run("window.__ch.openDrawer('changes')");
+  const demoChanges = await run("document.querySelector('#panel-changes').innerText");
+  await run("window.__ch.openDrawer('activity')");
+  const demoActivity = await run("document.querySelector('#panel-activity').innerText");
+  await run("window.__ch.openDrawer('plan')");
+  const demoPlan = await run("document.querySelector('#panel-plan').innerText");
+  assert.equal(await run("document.querySelector('.workspace-name').textContent"), "Acme Studio");
+  assert.ok(demoChanges.includes("src/billing/regions.ts"), "demo Changes still renders fixture files");
+  assert.ok(demoActivity.includes("cmd-lc-0"), "demo Activity still renders its fixture scenario");
+  assert.ok(demoPlan.includes("Read ledger sheet") && demoPlan.includes("Write verified.csv"),
+    "demo Plan still renders its fixture scenario");
+});
+
+test("approving a stopped live thread follows its settled projection and hides Stop", async (t) => {
+  const { server, port } = await startStaticServer(desktopUiRoot, { cacheControl: "no-store" });
+  const profile = await mkdtemp(path.join(tmpdir(), "m4-local-stopped-approval-"));
+  const debugPort = await unusedPort();
+  const browser = startBrowser(browserExe, debugPort, profile, "about:blank", extraBrowserArgs);
+  let cdp;
+  t.after(() => cleanupBrowser(browser, cdp, server, profile));
+
+  cdp = await connectBrowser(browser, debugPort);
+  const stub = `(() => {
+    const listeners = new Set();
+    const dispatch = (data) => { for (const listener of listeners) listener({ data }); };
+    window.__m4Outbox = [];
+    window.__m4Dispatch = dispatch;
+    const webview = {
+      postMessage(message) {
+        window.__m4Outbox.push(message);
+        if (message.type === "hello") setTimeout(() => dispatch({ type: "hello-ack", bridgeSession: "stopped-approval-session" }), 0);
+      },
+      addEventListener(type, listener) { if (type === "message") listeners.add(listener); },
+      removeEventListener(type, listener) { if (type === "message") listeners.delete(listener); },
+    };
+    try { window.chrome = { ...(window.chrome || {}), webview }; } catch { }
+    if (!window.chrome?.webview) Object.defineProperty(window.chrome, "webview", { value: webview, configurable: true });
+  })()`;
+  await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: stub });
+  await cdp.send("Page.navigate", { url: `http://127.0.0.1:${port}/` });
+  const run = (expression) => evaluate(cdp, expression);
+  const waitOperation = async (operation, occurrence = 0) => waitFor(async () => {
+    const matches = (await run("window.__m4Outbox")).filter((message) => message.operation === operation);
+    return matches[occurrence] ?? null;
+  }, `${operation} request ${occurrence + 1}`);
+  const ack = (request, result) => run(`window.__m4Dispatch(${JSON.stringify({
+    type: "m4-ack", requestId: request.requestId, operation: request.operation,
+    bridgeSession: request.bridgeSession, result,
+  })})`);
+
+  const stoppedKey = { environmentId: host.environmentId, localThreadId: "thread-stopped-approval" };
+  const stoppedRow = {
+    threadKey: stoppedKey, title: "Stopped approval", workspacePath: "/ignored/backend/path",
+    activeSegment: { ...segment(2), nativeTurnId: null },
+    projection: { ...projection("needs_attention", { attentionReason: "recovery_decision" }), activeWorkRunning: false },
+    currentCursor: 2, updatedAt: "2026-12-08T10:00:02Z",
+  };
+  const stoppedSnapshot = {
+    threadKey: stoppedKey, title: "Stopped approval", workspacePath: "/ignored/backend/path",
+    activeSegment: { ...segment(2), nativeTurnId: null },
+    projection: stoppedRow.projection,
+    events: [{ threadKey: stoppedKey, sequence: 2, segmentId: segment(2).segmentId,
+      eventKind: "recovery_decision_requested", summary: "Stopped", recordedAt: "2026-12-08T10:00:02Z",
+      nativeTurnId, decisionId: "stopped-decision" }],
+    latestCompletion: null, pendingDecision: { kind: "recovery_decision", decisionId: "stopped-decision", summary: "Stopped" },
+    activeNativeTurnId: null, activePrompt: null, throughCursor: 2, reading: null,
+  };
+  const list = await waitOperation("thread.list");
+  await ack(list, { success: true, status: "ok", host, route,
+    sidebar: { needsAttention: [stoppedRow], working: [], settled: [] } });
+  const get = await waitOperation("thread.get");
+  await ack(get, { success: true, status: "ok", host, route, snapshot: stoppedSnapshot });
+  await waitFor(() => run("window.__ch?.info().liveMode === true"), "stopped thread UI boot");
+  const violations = [];
+  if (await run("document.querySelector('#stop-btn').hidden") !== true) violations.push("Stop is visible on the stopped thread");
+
+  await run("document.querySelector('.question-actions .btn.primary').click()");
+  const approve = await waitOperation("decision.resolve");
+  const settledProjection = {
+    ...projection("settled", { reviewed: completionId }),
+    activeWorkRunning: false, pendingReview: false,
+  };
+  await ack(approve, { success: true, status: "ok", projection: settledProjection,
+    receipt: { outcome: "applied", effectApplied: true } });
+  await waitFor(() => run(`window.__ch.store.threadsById.get(window.__ch.store.selectedKey)?.lifecycle === "settled"`),
+    "settled projection after approval");
+  await waitFor(() => run("document.querySelector('#ch-announcer-live')?.innerText.trim().length > 0"),
+    "announcement after approval");
+  const state = await run(`(() => {
+    const thread = window.__ch.store.threadsById.get(window.__ch.store.selectedKey);
+    return { lifecycle: thread?.lifecycle, activeWorkRunning: thread?.activeWorkRunning,
+      stopHidden: document.querySelector('#stop-btn').hidden,
+      announcement: document.querySelector('#ch-announcer-live')?.innerText ?? '' };
+  })()`);
+  if (state.lifecycle !== "settled") violations.push(`lifecycle=${state.lifecycle}`);
+  if (state.activeWorkRunning !== false) violations.push(`ActiveWorkRunning=${state.activeWorkRunning}`);
+  if (state.stopHidden !== true) violations.push("Stop is visible after approval settled the thread");
+  if (!state.announcement.toLowerCase().includes("settled")) violations.push(`announcement=${state.announcement}`);
+  assert.deepEqual(violations, [], `approval ignored the stopped thread projection: ${JSON.stringify(violations)}`);
+});
 
 test("local gateway drives create, streamed review, settle acknowledgement, and reload recovery", async (t) => {
   const { server, port } = await startStaticServer(desktopUiRoot, { cacheControl: "no-store" });

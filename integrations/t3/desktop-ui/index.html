@@ -24,8 +24,8 @@
     <aside id="rail" class="rail" aria-label="Threads">
       <div class="rail-switcher">
         <button id="workspace-switcher" class="workspace-switcher" type="button"
-                aria-label="Workspace: Acme Studio, switch workspace" aria-haspopup="menu">
-          <span class="workspace-name">Acme Studio</span>
+                aria-label="Workspace: No workspace selected" aria-haspopup="menu">
+          <span class="workspace-name">No workspace selected</span>
           <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>
         </button>
         <button id="new-thread" class="icon-btn" type="button" aria-label="New thread" aria-keyshortcuts="Control+Alt+N">
@@ -85,12 +85,12 @@
         </button>
         <h1 id="thread-title" class="thread-title" title="">Frankenstein Harness</h1>
         <div class="header-chips" role="group" aria-label="Thread controls" tabindex="0">
-          <button id="harness-picker" class="chip" type="button" aria-haspopup="dialog" aria-label="Harness: Codex, change harness">
-            <span class="chip-dot" aria-hidden="true"></span><span id="harness-label">Codex</span>
+          <button id="harness-picker" class="chip" type="button" aria-haspopup="dialog" aria-label="Harness: Unavailable">
+            <span class="chip-dot" aria-hidden="true"></span><span id="harness-label">Unavailable</span>
             <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>
           </button>
-          <button id="model-picker" class="chip" type="button" aria-haspopup="dialog" aria-label="Model: Codex Standard, change model">
-            <span id="model-label">Codex Standard</span>
+          <button id="model-picker" class="chip" type="button" aria-haspopup="dialog" aria-label="Model: No model available">
+            <span id="model-label">No model available</span>
             <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>
           </button>
           <button id="details-opener" class="chip" type="button" aria-haspopup="dialog" aria-label="Thread details: Changes, Activity, Plan, Readiness">
@@ -137,12 +137,12 @@
           <form id="composer" class="composer" aria-label="Composer">
             <div id="recipient-line" class="recipient-line">
               <span class="recipient-chip"><span aria-hidden="true" class="recipient-at">@</span><span id="recipient-target">planner</span></span>
-              <span class="recipient-hint" id="recipient-route">Sending to: planner · Codex · Codex Standard · Studio PC</span>
+              <span class="recipient-hint" id="recipient-route">No harness is available</span>
             </div>
             <p id="composer-status" class="composer-status" role="status" aria-live="polite" aria-atomic="true" hidden></p>
             <div class="composer-row">
               <textarea id="composer-input" class="composer-input" rows="1" placeholder="Reply to this thread…" aria-label="Message"></textarea>
-              <button id="send-btn" class="send" type="submit" aria-label="Send" aria-keyshortcuts="Control+Enter">
+              <button id="send-btn" class="send" type="submit" aria-label="Send" aria-keyshortcuts="Control+Enter" disabled>
                 <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
               </button>
             </div>
