@@ -21,6 +21,7 @@ def main() -> int:
     parser.add_argument("--trx", required=True, type=Path)
     parser.add_argument("--minimum", required=True, type=int)
     parser.add_argument("--test-exit", required=True, type=int)
+    parser.add_argument("--allow-platform-skips", action="store_true")
     args = parser.parse_args()
 
     if args.minimum < 1:
@@ -54,23 +55,38 @@ def main() -> int:
     results = [node for node in root.iter() if local_name(node.tag) == "UnitTestResult"]
     outcomes = [node.attrib.get("outcome", "").casefold() for node in results]
     passed_results = sum(outcome == "passed" for outcome in outcomes)
-    non_passed = [outcome or "missing outcome" for outcome in outcomes if outcome != "passed"]
+    skipped_results = sum(outcome in {"notexecuted", "skipped"} for outcome in outcomes)
+    skipped = max(not_executed, skipped_results)
+    unexpected_results = [
+        outcome or "missing outcome"
+        for outcome in outcomes
+        if outcome not in {"passed", "notexecuted", "skipped"}
+    ]
 
-    if total < 1 or executed < 1 or not results:
-        return fail(f"contains no executed test cases (total={total}, executed={executed})")
+    if total < 1 or not results:
+        return fail(f"contains no test cases (total={total}, executed={executed})")
     if total != len(results):
         return fail(f"counter total={total} differs from {len(results)} UnitTestResult elements")
     if executed < args.minimum:
         return fail(f"executed={executed} is below minimum={args.minimum}")
-    if passed != executed or passed_results != passed:
+    if passed_results != passed:
         return fail(f"passed={passed}, result-passed={passed_results}, executed={executed}")
-    if failed or error or timeout or aborted or not_executed or non_passed:
+    if failed or error or timeout or aborted or unexpected_results:
         return fail(
             f"contains non-passing results: failed={failed}, error={error}, timeout={timeout}, "
-            f"aborted={aborted}, notExecuted={not_executed}, outcomes={non_passed[:5]}"
+            f"aborted={aborted}, outcomes={unexpected_results[:5]}"
+        )
+    if passed != executed:
+        return fail(f"passed={passed}, executed={executed}")
+    if skipped and not args.allow_platform_skips:
+        return fail(
+            f"contains skipped={skipped}; pass --allow-platform-skips to allow platform skips"
         )
 
-    print(f"PASS TRX results={len(results)} executed={executed} passed={passed} minimum={args.minimum}")
+    print(
+        f"PASS TRX results={len(results)} executed={executed} passed={passed} "
+        f"skipped={skipped} minimum={args.minimum}"
+    )
     return 0
 
 

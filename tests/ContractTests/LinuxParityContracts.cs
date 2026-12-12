@@ -42,13 +42,7 @@ public sealed class LinuxParityContracts
     [LinuxOnlyFact]
     public void AssistanceTransferConfinementUsesLinuxCaseSensitivity()
     {
-        AssertChecks(PathChecks());
-    }
-
-    [LinuxOnlyFact]
-    public void PlaybackRedactionCoversPosixHostPaths()
-    {
-        AssertChecks(RedactionChecks());
+        AssertChecks(LinuxPathChecks());
     }
 
     [LinuxOnlyFact]
@@ -71,12 +65,9 @@ public sealed class LinuxParityContracts
             string.Join(Environment.NewLine, failed.Select(check => $"[{check.Index + 1}] {check.Name}")));
     }
 
-    /// <summary>Adds 45 Linux parity checks to the default contract inventory.</summary>
-    internal static void RecordDefaultAssertions(Action<bool, string> check)
+    /// <summary>Records only host-neutral parity checks in the default inventory.</summary>
+    internal static void RecordCrossPlatformAssertions(Action<bool, string> check)
     {
-        foreach (var item in CredentialChecks()) check(item.Passed, item.Name);
-        foreach (var item in ExecutableChecks()) check(item.Passed, item.Name);
-        foreach (var item in LifetimeChecksAsync().GetAwaiter().GetResult()) check(item.Passed, item.Name);
         foreach (var item in PathChecks()) check(item.Passed, item.Name);
         foreach (var item in RedactionChecks()) check(item.Passed, item.Name);
         foreach (var item in CsvMetadataChecks()) check(item.Passed, item.Name);
@@ -84,21 +75,10 @@ public sealed class LinuxParityContracts
 
     private static IReadOnlyList<(bool Passed, string Name)> CredentialChecks()
     {
-        var results = new List<(bool, string)>();
         if (!OperatingSystem.IsLinux())
-        {
-            AddMany(results,
-                "credential store uses Secret Service before fallback sources",
-                "Linux host credential store reads a private 0600 mapping",
-                "Linux credential store refuses group-readable 0644 files",
-                "credential exception messages omit stored secret values",
-                "environment credentials stay disabled unless explicitly opted in",
-                "environment credentials map sanitized target names only after opt-in",
-                "credential environment names sanitize punctuation deterministically",
-                "credential lookup does not persist secrets in fixture or log files");
-            return results;
-        }
+            throw new PlatformNotSupportedException("Credential parity checks require Linux.");
 
+        var results = new List<(bool, string)>();
         using var root = new ContractTempDirectory("harness-linux-credential-");
         var configHome = Path.Combine(root.Path, "config");
         var credentialDirectory = Path.Combine(configHome, "frankenstein-harness");
@@ -199,21 +179,10 @@ public sealed class LinuxParityContracts
 
     private static IReadOnlyList<(bool Passed, string Name)> ExecutableChecks()
     {
-        var results = new List<(bool, string)>();
         if (!OperatingSystem.IsLinux())
-        {
-            AddMany(results,
-                "/execute-plan accepts a native absolute executable",
-                "/execute-plan parser accepts executable binaries",
-                "/execute-plan rejects a file without execute mode",
-                "/execute-plan parser rejects non-executable files",
-                "/execute-plan rejects relative executable paths",
-                "Linux execution validation honors any Unix execute bit",
-                "/execute-plan rejects Windows-shaped non-executable files on Linux",
-                "/execute-plan usage describes an absolute executable path");
-            return results;
-        }
+            throw new PlatformNotSupportedException("Executable parity checks require Linux.");
 
+        var results = new List<(bool, string)>();
         using var root = new ContractTempDirectory("harness-linux-exec-");
         var executable = "/bin/true";
         var valid = true;
@@ -259,33 +228,24 @@ public sealed class LinuxParityContracts
 
     private static async Task<IReadOnlyList<(bool Passed, string Name)>> LifetimeChecksAsync()
     {
-        var results = new List<(bool, string)>();
         if (!OperatingSystem.IsLinux())
-        {
-            AddMany(results,
-                "fixture coordinator process started",
-                "fixture coordinator reported its managed child PID",
-                "Linux fixture coordinator owns an isolated process group",
-                "abrupt parent termination signal was delivered",
-                "fixture coordinator exited from SIGKILL",
-                "managed child exits after its parent is killed");
-            return results;
-        }
+            throw new PlatformNotSupportedException("Process lifetime parity checks require Linux.");
 
         var outcome = await ProbeParentSignalDeathAsync(SigKill);
-        results.Add((outcome.Started, "fixture coordinator process started"));
-        results.Add((outcome.ReportedChild, "fixture coordinator reported its managed child PID"));
-        results.Add((outcome.ProcessGroupIsolated, "Linux fixture coordinator owns an isolated process group"));
-        results.Add((outcome.SignalDelivered, "abrupt parent termination signal was delivered"));
-        results.Add((outcome.ParentExitCode == 128 + SigKill, "fixture coordinator exited from SIGKILL"));
-        results.Add((outcome.ChildStopped, "managed child exits after its parent is killed"));
-        return results;
+        return
+        [
+            (outcome.Started, "fixture coordinator process started"),
+            (outcome.ReportedChild, "fixture coordinator reported its managed child PID"),
+            (outcome.ProcessGroupIsolated, "Linux fixture coordinator owns an isolated process group"),
+            (outcome.SignalDelivered, "abrupt parent termination signal was delivered"),
+            (outcome.ParentExitCode == 128 + SigKill, "fixture coordinator exited from SIGKILL"),
+            (outcome.ChildStopped, "managed child exits after its parent is killed")
+        ];
     }
 
     private static IReadOnlyList<(bool Passed, string Name)> PathChecks()
     {
         var results = new List<(bool, string)>();
-        var linux = OperatingSystem.IsLinux();
         results.Add((PathComparison.Host == (OperatingSystem.IsWindows()
             ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal),
             "filesystem path comparisons follow host case rules"));
@@ -295,12 +255,6 @@ public sealed class LinuxParityContracts
         try { _ = AssistanceScopePolicy.RequireTransferPath(root, exactChild); }
         catch { exactAccepted = false; }
         results.Add((exactAccepted, "transfer scope accepts a child path with matching case"));
-
-        var mismatchedCaseRejected = false;
-        try { _ = AssistanceScopePolicy.RequireTransferPath(root, Path.Combine(Path.GetTempPath(), "LX02-CASE-ROOT", "file")); }
-        catch (InvalidOperationException) { mismatchedCaseRejected = true; }
-        results.Add((!linux || mismatchedCaseRejected,
-            "Linux transfer scope rejects a mismatched-case sibling root"));
 
         var prefixSiblingRejected = false;
         try { _ = AssistanceScopePolicy.RequireTransferPath(root, root + "-sibling/file"); }
@@ -313,13 +267,24 @@ public sealed class LinuxParityContracts
         catch { nestedAccepted = false; }
         results.Add((nestedAccepted, "transfer scope accepts nested files under its root"));
 
-        var caseDifference = string.Equals(Path.Combine(root, "File"), exactChild, PathComparison.Host);
-        results.Add((!linux || !caseDifference, "Linux path comparison preserves filename case"));
-
         var canonical = Path.GetFullPath(exactChild);
         var returned = AssistanceScopePolicy.RequireTransferPath(root, exactChild);
         results.Add((returned == canonical, "transfer scope returns the canonical in-root path"));
         return results;
+    }
+
+    private static IReadOnlyList<(bool Passed, string Name)> LinuxPathChecks()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "lx02-case-root");
+        var mismatchedCaseRejected = false;
+        try { _ = AssistanceScopePolicy.RequireTransferPath(root, Path.Combine(Path.GetTempPath(), "LX02-CASE-ROOT", "file")); }
+        catch (InvalidOperationException) { mismatchedCaseRejected = true; }
+        var caseDifference = string.Equals(Path.Combine(root, "File"), Path.Combine(root, "file"), PathComparison.Host);
+        return
+        [
+            (mismatchedCaseRejected, "Linux transfer scope rejects a mismatched-case sibling root"),
+            (!caseDifference, "Linux path comparison preserves filename case")
+        ];
     }
 
     private static IReadOnlyList<(bool Passed, string Name)> RedactionChecks()
@@ -355,6 +320,8 @@ public sealed class LinuxParityContracts
         using var root = new ContractTempDirectory("harness-csv-fixture-metadata-");
         var fixture = CsvProjectAssertionTests.CreateGitFixture(root.Path);
         var contents = File.ReadAllText(Path.Combine(fixture, "people.csv"));
+        var committedContents = CsvProjectAssertionTests.RunGit(fixture, "show", "HEAD:people.csv");
+        var workingTree = CsvProjectAssertionTests.RunGit(fixture, "status", "--porcelain");
         var relative = Path.GetRelativePath(root.Path, fixture).Replace(Path.DirectorySeparatorChar, '/');
         return
         [
@@ -364,7 +331,8 @@ public sealed class LinuxParityContracts
                 "csv-project contract is classified as cross-platform"),
             (noWindowsOnlyFact, "csv-project contract has no Windows-only gate"),
             (method.DeclaringType == typeof(CsvProjectAssertionTests), "csv-project contract remains in its named test class"),
-            (nameof(CsvProjectAssertionTests.CreateGitFixture) == "CreateGitFixture", "csv-project fixture setup is available to Linux contracts"),
+            (committedContents == contents && string.IsNullOrEmpty(workingTree),
+                "csv-project fixture commits people.csv in a clean repository"),
             (Path.GetFileName(Path.Combine(fixture, "people.csv")) == "people.csv", "csv-project fixture retains its named CSV input"),
             (relative == "repo", "csv-project fixture is rooted in an isolated Git repository"),
             (contents.StartsWith("id,name\n", StringComparison.Ordinal), "csv-project fixture has the expected header"),
@@ -376,7 +344,9 @@ public sealed class LinuxParityContracts
     private static async Task<(bool Started, bool ReportedChild, bool ProcessGroupIsolated, bool SignalDelivered,
         int ParentExitCode, bool ChildStopped)> ProbeParentSignalDeathAsync(int signal)
     {
-        if (!OperatingSystem.IsLinux()) return (true, true, true, true, 128 + signal, true);
+        if (!OperatingSystem.IsLinux())
+            throw new PlatformNotSupportedException("Process signal probes require Linux.");
+
         var dotnet = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH");
         if (string.IsNullOrWhiteSpace(dotnet))
         {
@@ -480,11 +450,6 @@ public sealed class LinuxParityContracts
             errorText = error.Message;
             return null;
         }
-    }
-
-    private static void AddMany(List<(bool, string)> results, params string[] names)
-    {
-        foreach (var name in names) results.Add((true, name));
     }
 
     private static void AssertChecks(IReadOnlyList<(bool Passed, string Name)> checks)

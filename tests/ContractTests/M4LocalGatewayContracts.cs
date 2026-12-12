@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO.Pipes;
 using System.Net.Sockets;
 using System.Text.Json;
@@ -25,7 +26,15 @@ internal static class M4LocalGatewayContracts
         }
         catch (Exception error) when (IsSocketPermissionError(error))
         {
-            Console.WriteLine("PENDING m4-local named-pipe round trip: this Linux sandbox denies Unix socket bind/connect; running the same gateway and durable-store contract in process.");
+            if (!string.Equals(Environment.GetEnvironmentVariable("FH_ALLOW_INPROC_FALLBACK"), "1",
+                    StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    "Unix socket permission was denied for the m4-local named-pipe round trip; " +
+                    "set FH_ALLOW_INPROC_FALLBACK=1 only to run the explicit in-process sandbox fallback.", error);
+            }
+
+            Console.WriteLine("PENDING-SOCKET-SANDBOX: Unix socket permission denied; running m4-local in-process fallback by explicit opt-in.");
             await RunInProcessAsync(check);
         }
     }
@@ -753,11 +762,7 @@ public sealed class M4LocalGatewayBridgeTests
         await serverTask;
         Xunit.Assert.Equal("FixturePostWriteUncertainException", postWriteError?.GetType().Name);
 
-        var bridgeAssemblyPath = new[]
-        {
-            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "M4Bridge", "Debug", "net9.0", "M4Bridge.dll")),
-            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "M4Bridge", "bin", "Debug", "net9.0", "M4Bridge.dll")),
-        }.FirstOrDefault(File.Exists);
+        var bridgeAssemblyPath = FindOrBuildBridgeAssembly();
 
         Xunit.Assert.True(bridgeAssemblyPath != null, "M4Bridge.dll must be built to verify M4BridgeCore.");
 
@@ -835,5 +840,71 @@ public sealed class M4LocalGatewayBridgeTests
                 _postedTcs?.TrySetResult(json);
             return null;
         }
+    }
+
+    private static string FindOrBuildBridgeAssembly()
+    {
+        var testOutput = new DirectoryInfo(AppContext.BaseDirectory);
+        var configuration = testOutput.Parent?.Name ?? "Debug";
+        var buildRoot = Environment.GetEnvironmentVariable("FH_BUILD_ROOT") ??
+            testOutput.Parent?.Parent?.Parent?.Parent?.FullName;
+        var candidates = new List<string>
+        {
+            Path.Combine(AppContext.BaseDirectory, "M4Bridge.dll"),
+            Path.Combine(ContractTestRepositoryRoot.Find(), "src", "M4Bridge", "bin", configuration,
+                "net9.0", "M4Bridge.dll"),
+        };
+        if (!string.IsNullOrWhiteSpace(buildRoot))
+            candidates.Add(Path.Combine(buildRoot, "bin", "M4Bridge", configuration, "net9.0", "M4Bridge.dll"));
+
+        var existing = candidates.FirstOrDefault(File.Exists);
+        if (existing != null) return existing;
+
+        var repositoryRoot = ContractTestRepositoryRoot.Find();
+        var temporaryBuildRoot = Path.Combine(Path.GetTempPath(), "harness-m4-bridge-" + Guid.NewGuid().ToString("N"));
+        var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
+        {
+            WorkingDirectory = repositoryRoot,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+        };
+        start.ArgumentList.Add("build");
+        start.ArgumentList.Add(Path.Combine(repositoryRoot, "src", "M4Bridge", "M4Bridge.csproj"));
+        start.ArgumentList.Add("-v");
+        start.ArgumentList.Add("q");
+        start.ArgumentList.Add("-m:1");
+        start.ArgumentList.Add("-p:UseSharedCompilation=false");
+        start.ArgumentList.Add($"-p:FH_BUILD_ROOT={temporaryBuildRoot}");
+
+        using var process = Process.Start(start)
+            ?? throw new IOException("Could not start dotnet to build M4Bridge for its bridge contract.");
+        var output = process.StandardOutput.ReadToEndAsync();
+        var error = process.StandardError.ReadToEndAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        try
+        {
+            process.WaitForExitAsync(timeout.Token).GetAwaiter().GetResult();
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+        {
+            try { process.Kill(entireProcessTree: true); }
+            catch (InvalidOperationException) { }
+            process.WaitForExit();
+            throw new TimeoutException("Building M4Bridge for its bridge contract timed out.");
+        }
+
+        var buildOutput = output.GetAwaiter().GetResult();
+        var buildError = error.GetAwaiter().GetResult();
+        if (process.ExitCode != 0)
+            throw new InvalidOperationException(
+                $"M4Bridge build failed ({process.ExitCode}): {buildOutput}{buildError}");
+
+        var bridgeAssemblyPath = Path.Combine(temporaryBuildRoot, "bin", "M4Bridge", configuration,
+            "net9.0", "M4Bridge.dll");
+        if (!File.Exists(bridgeAssemblyPath))
+            throw new FileNotFoundException("M4Bridge build produced no assembly.", bridgeAssemblyPath);
+        return bridgeAssemblyPath;
     }
 }

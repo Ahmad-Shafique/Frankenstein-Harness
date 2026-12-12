@@ -7,7 +7,7 @@ internal static class StaffingContracts
 {
     public static void Run(Action<bool, string> check)
     {
-        LinuxParityContracts.RecordDefaultAssertions(check);
+        LinuxParityContracts.RecordCrossPlatformAssertions(check);
         var plan = Enumerable.Range(1, 4).SelectMany(chain => Chain($"chain-{chain}", 7)).ToArray();
         foreach (var (days, count, forecast) in new[] { (30, 1, 28), (15, 2, 14), (7, 4, 7) })
         {

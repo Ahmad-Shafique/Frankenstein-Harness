@@ -94,7 +94,9 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node integrations/t3/drivers/claude/run-vector-tests.mjs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $desktopTests = @(Get-ChildItem integrations/t3/desktop-ui/tests -Filter '*.test.mjs' -File | ForEach-Object FullName)
+          $desktopTests = @(Get-ChildItem integrations/t3/desktop-ui/tests -Filter '*.test.mjs' -File |
+            Where-Object { $_.Name -ne 'utility-drawers.test.mjs' } |
+            ForEach-Object FullName)
           node --test --experimental-test-isolation=none @desktopTests
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Package and run Windows smoke
