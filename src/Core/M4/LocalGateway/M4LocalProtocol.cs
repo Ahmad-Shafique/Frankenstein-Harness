@@ -22,7 +22,8 @@ public sealed record M4LocalHostMetadata(
     string OwnerAccountId,
     string ConnectionStatus,
     bool IsCurrentDevice,
-    DateTimeOffset LastConfirmedAt);
+    DateTimeOffset LastConfirmedAt,
+    string? WorkspaceName = null);
 
 /// <summary>Only the operations implemented by the deterministic local route are advertised.</summary>
 public sealed record M4LocalRouteMetadata(

@@ -3,17 +3,20 @@ using System.Net.Sockets;
 using System.Text.Json;
 using Harness.Coordinator;
 using Harness.Coordinator.M4.LocalGateway;
+using Harness.Coordinator.M4.Threads;
 using Harness.Core;
 using Harness.Core.M4.Contracts;
 using Harness.Core.M4.LocalGateway;
 using Harness.Infrastructure;
 using Harness.Infrastructure.M4.Reading;
+using Harness.Infrastructure.M4.Threads;
 using Harness.Providers;
 
 internal static class M4LocalGatewayContracts
 {
     public static async Task RunAsync(Action<bool, string> check)
     {
+        VerifyStoppedApprovalKeepsThreadSettled(check);
         await VerifyReadSnapshotDoesNotWriteAndIdleProducerYieldsAsync(check);
         await VerifyInterruptAsync(check);
         try
@@ -72,7 +75,7 @@ internal static class M4LocalGatewayContracts
         try
         {
             Directory.CreateDirectory(root);
-            gateway = new M4LocalGateway(root, provider);
+            gateway = new M4LocalGateway(root, new M4StubTurnBackend(provider));
             producer = gateway.RunProducerAsync(stop.Token);
             var created = await ExecuteAsync(gateway, Guid.NewGuid(), new M4LocalRequest("thread.create"));
             var key = created.Snapshot!.ThreadKey;
@@ -147,7 +150,7 @@ internal static class M4LocalGatewayContracts
             gateway.Dispose();
             gateway = null;
 
-            using var reloaded = new M4LocalGateway(root, provider);
+            using var reloaded = new M4LocalGateway(root, new M4StubTurnBackend(provider));
             var replay = await reloaded.ExecuteAsync(interruptId, new M4LocalRequest("turn.interrupt", key, nativeTurnId), default);
             var afterReplay = await reloaded.ExecuteAsync(Guid.NewGuid(), new M4LocalRequest("thread.get", key), default);
             var reusedId = await reloaded.ExecuteAsync(interruptId,
@@ -175,6 +178,33 @@ internal static class M4LocalGatewayContracts
         }
     }
 
+    private static void VerifyStoppedApprovalKeepsThreadSettled(Action<bool, string> check)
+    {
+        using var rootDirectory = new ContractTempDirectory("harness-m4-local-stopped-approval-");
+        const string environmentId = "env-stopped-approval";
+        const string ownerAccountId = "local-host-owner";
+        const string stopCommandId = "stop-active-turn";
+        const string nativeTurnId = "native-turn-to-stop";
+        var threadKey = new M4ThreadKey(environmentId, "thread-stopped-approval");
+        var actor = new M4ActorContext(ownerAccountId, "client-test", "Test device");
+        var coordinator = new M4ThreadCoordinator(
+            new M4ThreadStore(rootDirectory.Path, environmentId, ownerAccountId));
+        coordinator.CreateOrBindThread(threadKey, rootDirectory.Path, "Stopped approval",
+            new M4ExecutionSegmentBinding("segment-stopped-approval", M4LocalGateway.HarnessInstanceId,
+                M4HarnessKind.LocalStub, ownerAccountId, M4SessionOwnership.Managed,
+                "native-session", nativeTurnId, M4LocalGateway.ModelId, 0, 0), startWorking: true);
+
+        var stopped = coordinator.InterruptTurn(threadKey, actor, stopCommandId, nativeTurnId);
+        var approved = coordinator.ResolveDecision(threadKey, actor, "approve-stopped-turn",
+            $"stopped-{stopCommandId}", approved: true);
+        var stored = coordinator.Store.Find(threadKey);
+        check(stopped.Projection is { Group: M4ThreadGroup.NeedsAttention, ActiveWorkRunning: false } &&
+              approved.Projection is { Group: M4ThreadGroup.Settled, ActiveWorkRunning: false } &&
+              stored is { ActiveWorkRunning: false } && stored.Identity.ActiveSegment.NativeTurnId == null &&
+              stored.PendingRecoveryDecisionIds.Length == 0,
+            "m4-local stopped approval remains settled with no active native turn");
+    }
+
     private static bool IsSocketPermissionError(Exception error)
     {
         if (error is SocketException socket && socket.SocketErrorCode == SocketError.AccessDenied) return true;
@@ -188,7 +218,7 @@ internal static class M4LocalGatewayContracts
         var root = rootDirectory.Path;
         try
         {
-            using var gateway = new M4LocalGateway(root);
+            using var gateway = new M4LocalGateway(root, new M4StubTurnBackend());
             var created = await gateway.ExecuteAsync(Guid.NewGuid(), new M4LocalRequest("thread.create"), default);
             var key = created.Snapshot!.ThreadKey;
             gateway.Reading.OpenReadingView(key,
@@ -207,7 +237,7 @@ internal static class M4LocalGatewayContracts
             var orphanKey = new M4ThreadKey(gateway.EnvironmentId, "orphan-active-turn");
             gateway.Threads.CreateOrBindThread(orphanKey, Path.Combine(root, "workspace"), "Orphan active turn",
                 new M4ExecutionSegmentBinding("orphan-segment", M4LocalGateway.HarnessInstanceId,
-                    M4HarnessKind.Codex, M4LocalGateway.OwnerAccountId, M4SessionOwnership.Managed,
+                    M4HarnessKind.LocalStub, M4LocalGateway.OwnerAccountId, M4SessionOwnership.Managed,
                     "orphan-session", "orphan-native-turn", M4LocalGateway.ModelId, 0, 0), startWorking: true);
             using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(180));
             try { await gateway.RunProducerAsync(cancellation.Token); }
@@ -250,7 +280,7 @@ internal static class M4LocalGatewayContracts
 
         void StartGateway(bool startProducer = true)
         {
-            gateway = new M4LocalGateway(root, Provider());
+            gateway = new M4LocalGateway(root, new M4StubTurnBackend(Provider()));
             if (startProducer) producer = gateway.RunProducerAsync(stop.Token);
         }
 
@@ -411,7 +441,7 @@ internal static class M4LocalGatewayContracts
         async Task StartServerAsync()
         {
             server = FixtureServer.RunAsync(root, pipe, serverToken: stop.Token,
-                enableM4LocalGateway: true, localTurnProvider: Provider());
+                enableM4LocalGateway: true, localTurnBackend: new M4StubTurnBackend(Provider()));
             await Task.Delay(150);
             if (server.IsFaulted) throw new InvalidOperationException("M4 local coordinator failed during startup.", server.Exception);
         }

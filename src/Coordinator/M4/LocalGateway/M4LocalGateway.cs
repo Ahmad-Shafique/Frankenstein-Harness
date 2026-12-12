@@ -28,7 +28,7 @@ public sealed class M4LocalGateway : IDisposable
     private readonly M4EnvironmentRegistry _environments;
     private readonly M4ThreadCoordinator _threads;
     private readonly M4ReadingCoordinator _reading;
-    private readonly M4LocalTurnProvider _provider;
+    private readonly IM4TurnBackend _backend;
     private readonly M4ActorContext _actor;
     private readonly string _environmentId;
     private readonly string _workspacePath;
@@ -40,13 +40,13 @@ public sealed class M4LocalGateway : IDisposable
     public M4ReadingCoordinator Reading => _reading;
     internal int ProducerIdleWaitCount => Volatile.Read(ref _producerIdleWaitCount);
 
-    public M4LocalGateway(string coordinatorDirectory, M4LocalTurnProvider? provider = null)
+    public M4LocalGateway(string coordinatorDirectory, IM4TurnBackend? backend = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(coordinatorDirectory);
         var root = Path.Combine(Path.GetFullPath(coordinatorDirectory), "m4-local");
         Directory.CreateDirectory(root);
         _workspacePath = Path.GetFullPath(root);
-        _provider = provider ?? new M4LocalTurnProvider();
+        _backend = backend ?? new M4UnavailableTurnBackend();
         _environments = new M4EnvironmentRegistry(root);
 
         var existing = _environments.ListHosts(OwnerAccountId)
@@ -138,14 +138,14 @@ public sealed class M4LocalGateway : IDisposable
                 var submitted = candidate.Events.LastOrDefault(ev => ev.EventKind == "turn_submitted" &&
                     string.Equals(ev.NativeTurnId, nativeTurnId, StringComparison.Ordinal));
                 if (submitted == null) continue;
-                var chunks = _provider.CreateChunks(submitted.Summary);
+                var chunks = _backend.CreateChunks(submitted.Summary);
                 var committedCount = candidate.Events.Count(ev => ev.EventKind == "turn_delta" &&
                     string.Equals(ev.NativeTurnId, nativeTurnId, StringComparison.Ordinal));
 
                 if (committedCount < chunks.Length)
                 {
                     // The injected wait is deliberately outside the gate so reads and other turns continue.
-                    await _provider.WaitBeforeChunkAsync(committedCount, cancellationToken);
+                    await _backend.WaitBeforeChunkAsync(committedCount, cancellationToken);
                     await _gate.WaitAsync(cancellationToken);
                     try
                     {
@@ -180,7 +180,7 @@ public sealed class M4LocalGateway : IDisposable
                         IsRootCompletion: true,
                         TerminalStatus: M4TerminalStatus.Completed,
                         CompletedAt: DateTimeOffset.UtcNow,
-                        Summary: _provider.CompletionSummary(submitted.Summary),
+                        Summary: _backend.CompletionSummary(submitted.Summary),
                         ChangedFilesCount: 0,
                         ArtifactsCount: 0,
                         EventSequence: terminalSequence);
@@ -246,13 +246,13 @@ public sealed class M4LocalGateway : IDisposable
 
         var segment = new M4ExecutionSegmentBinding(
             SegmentId: "local-segment-" + commandId.ToString("N"),
-            HarnessInstanceId: HarnessInstanceId,
-            HarnessKind: M4HarnessKind.Codex,
+            HarnessInstanceId: _backend.HarnessInstanceId,
+            HarnessKind: _backend.BindingHarnessKind,
             AccountRef: OwnerAccountId,
             SessionOwnership: M4SessionOwnership.Managed,
             NativeSessionId: "local-session-" + commandId.ToString("N"),
             NativeTurnId: null,
-            EffectiveModelId: ModelId,
+            EffectiveModelId: _backend.ModelId,
             SegmentStartSequence: 0,
             SegmentCursor: 0);
         _threads.CreateOrBindThread(threadKey, _workspacePath, "New thread", segment, startWorking: false);
@@ -265,6 +265,9 @@ public sealed class M4LocalGateway : IDisposable
     {
         var thread = FindLocalThread(threadKey);
         if (thread == null) return Error("thread_not_found", "thread_not_found", "The local thread does not exist.");
+        if (!_backend.IsAvailable)
+            return new M4LocalReply(false, "unavailable", _backend.UnavailableReasonCode ?? "no_harness_available",
+                _backend.UnavailableReason ?? "No harness is available to answer this turn.", Route: RouteMetadata());
         var nativeTurnId = "turn-" + commandId.ToString("N");
         var priorReceipt = thread.SettledReceipts.FirstOrDefault(receipt =>
             string.Equals(receipt.CommandId, commandId.ToString("D"), StringComparison.Ordinal) ||
@@ -283,7 +286,7 @@ public sealed class M4LocalGateway : IDisposable
             return Error("busy", "turn_active", "This thread already has an active turn.");
 
         var result = _threads.SubmitTurn(threadKey, _actor, commandId.ToString("D"), prompt,
-            nativeTurnId: nativeTurnId, effectiveModelId: ModelId);
+            nativeTurnId: nativeTurnId, effectiveModelId: _backend.ModelId);
         if (result.Receipt.Outcome is not (M4CommandOutcome.Applied or M4CommandOutcome.Replayed))
             return new M4LocalReply(false, "rejected", result.Receipt.ReasonCode, result.Receipt.ReasonDetail,
                 Route: RouteMetadata(), Receipt: result.Receipt, Projection: result.Projection);
@@ -494,7 +497,7 @@ public sealed class M4LocalGateway : IDisposable
     private bool IsLocalThread(M4StoredThread thread) =>
         string.Equals(thread.ThreadKey.EnvironmentId, _environmentId, StringComparison.Ordinal) &&
         string.Equals(thread.Identity.OwnerAccountId, OwnerAccountId, StringComparison.Ordinal) &&
-        string.Equals(thread.Identity.ActiveSegment.HarnessInstanceId, HarnessInstanceId, StringComparison.Ordinal);
+        string.Equals(thread.Identity.ActiveSegment.HarnessInstanceId, _backend.HarnessInstanceId, StringComparison.Ordinal);
 
     private M4LocalThreadRow ToRow(M4SidebarThreadEntry entry) => new(
         entry.Identity.ThreadKey,
@@ -518,20 +521,20 @@ public sealed class M4LocalGateway : IDisposable
             }, host.IsCurrentDevice, host.LastConfirmedAt);
     }
 
-    private static M4LocalRouteMetadata RouteMetadata() => new(
-        HarnessInstanceId,
-        "codex",
-        "Local deterministic",
-        "This device",
-        ModelId,
-        "Local deterministic",
-        ["start_session", "submit_turn", "stream_events", "approval_decision", "interrupt", "mark_reviewed_and_settle", "undo_settlement"]);
+    private M4LocalRouteMetadata RouteMetadata() => new(
+        _backend.HarnessInstanceId,
+        _backend.HarnessKind,
+        _backend.DisplayName,
+        _backend.AccountAlias,
+        _backend.ModelId,
+        _backend.ModelDisplayName,
+        _backend.Capabilities.ToArray());
 
     private static M4LocalReply Submission(M4ThreadKey key, string turnId, long cursor,
         M4CommandReceipt receipt, M4ThreadReviewProjection? projection) =>
         new(true, "ok", Submission: new M4LocalTurnSubmission(key, turnId, cursor, receipt, projection), Projection: projection);
 
-    private static M4LocalReply MutationResult(M4CommandReceipt receipt, M4ThreadReviewProjection? projection,
+    private M4LocalReply MutationResult(M4CommandReceipt receipt, M4ThreadReviewProjection? projection,
         string status, bool? approved = null) =>
         new(receipt.Outcome is M4CommandOutcome.Applied or M4CommandOutcome.Replayed,
             status, receipt.ReasonCode, receipt.ReasonDetail, Route: RouteMetadata(), Receipt: receipt,

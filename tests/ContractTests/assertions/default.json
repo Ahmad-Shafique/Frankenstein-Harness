@@ -16,6 +16,7 @@
   "m4-local interrupt rejects stale, malformed, foreign, and unknown targets without changing thread state",
   "m4-local interrupt stops provider output, exposes Stopped attention and ends polling without normal completion",
   "m4-local interrupt retry after reload returns the durable receipt without applying a second effect",
+  "m4-local stopped approval remains settled with no active native turn",
   "fixture coordinator replies to null Command.Text and continues serving its pipe",
   "m4-local legacy /status remains on the existing pipe path",
   "m4-local empty list reports the synthetic online host and no threads",

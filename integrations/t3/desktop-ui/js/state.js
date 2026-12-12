@@ -228,6 +228,7 @@ function applyLocalHostAndRoute(store, host, route) {
       connectionStatus: host.connectionStatus,
       isCurrentDevice: host.isCurrentDevice,
       lastSeenAt: host.lastConfirmedAt,
+      workspaceName: host.workspaceName ?? null,
     };
     store.host = mappedHost;
     store.hosts.set(host.environmentId, mappedHost);
@@ -270,8 +271,8 @@ function localThreadFromRow(store, row, previous = null) {
   thread.segment = row.activeSegment ?? null;
   thread.harnessInstanceId = row.activeSegment?.harnessInstanceId ?? instance?.harnessInstanceId;
   thread.instance = instance;
-  thread.harnessKind = instance?.harnessKind ?? row.activeSegment?.harnessKind ?? "codex";
-  thread.harnessDisplay = instance?.displayName ?? "Local deterministic";
+  thread.harnessKind = instance?.harnessKind ?? row.activeSegment?.harnessKind ?? store.route?.harnessKind ?? "unavailable";
+  thread.harnessDisplay = instance?.displayName ?? store.route?.displayName ?? "Unavailable";
   thread.modelId = row.activeSegment?.effectiveModelId ?? instance?.models?.[0]?.modelId ?? null;
   thread.host = host;
   thread.hostLabel = host?.displayLabel ?? "This device";
@@ -303,6 +304,7 @@ export function applyLocalList(store, reply) {
 export function applyLocalProjection(thread, projection) {
   if (!thread || !projection) return;
   thread.lifecycle = localLifecycle(projection);
+  thread.activeWorkRunning = projection.activeWorkRunning === true;
   thread.attentionReason = projection.attentionReason ?? null;
   thread.pendingReview = projection.pendingReview === true;
   thread.pendingReviewCount = projection.pendingReviewCount ?? 0;
@@ -352,7 +354,7 @@ function applyLocalEvent(thread, event) {
       nativeTurnId: event.nativeTurnId,
       heading: "The local response is ready.",
       summary: event.summary,
-      changedFiles: [],
+      changedFiles: event.changedFiles ?? [],
     };
     return true;
   }
@@ -389,8 +391,8 @@ export function applyLocalSnapshot(store, snapshot, reply = {}) {
   thread.segment = snapshot.activeSegment;
   thread.harnessInstanceId = snapshot.activeSegment?.harnessInstanceId ?? store.route?.harnessInstanceId;
   thread.instance = store.instances.get(thread.harnessInstanceId) ?? [...store.instances.values()][0] ?? null;
-  thread.harnessKind = thread.instance?.harnessKind ?? snapshot.activeSegment?.harnessKind ?? "codex";
-  thread.harnessDisplay = thread.instance?.displayName ?? "Local deterministic";
+  thread.harnessKind = thread.instance?.harnessKind ?? snapshot.activeSegment?.harnessKind ?? store.route?.harnessKind ?? "unavailable";
+  thread.harnessDisplay = thread.instance?.displayName ?? store.route?.displayName ?? "Unavailable";
   thread.modelId = snapshot.activeSegment?.effectiveModelId ?? thread.instance?.models?.[0]?.modelId ?? null;
   thread.host = store.hosts.get(snapshot.threadKey.environmentId) ?? store.host;
   thread.hostLabel = thread.host?.displayLabel ?? "This device";
@@ -414,7 +416,7 @@ export function applyLocalSnapshot(store, snapshot, reply = {}) {
       nativeTurnId: completion.nativeTurnId,
       heading: "The local response is ready.",
       summary: completion.summary,
-      changedFiles: [],
+      changedFiles: completion.changedFiles ?? [],
     };
   }
   if (snapshot.pendingDecision) {

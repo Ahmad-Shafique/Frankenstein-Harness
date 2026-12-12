@@ -67,6 +67,7 @@ const els = {
   emptyAttention: $("empty-attention"),
   sectionButtons: { working: $("head-working"), settled: $("head-settled") },
   title: $("thread-title"),
+  workspaceSwitcher: $("workspace-switcher"), workspaceName: document.querySelector(".workspace-name"),
   harnessPicker: $("harness-picker"), harnessLabel: $("harness-label"),
   modelPicker: $("model-picker"), modelLabel: $("model-label"),
   themeToggle: $("theme-toggle"),
@@ -329,7 +330,7 @@ async function applyLiveMutation(operation, payload, result) {
       saveWorkspaceState();
     }
     renderAll();
-    announceTransition(thread.title, "t1-working");
+    announceProjectionTransition(thread.title, result.submission?.projection ?? result.projection);
     const submission = result.submission;
     if (submission) {
       if (submission.nativeTurnId) thread.activeNativeTurnId = submission.nativeTurnId;
@@ -344,15 +345,15 @@ async function applyLiveMutation(operation, payload, result) {
   if (operation === "review.settle") {
     if (result.receipt?.outcome === "applied" || result.receipt?.outcome === "replayed") {
       if (thread.instance?.capabilities?.some((item) => item.capability === "undo_settlement")) showUndoChip(thread);
-      announceTransition(thread.title, "t3-settled");
+      announceProjectionTransition(thread.title, result.projection);
       document.querySelector(".undo-chip")?.focus();
     }
   } else if (operation === "decision.resolve") {
     void loadLocalThread(key);
-    if (payload.approved) announceTransition(thread.title, "t1-working");
+    announceProjectionTransition(thread.title, result.projection);
   } else if (operation === "review.undo") {
     toast("Settlement undone — the result is back in Needs attention");
-    announceTransition(thread.title, "t2-ready");
+    announceProjectionTransition(thread.title, result.projection);
   } else if (operation === "turn.interrupt") {
     if (thread.activeNativeTurnId === payload.nativeTurnId) thread.activeNativeTurnId = null;
     if (!result.projection) {
@@ -364,6 +365,13 @@ async function applyLiveMutation(operation, payload, result) {
     renderAll();
     toast(result.reason ?? result.receipt?.reasonDetail ?? "Stop acknowledged by the local host.");
   }
+}
+
+function announceProjectionTransition(title, projection) {
+  if (projection?.group === "working") announceTransition(title, "t1-working");
+  else if (projection?.group === "settled") announceTransition(title, "t3-settled");
+  else if (projection?.group === "needs_attention" && projection.attentionReason === "ready_for_review")
+    announceTransition(title, "t2-ready");
 }
 
 async function runLocalMutation(operation, payload, requestId = localRequestId()) {
@@ -567,10 +575,9 @@ function showHoverCard(thread, anchor) {
     dd.title = value;
     grid.append(dt, dd);
   };
-  const ws = thread.workspacePath?.replaceAll("\\", "/").split("/").filter(Boolean).pop() ?? "—";
-  addRow("Workspace", ws);
+  addRow("Workspace", workspaceDisplayName(thread));
   const modelDisplay = thread.instance?.models?.find((m) => m.modelId === thread.modelId)?.displayName ?? thread.modelId ?? "—";
-  addRow("Harness", `${harnessName(thread.harnessKind)} · ${modelDisplay}`);
+  addRow("Harness", `${store.localMode ? (thread.instance?.displayName ?? store.route?.displayName ?? "Unavailable") : harnessName(thread.harnessKind)} · ${modelDisplay}`);
   const status = thread.connection === "offline"
     ? `Offline · last seen ${shortTime(thread.lastSeenAt)}`
     : thread.connection === "reconnecting" ? "Reconnecting…" : "Online";
@@ -592,6 +599,12 @@ function showHoverCard(thread, anchor) {
   card.style.top = `${top}px`;
   card.style.left = `${left}px`;
   hoverCardEl = card;
+}
+
+function workspaceDisplayName(thread) {
+  if (store?.localMode)
+    return thread?.host?.workspaceName ?? store.host?.workspaceName ?? "No workspace selected";
+  return thread?.workspacePath?.replaceAll("\\", "/").split("/").filter(Boolean).pop() ?? "—";
 }
 
 /* ============================ rail rendering ============================ */
@@ -1021,9 +1034,10 @@ function renderEmptyState() {
 }
 
 function renderProgressLine(thread) {
-  const running = thread?.lifecycle === "working" && thread.connection !== "offline" && thread.connection !== "reconnecting";
+  const active = thread ? (thread.activeWorkRunning ?? thread.lifecycle === "working") : false;
+  const running = active && thread.connection !== "offline" && thread.connection !== "reconnecting";
   els.progressLine.hidden = !running;
-  els.stopBtn.hidden = false;
+  els.stopBtn.hidden = !running;
   if (running) {
     els.progressText.textContent = thread.streamProgress ?? thread.reason ?? "Working…";
     const interruptUnavailable = thread.instance?.capabilities?.some(
@@ -1040,11 +1054,12 @@ function renderProgressLine(thread) {
 
 function renderComposerState(thread) {
   const offline = thread?.connection === "offline" || thread?.connection === "reconnecting";
-  els.sendBtn.disabled = offline;
-  els.composerStatus.hidden = !offline;
+  const unavailable = store?.localMode && store.route?.harnessKind === "unavailable";
+  els.sendBtn.disabled = offline || unavailable;
+  els.composerStatus.hidden = !(offline || unavailable);
   els.composerStatus.textContent = offline
     ? `${thread?.hostLabel ?? "Host"} is offline — you can keep drafting`
-    : "";
+    : unavailable ? "No harness is available. Sending is disabled." : "";
   els.composerInput.placeholder = "Reply to this thread…";
   els.composerInput.disabled = false; // draft stays editable (states.md §6)
   // No aria-disabled on the form: it inherits to every descendant in the
@@ -1057,12 +1072,19 @@ function renderComposerState(thread) {
 function updateRecipientLine(thread) {
   // Recipient is visible before sending (references-c1 §5). Default target is
   // the planner route; answering a question pre-targets the asking harness.
-  let target = "planner";
-  let routeTail = "Codex · Codex Standard · Studio PC";
+  let target = store.localMode ? (store.route?.displayName ?? "Unavailable") : "planner";
+  let routeTail = store.localMode
+    ? `${store.route?.displayName ?? "Unavailable"} · ${store.route?.modelDisplayName ?? "No model available"} · ${store.host?.displayLabel ?? "This device"}`
+    : "Codex · Codex Standard · Studio PC";
   if (thread) {
-    const modelDisplay = thread.instance?.models?.find((m) => m.modelId === thread.modelId)?.displayName ?? thread.modelId;
-    target = thread.pendingDecision?.kind === "question" ? `${harnessName(thread.harnessKind)}` : "planner";
-    const harnessDisplay = store.localMode ? (thread.instance?.displayName ?? "Local deterministic") : harnessName(thread.harnessKind);
+    const modelDisplay = thread.instance?.models?.find((m) => m.modelId === thread.modelId)?.displayName ??
+      (store.localMode ? store.route?.modelDisplayName : thread.modelId) ?? "No model available";
+    const harnessDisplay = store.localMode
+      ? (thread.instance?.displayName ?? store.route?.displayName ?? "Unavailable")
+      : harnessName(thread.harnessKind);
+    target = store.localMode
+      ? harnessDisplay
+      : thread.pendingDecision?.kind === "question" ? harnessDisplay : "planner";
     routeTail = `${harnessDisplay} · ${modelDisplay} · ${thread.hostLabel}`;
   }
   els.recipientTarget.textContent = target;
@@ -1088,16 +1110,29 @@ function updateBanner(thread) {
 }
 
 function updateHeaderChips(thread) {
-  const instance = thread?.instance ?? store.instances.get("inst-codex-studio");
+  const instance = thread?.instance ?? (store.localMode
+    ? [...store.instances.values()][0]
+    : store.instances.get("inst-codex-studio"));
   const model = instance?.models?.find((m) => m.modelId === (thread?.modelId ?? instance?.models?.find((m) => m.isDefault)?.modelId));
-  els.harnessLabel.textContent = store.localMode ? "Local" : harnessName(instance?.harnessKind ?? "codex");
+  const displayName = store.localMode
+    ? (store.route?.displayName ?? instance?.displayName ?? "Unavailable")
+    : harnessName(instance?.harnessKind ?? "codex");
+  els.harnessLabel.textContent = displayName;
   els.modelLabel.textContent = model?.displayName ?? "—";
-  els.harnessPicker.setAttribute("aria-label", `Harness: ${harnessName(instance?.harnessKind ?? "codex")}, change harness`);
+  els.harnessPicker.setAttribute("aria-label", `Harness: ${displayName}${store.localMode ? "" : ", change harness"}`);
   els.modelPicker.setAttribute(
     "aria-label",
     `Model: ${model?.displayName ?? "unknown"}${model?.availability === "unavailable" ? ", unavailable" : ""}, change model`);
   els.harnessPicker.disabled = store.localMode;
   els.modelPicker.disabled = store.localMode;
+}
+
+function updateWorkspaceSwitcher(thread) {
+  const workspaceName = store.localMode
+    ? (thread?.host?.workspaceName ?? store.host?.workspaceName ?? "No workspace selected")
+    : "Acme Studio";
+  els.workspaceName.textContent = workspaceName;
+  els.workspaceSwitcher.setAttribute("aria-label", `Workspace: ${workspaceName}${store.localMode ? "" : ", switch workspace"}`);
 }
 
 /* ============================ review actions ============================ */
@@ -1713,9 +1748,17 @@ function drawerContent(name, thread) {
   const frag = document.createDocumentFragment();
 
   if (name === "changes") {
-    const files = thread?.completion?.changedFiles ?? [
-      { path: "src/session/protocol.cs", added: 12, deleted: 3 },
-    ];
+    const files = liveMode
+      ? (thread?.completion?.changedFiles ?? [])
+      : (thread?.completion?.changedFiles ?? [
+        { path: "src/session/protocol.cs", added: 12, deleted: 3 },
+      ]);
+    if (liveMode && files.length === 0) {
+      const empty = document.createElement("p");
+      empty.textContent = "No changed files in this turn";
+      frag.appendChild(empty);
+      return frag;
+    }
     for (const file of files) {
       const head = document.createElement("div");
       head.className = "file-head";
@@ -1723,16 +1766,24 @@ function drawerContent(name, thread) {
       filePath.textContent = file.path;
       const stats = document.createElement("span");
       stats.className = "diff-stats";
-      const additions = document.createElement("span");
-      additions.className = "diff-add-count";
-      additions.textContent = `+${file.added}`;
-      const deletions = document.createElement("span");
-      deletions.className = "diff-del-count";
-      deletions.textContent = `−${file.deleted}`;
-      stats.append(additions, document.createTextNode(" "), deletions);
-      head.append(filePath, stats);
+      if (Number.isFinite(file.added)) {
+        const additions = document.createElement("span");
+        additions.className = "diff-add-count";
+        additions.textContent = `+${file.added}`;
+        stats.appendChild(additions);
+      }
+      if (Number.isFinite(file.deleted)) {
+        const deletions = document.createElement("span");
+        deletions.className = "diff-del-count";
+        deletions.textContent = `−${file.deleted}`;
+        if (stats.childNodes.length) stats.appendChild(document.createTextNode(" "));
+        stats.appendChild(deletions);
+      }
+      head.append(filePath);
+      if (stats.childNodes.length) head.appendChild(stats);
       frag.appendChild(head);
 
+      if (liveMode) continue;
       const diff = document.createElement("div");
       diff.className = "diff";
       diff.setAttribute("role", "group");
@@ -1762,12 +1813,25 @@ function drawerContent(name, thread) {
   }
 
   if (name === "activity") {
-    const items = [
-      { time: "13:09", what: "Turn submitted", id: thread?.lastCommandId ?? "cmd-lc-0" },
-      { time: "13:10", what: "Native turn started", id: thread?.segment?.nativeTurnId ?? "native-codex-t-010" },
-      { time: "13:10", what: "Tool: read ledger rows", id: "seq 33" },
-      { time: "13:10", what: "Root completion recorded", id: thread?.completion?.completionId ?? "comp-root-010" },
-    ];
+    const items = liveMode
+      ? (thread?.events ?? []).map((event) => ({
+        time: event.recordedAt ? new Date(event.recordedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "",
+        what: event.eventKind?.replaceAll("_", " ") ?? "Thread event",
+        summary: event.summary ?? "",
+        id: `seq ${event.sequence}`,
+      }))
+      : [
+        { time: "13:09", what: "Turn submitted", id: thread?.lastCommandId ?? "cmd-lc-0" },
+        { time: "13:10", what: "Native turn started", id: thread?.segment?.nativeTurnId ?? "native-codex-t-010" },
+        { time: "13:10", what: "Tool: read ledger rows", id: "seq 33" },
+        { time: "13:10", what: "Root completion recorded", id: thread?.completion?.completionId ?? "comp-root-010" },
+      ];
+    if (liveMode && items.length === 0) {
+      const empty = document.createElement("p");
+      empty.textContent = "No activity recorded for this thread";
+      frag.appendChild(empty);
+      return frag;
+    }
     for (const item of items) {
       const row = document.createElement("div");
       row.className = "activity-item";
@@ -1776,7 +1840,7 @@ function drawerContent(name, thread) {
       time.textContent = item.time;
       const what = document.createElement("span");
       what.className = "activity-what";
-      what.textContent = item.what;
+      what.textContent = liveMode && item.summary ? `${item.what}: ${item.summary}` : item.what;
       const id = document.createElement("div");
       id.className = "activity-id";
       id.textContent = item.id;
@@ -1788,6 +1852,12 @@ function drawerContent(name, thread) {
   }
 
   if (name === "plan") {
+    if (liveMode) {
+      const empty = document.createElement("p");
+      empty.textContent = "No structured plan reported for this thread";
+      frag.appendChild(empty);
+      return frag;
+    }
     const steps = [
       { state: "done", what: "Read ledger sheet and columns" },
       { state: "done", what: "Group totals by region" },
@@ -1824,7 +1894,7 @@ function drawerContent(name, thread) {
   if (thread) {
     add("Host", `${thread.hostLabel}${thread.isCurrentDevice ? " (this device)" : ""}`);
     add("Connection", thread.connection === "offline" ? `Offline · last seen ${shortTime(thread.lastSeenAt)}` : thread.connection === "reconnecting" ? "Reconnecting…" : "Online");
-    add("Workspace", thread.workspacePath ?? "—");
+    add("Workspace", workspaceDisplayName(thread));
     add("Harness", thread.harnessDisplay);
     add("Session", thread.segment?.sessionOwnership ?? "managed");
     add("Native session", thread.segment?.nativeSessionId ?? "—", true);
@@ -2068,6 +2138,7 @@ $("workspace-switcher").addEventListener("click", () => toast("Single workspace 
 function renderAll() {
   renderRail();
   renderTranscript();
+  updateWorkspaceSwitcher(store.threadsById.get(store.selectedKey));
   if (store.drawerOpen) renderDrawer();
 }
 
@@ -2172,12 +2243,14 @@ function wireStatic() {
 async function boot() {
   initTheme();
   wireDemoStrip();
-  try {
-    await loadFixtures();
-  } catch (error) {
-    els.title.textContent = "Fixture load failed";
-    toast(String(error));
-    return;
+  if (!liveMode) {
+    try {
+      await loadFixtures();
+    } catch (error) {
+      els.title.textContent = "Fixture load failed";
+      toast(String(error));
+      return;
+    }
   }
   try {
     store = liveMode ? createLocalWorld() : createWorld();
