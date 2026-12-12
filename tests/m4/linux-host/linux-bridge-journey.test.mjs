@@ -140,6 +140,22 @@ test("headless Linux bridge completes the live M4 review journey", async (t) => 
       addEventListener("unhandledrejection", event => window.__m4BrowserErrors.push(String(event.reason || "unhandled rejection")));
     })();`,
   });
+  const authOrigin = new URL(ready.url).origin;
+  const authResponse = await fetch(`${authOrigin}/__m4_auth`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${ready.token}`, Origin: authOrigin },
+  });
+  assert.equal(authResponse.status, 200, "POST /__m4_auth must mint a session cookie");
+  const cookieMatch = /^__m4_session=([^;]+)/.exec(authResponse.headers.get("set-cookie") ?? "");
+  assert.ok(cookieMatch, "POST /__m4_auth must return __m4_session cookie");
+  await cdp.send("Network.enable");
+  await cdp.send("Network.setCookie", {
+    name: "__m4_session",
+    value: cookieMatch[1],
+    url: ready.url,
+    httpOnly: true,
+    sameSite: "Strict",
+  });
   await cdp.send("Page.navigate", { url: ready.url });
 
   const evaluate = async (expression) => {

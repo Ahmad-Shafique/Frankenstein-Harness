@@ -13,8 +13,16 @@ namespace Harness.LinuxHost;
 public sealed class LoopbackWebHost
 {
     private const int MaxHeaderBytes = 16 * 1024;
+    private const int ReadBufferBytes = 4096;
+    private const int MaxPreAuthConnections = 32;
+    private const int MaxAuthProbeConnections = 16;
+    private const int MaxAuthenticatedConnections = 64;
+    private const int MaxSessionHashes = 64;
     private const int MaxWebSocketMessageBytes = 1024 * 1024;
+    private const string SessionCookieName = "__m4_session";
     private const string WebSocketGuid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+    private static readonly TimeSpan HeaderReadTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan AuthProbeReadTimeout = TimeSpan.FromMilliseconds(200);
     private readonly string _pipeName;
     private readonly string _uiDirectory;
     private readonly bool _demo;
@@ -24,6 +32,11 @@ public sealed class LoopbackWebHost
     private readonly CancellationTokenSource _stop = new();
     private readonly ConcurrentDictionary<int, TcpClient> _clients = new();
     private readonly ConcurrentDictionary<int, Task> _connections = new();
+    private readonly List<byte[]> _sessionHashes = new();
+    private readonly object _sessionLock = new();
+    private int _preAuthConnections;
+    private int _authProbeConnections;
+    private int _authenticatedConnections;
     private int _nextConnectionId;
     private string _origin = "";
     private int _port;
@@ -44,7 +57,7 @@ public sealed class LoopbackWebHost
     public async Task RunAsync(CancellationToken cancellationToken)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _stop.Token);
-        _listener.Start(32);
+        _listener.Start(128);
         _port = ((IPEndPoint)_listener.LocalEndpoint).Port;
         _origin = $"http://127.0.0.1:{_port}";
         var pageUrl = _origin + "/" + (_demo ? "?demo=1" : "");
@@ -82,9 +95,21 @@ public sealed class LoopbackWebHost
         {
             var client = await _listener.AcceptTcpClientAsync(cancellationToken);
             client.NoDelay = true;
+            var isAuthProbe = false;
+            if (Interlocked.Increment(ref _preAuthConnections) > MaxPreAuthConnections)
+            {
+                Interlocked.Decrement(ref _preAuthConnections);
+                if (Interlocked.Increment(ref _authProbeConnections) > MaxAuthProbeConnections)
+                {
+                    Interlocked.Decrement(ref _authProbeConnections);
+                    _ = RejectExcessClientAsync(client, cancellationToken);
+                    continue;
+                }
+                isAuthProbe = true;
+            }
             var id = Interlocked.Increment(ref _nextConnectionId);
             _clients[id] = client;
-            var task = HandleClientAsync(client, cancellationToken);
+            var task = HandleClientAsync(client, isAuthProbe, cancellationToken);
             _connections[id] = task;
             _ = task.ContinueWith(completed =>
             {
@@ -95,29 +120,114 @@ public sealed class LoopbackWebHost
         }
     }
 
-    private async Task HandleClientAsync(TcpClient client, CancellationToken cancellationToken)
+    private static async Task RejectExcessClientAsync(TcpClient client, CancellationToken cancellationToken)
     {
         try
         {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromMilliseconds(500));
             var stream = client.GetStream();
-            var request = await ReadRequestAsync(stream, cancellationToken);
-            if (request is null) return;
+            await WriteResponseAsync(stream, 429, "Too Many Requests", "text/plain; charset=utf-8",
+                "Too many concurrent connections.", timeout.Token);
+        }
+        catch (Exception error) when (error is OperationCanceledException or IOException or SocketException or ObjectDisposedException) { }
+        finally
+        {
+            try { client.Dispose(); }
+            catch (ObjectDisposedException) { }
+        }
+    }
+
+    private enum ConnectionSlot
+    {
+        None,
+        PreAuth,
+        AuthProbe,
+        Authenticated
+    }
+
+    private void ReleaseSlot(ref ConnectionSlot slot)
+    {
+        switch (slot)
+        {
+            case ConnectionSlot.PreAuth:
+                Interlocked.Decrement(ref _preAuthConnections);
+                break;
+            case ConnectionSlot.AuthProbe:
+                Interlocked.Decrement(ref _authProbeConnections);
+                break;
+            case ConnectionSlot.Authenticated:
+                Interlocked.Decrement(ref _authenticatedConnections);
+                break;
+        }
+        slot = ConnectionSlot.None;
+    }
+
+    private async Task HandleClientAsync(TcpClient client, bool isAuthProbe, CancellationToken cancellationToken)
+    {
+        var slot = isAuthProbe ? ConnectionSlot.AuthProbe : ConnectionSlot.PreAuth;
+        try
+        {
+            var stream = client.GetStream();
+            var readTimeout = isAuthProbe ? AuthProbeReadTimeout : HeaderReadTimeout;
+            var request = await ReadRequestAsync(stream, readTimeout, cancellationToken);
+            if (request is null)
+            {
+                if (isAuthProbe)
+                {
+                    using var writeTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                    writeTimeout.CancelAfter(TimeSpan.FromMilliseconds(500));
+                    await WriteResponseAsync(stream, 429, "Too Many Requests", "text/plain; charset=utf-8",
+                        "Too many concurrent connections.", writeTimeout.Token);
+                }
+                return;
+            }
+
+            if (IsPeerAuthenticated(request.Headers))
+            {
+                if (Interlocked.Increment(ref _authenticatedConnections) <= MaxAuthenticatedConnections)
+                {
+                    ReleaseSlot(ref slot);
+                    slot = ConnectionSlot.Authenticated;
+                }
+                else
+                {
+                    Interlocked.Decrement(ref _authenticatedConnections);
+                    if (isAuthProbe)
+                    {
+                        await WriteResponseAsync(stream, 429, "Too Many Requests", "text/plain; charset=utf-8",
+                            "Too many authenticated connections.", cancellationToken);
+                        return;
+                    }
+                }
+            }
+            else if (isAuthProbe)
+            {
+                await WriteResponseAsync(stream, 429, "Too Many Requests", "text/plain; charset=utf-8",
+                    "Too many concurrent connections.", cancellationToken);
+                return;
+            }
             if (!HeaderEquals(request.Headers, "Host", $"127.0.0.1:{_port}"))
             {
                 await WriteResponseAsync(stream, 400, "Bad Request", "text/plain; charset=utf-8", "Invalid Host header.", cancellationToken);
                 return;
             }
 
-            var target = ParseTarget(request.Target);
-            if (target.Path == "/__m4_ws")
+            if (!TryParseTarget(request.Target, out var targetPath, out _))
             {
-                await UpgradeWebSocketAsync(stream, request, target.Query, cancellationToken);
+                await WriteResponseAsync(stream, 400, "Bad Request", "text/plain; charset=utf-8", "Malformed request target.", cancellationToken);
                 return;
             }
-            if (target.Path == "/__m4_shim.js")
+
+            if (targetPath == "/__m4_auth")
             {
-                await WriteResponseAsync(stream, 200, "OK", "text/javascript; charset=utf-8",
-                    CreateShimScript(), cancellationToken);
+                if (request.Method != "POST")
+                {
+                    await WriteResponseAsync(stream, 405, "Method Not Allowed", "text/plain; charset=utf-8",
+                        "Only POST is supported for /__m4_auth.", cancellationToken);
+                    return;
+                }
+                await HandleAuthAsync(stream, request, cancellationToken);
                 return;
             }
             if (request.Method is not ("GET" or "HEAD"))
@@ -127,10 +237,21 @@ public sealed class LoopbackWebHost
                 return;
             }
 
-            var filePath = ResolveUiFile(target.Path);
+            if (targetPath == "/__m4_ws")
+            {
+                await UpgradeWebSocketAsync(stream, request, cancellationToken);
+                return;
+            }
+            if (targetPath == "/__m4_shim.js")
+            {
+                await HandleShimAsync(stream, request, cancellationToken);
+                return;
+            }
+
+            var filePath = ResolveUiFile(targetPath);
             if (filePath is null || !File.Exists(filePath))
             {
-                if (target.Path == "/favicon.ico")
+                if (targetPath == "/favicon.ico")
                 {
                     await WriteResponseAsync(stream, 204, "No Content", "image/x-icon", Array.Empty<byte>(), cancellationToken);
                     return;
@@ -150,18 +271,69 @@ public sealed class LoopbackWebHost
         {
             Console.Error.WriteLine($"HTTP client failed: {error.GetType().Name}: {error.Message}");
         }
+        finally
+        {
+            ReleaseSlot(ref slot);
+        }
     }
 
-    private async Task UpgradeWebSocketAsync(NetworkStream stream, HttpRequest request,
-        IReadOnlyDictionary<string, string> query, CancellationToken cancellationToken)
+    private async Task HandleAuthAsync(NetworkStream stream, HttpRequest request, CancellationToken cancellationToken)
     {
-        if (request.Method != "GET" || !HeaderContains(request.Headers, "Connection", "Upgrade") ||
-            !HeaderEquals(request.Headers, "Upgrade", "websocket") ||
-            !HeaderEquals(request.Headers, "Sec-WebSocket-Version", "13") ||
-            !query.TryGetValue("token", out var suppliedToken) || !TokenMatches(suppliedToken))
+        if (!IsBearerAuthenticated(request.Headers))
+        {
+            await WriteResponseAsync(stream, 401, "Unauthorized", "text/plain; charset=utf-8",
+                "Invalid bearer credentials.", cancellationToken);
+            return;
+        }
+        if (!request.Headers.TryGetValue("Origin", out var origin) || !string.Equals(origin, _origin, StringComparison.Ordinal))
+        {
+            await WriteResponseAsync(stream, 403, "Forbidden", "text/plain; charset=utf-8",
+                "Auth origin is not allowed.", cancellationToken);
+            return;
+        }
+
+        var sessionToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+        StoreSessionHash(SHA256.HashData(Encoding.ASCII.GetBytes(sessionToken)));
+        var cookieHeader = $"Set-Cookie: {SessionCookieName}={sessionToken}; HttpOnly; SameSite=Strict; Path=/\r\n";
+        await WriteResponseAsync(stream, 200, "OK", "text/plain; charset=utf-8",
+            Encoding.UTF8.GetBytes("ok"), cancellationToken, extraHeaders: cookieHeader);
+    }
+
+    private async Task HandleShimAsync(NetworkStream stream, HttpRequest request, CancellationToken cancellationToken)
+    {
+        if (!IsPeerAuthenticated(request.Headers))
+        {
+            await WriteResponseAsync(stream, 401, "Unauthorized", "text/plain; charset=utf-8",
+                "Unauthorized.", cancellationToken);
+            return;
+        }
+        if (!IsSameOriginShimRequest(request.Headers))
+        {
+            await WriteResponseAsync(stream, 403, "Forbidden", "text/plain; charset=utf-8",
+                "Cross-origin shim access is forbidden.", cancellationToken);
+            return;
+        }
+
+        await WriteResponseAsync(stream, 200, "OK", "text/javascript; charset=utf-8",
+            Encoding.UTF8.GetBytes(CreateShimScript()), cancellationToken,
+            sendBody: request.Method == "GET",
+            extraHeaders: "Cross-Origin-Resource-Policy: same-origin\r\n");
+    }
+
+    private async Task UpgradeWebSocketAsync(NetworkStream stream, HttpRequest request, CancellationToken cancellationToken)
+    {
+        if (!IsPeerAuthenticated(request.Headers))
         {
             await WriteResponseAsync(stream, 401, "Unauthorized", "text/plain; charset=utf-8",
                 "Invalid WebSocket credentials.", cancellationToken);
+            return;
+        }
+        if (request.Method != "GET" || !HeaderContains(request.Headers, "Connection", "Upgrade") ||
+            !HeaderEquals(request.Headers, "Upgrade", "websocket") ||
+            !HeaderEquals(request.Headers, "Sec-WebSocket-Version", "13"))
+        {
+            await WriteResponseAsync(stream, 400, "Bad Request", "text/plain; charset=utf-8",
+                "Invalid WebSocket upgrade request.", cancellationToken);
             return;
         }
         if (!request.Headers.TryGetValue("Origin", out var origin) || !string.Equals(origin, _origin, StringComparison.Ordinal))
@@ -204,7 +376,7 @@ public sealed class LoopbackWebHost
 
     private string CreateShimScript()
     {
-        var endpoint = $"ws://127.0.0.1:{_port}/__m4_ws?token={_token}";
+        var endpoint = $"ws://127.0.0.1:{_port}/__m4_ws";
         var endpointJson = System.Text.Json.JsonSerializer.Serialize(endpoint);
         return $$"""
 (() => {
@@ -272,51 +444,94 @@ public sealed class LoopbackWebHost
         return candidate;
     }
 
-    private static async Task<HttpRequest?> ReadRequestAsync(Stream stream, CancellationToken cancellationToken)
+    private static async Task<HttpRequest?> ReadRequestAsync(Stream stream, TimeSpan readTimeout,
+        CancellationToken cancellationToken)
     {
+        using var headerTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        headerTimeout.CancelAfter(readTimeout);
         using var bytes = new MemoryStream();
-        var oneByte = new byte[1];
-        while (bytes.Length < MaxHeaderBytes)
+        var readBuffer = new byte[ReadBufferBytes];
+        try
         {
-            var count = await stream.ReadAsync(oneByte, cancellationToken);
-            if (count == 0) return null;
-            bytes.WriteByte(oneByte[0]);
-            var length = bytes.Length;
-            if (length < 4) continue;
-            var buffer = bytes.GetBuffer();
-            if (buffer[length - 4] != '\r' || buffer[length - 3] != '\n' ||
-                buffer[length - 2] != '\r' || buffer[length - 1] != '\n') continue;
-            var text = Encoding.ASCII.GetString(buffer, 0, (int)length - 4);
-            var lines = text.Split("\r\n", StringSplitOptions.None);
-            var first = lines[0].Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (first.Length != 3 || !first[2].StartsWith("HTTP/1.", StringComparison.Ordinal)) return null;
-            var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var line in lines.Skip(1))
+            while (bytes.Length < MaxHeaderBytes)
             {
-                var separator = line.IndexOf(':');
-                if (separator <= 0) return null;
-                headers[line[..separator].Trim()] = line[(separator + 1)..].Trim();
+                var remaining = MaxHeaderBytes - (int)bytes.Length;
+                var count = await stream.ReadAsync(readBuffer.AsMemory(0, Math.Min(readBuffer.Length, remaining)),
+                    headerTimeout.Token);
+                if (count == 0) return null;
+                bytes.Write(readBuffer, 0, count);
+                var span = bytes.GetBuffer().AsSpan(0, (int)bytes.Length);
+                var headerEnd = span.IndexOf("\r\n\r\n"u8);
+                if (headerEnd < 0) continue;
+                var text = Encoding.ASCII.GetString(span[..headerEnd]);
+                var lines = text.Split("\r\n", StringSplitOptions.None);
+                var first = lines[0].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (first.Length != 3 || !first[2].StartsWith("HTTP/1.", StringComparison.Ordinal)) return null;
+                var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var line in lines.Skip(1))
+                {
+                    var separator = line.IndexOf(':');
+                    if (separator <= 0) return null;
+                    headers[line[..separator].Trim()] = line[(separator + 1)..].Trim();
+                }
+                return new HttpRequest(first[0], first[1], headers);
             }
-            return new HttpRequest(first[0], first[1], headers);
+            return null;
         }
-        return null;
+        catch (OperationCanceledException) when (headerTimeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
     }
 
-    private static (string Path, IReadOnlyDictionary<string, string> Query) ParseTarget(string target)
+    private static bool TryParseTarget(string target, out string path, out IReadOnlyDictionary<string, string> query)
     {
-        if (target.Length == 0 || target[0] != '/') return ("", new Dictionary<string, string>());
+        var parsedQuery = new Dictionary<string, string>(StringComparer.Ordinal);
+        query = parsedQuery;
+        if (target.Length == 0 || target[0] != '/')
+        {
+            path = "";
+            return false;
+        }
         var queryStart = target.IndexOf('?');
-        var path = queryStart < 0 ? target : target[..queryStart];
-        var query = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (queryStart < 0) return (path, query);
+        path = queryStart < 0 ? target : target[..queryStart];
+        if (!TryUnescapeComponent(path, plusAsSpace: false, out _)) return false;
+        if (queryStart < 0) return true;
         foreach (var pair in target[(queryStart + 1)..].Split('&', StringSplitOptions.RemoveEmptyEntries))
         {
             var separator = pair.IndexOf('=');
             var key = separator < 0 ? pair : pair[..separator];
             var value = separator < 0 ? "" : pair[(separator + 1)..];
-            query[Uri.UnescapeDataString(key.Replace('+', ' '))] = Uri.UnescapeDataString(value.Replace('+', ' '));
+            if (!TryUnescapeComponent(key, plusAsSpace: true, out var decodedKey) ||
+                !TryUnescapeComponent(value, plusAsSpace: true, out var decodedValue))
+                return false;
+            parsedQuery[decodedKey] = decodedValue;
         }
-        return (path, query);
+        return true;
+    }
+
+    private static bool TryUnescapeComponent(string input, bool plusAsSpace, out string unescaped)
+    {
+        for (var i = 0; i < input.Length; i++)
+        {
+            if (input[i] != '%') continue;
+            if (i + 2 >= input.Length || !Uri.IsHexDigit(input[i + 1]) || !Uri.IsHexDigit(input[i + 2]))
+            {
+                unescaped = "";
+                return false;
+            }
+            i += 2;
+        }
+        try
+        {
+            unescaped = Uri.UnescapeDataString(plusAsSpace ? input.Replace('+', ' ') : input);
+            return true;
+        }
+        catch (UriFormatException)
+        {
+            unescaped = "";
+            return false;
+        }
     }
 
     private static async Task WriteResponseAsync(Stream stream, int status, string reason,
@@ -325,7 +540,8 @@ public sealed class LoopbackWebHost
             cancellationToken);
 
     private static async Task WriteResponseAsync(Stream stream, int status, string reason,
-        string contentType, byte[] body, CancellationToken cancellationToken, bool sendBody = true)
+        string contentType, byte[] body, CancellationToken cancellationToken, bool sendBody = true,
+        string? extraHeaders = null)
     {
         var header = Encoding.ASCII.GetBytes(
             $"HTTP/1.1 {status} {reason}\r\n" +
@@ -333,6 +549,7 @@ public sealed class LoopbackWebHost
             $"Content-Length: {body.Length}\r\n" +
             "Cache-Control: no-store\r\n" +
             "X-Content-Type-Options: nosniff\r\n" +
+            (extraHeaders ?? "") +
             "Connection: close\r\n\r\n");
         await stream.WriteAsync(header, cancellationToken);
         if (sendBody && body.Length > 0) await stream.WriteAsync(body, cancellationToken);
@@ -357,6 +574,67 @@ public sealed class LoopbackWebHost
     private static bool HeaderContains(IReadOnlyDictionary<string, string> headers, string name, string expected) =>
         headers.TryGetValue(name, out var value) && value.Split(',').Any(part =>
             string.Equals(part.Trim(), expected, StringComparison.OrdinalIgnoreCase));
+
+    private bool IsPeerAuthenticated(IReadOnlyDictionary<string, string> headers) =>
+        IsBearerAuthenticated(headers) || IsCookieAuthenticated(headers);
+
+    private bool IsBearerAuthenticated(IReadOnlyDictionary<string, string> headers) =>
+        headers.TryGetValue("Authorization", out var auth) &&
+        auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) &&
+        TokenMatches(auth["Bearer ".Length..].Trim());
+
+    private bool IsCookieAuthenticated(IReadOnlyDictionary<string, string> headers)
+    {
+        if (!TryGetCookie(headers, SessionCookieName, out var sessionToken) || sessionToken.Length == 0)
+            return false;
+        var presentedHash = SHA256.HashData(Encoding.ASCII.GetBytes(sessionToken));
+        lock (_sessionLock)
+        {
+            var matched = false;
+            foreach (var storedHash in _sessionHashes)
+            {
+                if (CryptographicOperations.FixedTimeEquals(storedHash, presentedHash))
+                    matched = true;
+            }
+            return matched;
+        }
+    }
+
+    private void StoreSessionHash(byte[] hash)
+    {
+        lock (_sessionLock)
+        {
+            if (_sessionHashes.Count >= MaxSessionHashes)
+                _sessionHashes.RemoveAt(0);
+            _sessionHashes.Add(hash);
+        }
+    }
+
+    private bool IsSameOriginShimRequest(IReadOnlyDictionary<string, string> headers)
+    {
+        var hasOrigin = headers.TryGetValue("Origin", out var origin);
+        if (hasOrigin && !string.Equals(origin, _origin, StringComparison.Ordinal))
+            return false;
+        var hasFetchSite = headers.TryGetValue("Sec-Fetch-Site", out var fetchSite);
+        if (hasFetchSite && !string.Equals(fetchSite, "same-origin", StringComparison.OrdinalIgnoreCase))
+            return false;
+        return hasOrigin || hasFetchSite;
+    }
+
+    private static bool TryGetCookie(IReadOnlyDictionary<string, string> headers, string name, out string value)
+    {
+        value = "";
+        if (!headers.TryGetValue("Cookie", out var cookieHeader)) return false;
+        foreach (var part in cookieHeader.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var separator = part.IndexOf('=');
+            if (separator <= 0) continue;
+            if (!string.Equals(part[..separator].Trim(), name, StringComparison.Ordinal)) continue;
+            value = part[(separator + 1)..].Trim();
+            return true;
+        }
+        return false;
+    }
 
     private bool TokenMatches(string token)
     {

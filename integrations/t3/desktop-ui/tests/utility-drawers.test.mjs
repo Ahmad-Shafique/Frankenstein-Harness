@@ -154,6 +154,22 @@ test("utility drawers use the real Coordinator through LinuxHost", async (t) => 
     const original = console.error.bind(console);
     console.error = (...args) => { window.__utilityConsoleErrors.push(args.map(String).join(" ")); original(...args); };
   })();` });
+  const authOrigin = new URL(hostUrl).origin;
+  const authResponse = await fetch(`${authOrigin}/__m4_auth`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${host.token}`, Origin: authOrigin },
+  });
+  assert.equal(authResponse.status, 200, "POST /__m4_auth must mint a session cookie");
+  const cookieMatch = /^__m4_session=([^;]+)/.exec(authResponse.headers.get("set-cookie") ?? "");
+  assert.ok(cookieMatch, "POST /__m4_auth must return __m4_session cookie");
+  await uiCdp.send("Network.enable");
+  await uiCdp.send("Network.setCookie", {
+    name: "__m4_session",
+    value: cookieMatch[1],
+    url: hostUrl,
+    httpOnly: true,
+    sameSite: "Strict",
+  });
   await uiCdp.send("Page.navigate", { url: hostUrl });
 
   const evaluate = async (expression) => {
