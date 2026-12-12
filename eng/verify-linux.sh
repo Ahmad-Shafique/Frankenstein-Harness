@@ -80,6 +80,18 @@ if [ "${errors:-1}" -ne 0 ]; then
   grep -E 'error ' <<<"$build_out" | head -20
   exit 1
 fi
+# M4Bridge stays outside ContractTests' locked restore graph. Build it into
+# this gate's shared root and pass that exact artifact to the bridge contracts.
+if bridge_build_out=$("$DOTNET_BIN" build src/M4Bridge/M4Bridge.csproj "${BUILD_ARGS[@]}" 2>&1); then
+  printf 'PASS m4-bridge-build\n'
+else
+  bridge_build_rc=$?
+  printf '%s\n' "$bridge_build_out" >&2
+  echo "FAIL m4-bridge-build exit=$bridge_build_rc" >&2
+  exit "$bridge_build_rc"
+fi
+export FH_M4BRIDGE_ASSEMBLY="$BUILD_ROOT/bin/M4Bridge/Debug/net9.0/M4Bridge.dll"
+[ -f "$FH_M4BRIDGE_ASSEMBLY" ] || { echo "FAIL missing artifact $FH_M4BRIDGE_ASSEMBLY"; exit 1; }
 # Confirm the cross-platform assemblies were actually produced this run.
 for dll in "$BUILD_ROOT/bin/Core/Debug/net9.0/Core.dll" \
            "$BUILD_ROOT/bin/Infrastructure/Debug/net9.0/Infrastructure.dll" \

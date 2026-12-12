@@ -314,6 +314,23 @@ else
   exit "$build_rc"
 fi
 
+CURRENT_SUITE='m4-bridge-build'
+if bridge_build_out=$("$DOTNET_BIN" build src/M4Bridge/M4Bridge.csproj -v q -m:1 \
+    -p:RestoreLockedMode=true -p:RestoreUseSkipNonexistentTargets=false -p:UseSharedCompilation=false \
+    "-p:FH_BUILD_ROOT=$BUILD_ROOT" 2>&1); then
+  printf 'PASS m4-bridge-build\n'
+else
+  bridge_build_rc=$?
+  printf '%s\n' "$bridge_build_out" >&2
+  exit "$bridge_build_rc"
+fi
+export FH_M4BRIDGE_ASSEMBLY="$BUILD_ROOT/bin/M4Bridge/Debug/net9.0/M4Bridge.dll"
+if [[ ! -f "$FH_M4BRIDGE_ASSEMBLY" ]]; then
+  echo "FAIL m4-bridge-build missing artifact $FH_M4BRIDGE_ASSEMBLY" >&2
+  exit 1
+fi
+CURRENT_SUITE=''
+
 run_xunit default tests/ContractTests FullyQualifiedName~DefaultContractAssertionTests 251 xunit:DefaultContractAssertionTests
 run_xunit m4-contracts tests/M4ContractTests FullyQualifiedName~M4ContractsScenarioTests 502 xunit:M4ContractsScenarioTests
 run_xunit m4-threads tests/M4ContractTests FullyQualifiedName~M4ThreadStateScenarioTests 57 xunit:M4ThreadStateScenarioTests
