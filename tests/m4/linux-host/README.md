@@ -4,9 +4,11 @@ This test starts the actual `Coordinator` and the `LinuxHost`, uses the Coordina
 
 From the repository root:
 
+Set `C1_BROWSER_PATH` to an installed Chromium or Chrome executable before running.
+
 ```bash
 PATH="$HOME/.dotnet:$PATH" \
-C1_BROWSER_PATH=/home/dev/.hermes/tools/chromium-1254/chrome-linux64/chrome \
+C1_BROWSER_PATH="$C1_BROWSER_PATH" \
 C1_BROWSER_NO_SANDBOX=1 \
 node --test tests/m4/linux-host/
 ```
@@ -17,7 +19,7 @@ The deliberate negative control points LinuxHost at a dead pipe while still star
 
 ```bash
 PATH="$HOME/.dotnet:$PATH" \
-C1_BROWSER_PATH=/home/dev/.hermes/tools/chromium-1254/chrome-linux64/chrome \
+C1_BROWSER_PATH="$C1_BROWSER_PATH" \
 C1_BROWSER_NO_SANDBOX=1 \
 LX01_NEGATIVE_CONTROL=dead-pipe \
 node --test tests/m4/linux-host/

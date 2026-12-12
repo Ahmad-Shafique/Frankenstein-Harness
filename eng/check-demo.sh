@@ -17,6 +17,7 @@ else
 fi
 "${PYTHON_CMD[@]}" -B - <<'PY'
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -61,6 +62,28 @@ total_artifacts = 0
 def count_words(text: str) -> int:
     return len(re.findall(r"[A-Za-z0-9][A-Za-z0-9'’._/-]*", text))
 
+def git_output(*args: str) -> str:
+    result = subprocess.run(["git", *args], text=True, capture_output=True)
+    if result.returncode != 0:
+        raise RuntimeError(result.stderr.strip() or f"git {' '.join(args)} failed")
+    return result.stdout.strip()
+
+def tracked_markdown_paths() -> list[Path]:
+    names = git_output("ls-files", "--cached", "--", "docs/demo/*.md").splitlines()
+    names.extend(git_output("ls-files", "--cached", "--", "README.md", "tests/m4/linux-host/README.md").splitlines())
+    return [Path(name) for name in sorted(set(names))]
+
+def linked_milestone5_receipts(path: Path, text: str) -> list[Path]:
+    receipts = []
+    for target in re.findall(r"\[[^\]]*\]\(([^)]+)\)", text):
+        clean = target.split("#")[0].split("?")[0]
+        if not re.search(r"(?:^|/)LX-[^/]+\.md$", clean):
+            continue
+        resolved = (path.parent / clean).resolve()
+        if "docs/evidence/milestone-5/" in resolved.as_posix() and resolved.is_file():
+            receipts.append(resolved)
+    return receipts
+
 for number, path in waves:
     text = path.read_text(encoding="utf-8")
 
@@ -83,6 +106,31 @@ for number, path in waves:
         if brief_words > OWNER_BRIEF_MAX_WORDS:
             errors.append(
                 f"{path.name}: '## Owner brief' has {brief_words} words, max {OWNER_BRIEF_MAX_WORDS}"
+            )
+
+        progress_lines = [
+            line for line in brief_body.splitlines()
+            if re.search(r"\bM4(?:/AA)? register rows moved\s*:", line, re.IGNORECASE)
+        ]
+        explicit_progress = False
+        for line in progress_lines:
+            value = re.split(r"\bM4(?:/AA)? register rows moved\s*:", line, maxsplit=1, flags=re.IGNORECASE)[1]
+            if re.match(r"\s*(?:\d+\b|none\b|(?:AA|M4)-\d+\b)", value, re.IGNORECASE):
+                explicit_progress = True
+        # W2 predates this field but already records an explicit before/after M4
+        # acceptance-row count in its owner-brief cost line; retain that evidence
+        # as the sole legacy equivalent allowed by this slice's write boundary.
+        if number == 2 and re.search(
+            r"\b\d+\s*/\s*\d+\s*(?:→|->)\s*\d+\s*/\s*\d+\s+M4 acceptance rows\b",
+            brief_body,
+            re.IGNORECASE,
+        ):
+            explicit_progress = True
+        if len(progress_lines) > 1:
+            errors.append(f"{path.name}: '## Owner brief' has multiple M4/AA register progress lines")
+        elif not explicit_progress:
+            errors.append(
+                f"{path.name}: '## Owner brief' needs an explicit M4/AA register rows moved count or list (or historical M4 wording)"
             )
 
     # 2. PRODUCT.md Capability ledger row for W<N>
@@ -239,6 +287,74 @@ for number, path in waves:
             errors.append(
                 f"{path.name}: card {index} ({title}) is missing a 7-40 char commit SHA"
             )
+
+# Every cited commit in a wave or its linked LX receipt must be in this tree's
+# ancestry. Do not let a valid-looking abbreviated SHA silently point at a lane
+# commit that was rebased away before integration.
+sha_paths = set()
+for _, path in waves:
+    sha_paths.add(path.resolve())
+    sha_paths.update(linked_milestone5_receipts(path, path.read_text(encoding="utf-8")))
+for path in sorted(sha_paths):
+    text = path.read_text(encoding="utf-8")
+    relpath = path.relative_to(Path.cwd()).as_posix()
+    commit_tokens = set(re.findall(
+        r"(?<![0-9a-f])[0-9a-f]{7,40}(?![0-9a-f])", text, re.IGNORECASE
+    ))
+    for sha in sorted(commit_tokens):
+        isolated_or_labeled = False
+        for match in re.finditer(re.escape(sha), text, re.IGNORECASE):
+            line_start = text.rfind("\n", 0, match.start()) + 1
+            line_end = text.find("\n", match.end())
+            if line_end < 0:
+                line_end = len(text)
+            line = text[line_start:line_end].lower()
+            tick = chr(96)
+            code_start = text.rfind(tick, 0, match.start())
+            code_end = text.find(tick, match.end())
+            isolated_inline_code = (
+                code_start >= 0 and code_end >= 0 and text[code_start + 1:code_end].strip() == sha
+            )
+            context_words = set(re.findall(r"[a-z]+", line))
+            has_commit_context = bool(
+                context_words.intersection({"sha", "commit", "lane", "merge", "base"})
+            )
+            if isolated_inline_code or has_commit_context:
+                isolated_or_labeled = True
+                break
+        resolves_as_commit = subprocess.run(
+            ["git", "rev-parse", "--verify", "--quiet", sha + "^{commit}"],
+            text=True,
+            capture_output=True,
+        ).returncode == 0
+        # A plain English word such as "succeeded" and a numeric timestamp can
+        # look hexadecimal. Include standalone/labeled citations and any token
+        # that Git resolves as a commit; then require ancestry below.
+        if not (isolated_or_labeled or resolves_as_commit):
+            continue
+        result = subprocess.run(
+            ["git", "merge-base", "--is-ancestor", sha, "HEAD"],
+            text=True,
+            capture_output=True,
+        )
+        if result.returncode != 0:
+            errors.append(f"{relpath}: cited commit SHA {sha} is not an ancestor of HEAD")
+
+# Keep rendered docs portable. Scan tracked Markdown only so generated and
+# ignored evidence can never make a clean source checkout depend on this host.
+personal_path_patterns = (
+    (re.compile(r"/home/dev/", re.IGNORECASE), "/home/dev/"),
+    (re.compile(r"/Users/", re.IGNORECASE), "/Users/"),
+    (re.compile(r"F:\\", re.IGNORECASE), "F:\\"),
+    (re.compile(r"C:\\Users\\", re.IGNORECASE), "C:\\Users\\"),
+)
+for path in tracked_markdown_paths():
+    text = path.read_text(encoding="utf-8")
+    for line_number, line in enumerate(text.splitlines(), start=1):
+        for pattern, label in personal_path_patterns:
+            if pattern.search(line):
+                errors.append(f"{path.as_posix()}:{line_number}: personal host path contains {label}")
+                break
 
 if errors:
     print("FAIL demo guard")

@@ -47,27 +47,39 @@ Register: [`docs/MILESTONE-4.md`](docs/MILESTONE-4.md) · gaps: [blocked closure
 
 ## Install and try it
 
-Requires Windows 10/11 x64, the .NET 9 Desktop Runtime and WebView2 Runtime. The
-M4 workspace is the only interactive desktop shell, and its UI is bundled beside
-`Desktop.exe` in the portable package.
+### Linux desktop alpha
 
-```powershell
-# from the repository root
-& ./eng/verify.ps1 -Scope Quick -Milestone M1
-& ./eng/start-fixture.ps1
+The current alpha is Linux desktop. From an extracted package,
+`./start-harness.sh` opens the M4 workspace composer. The script ships in the
+package, not the source root. See [`docs/PORTABLE-LINUX.md`](docs/PORTABLE-LINUX.md)
+for package prerequisites and details.
+
+### Legacy offline fixture (CLI only)
+
+The `/goal` fixture is a separate Coordinator CLI path, not a desktop command.
+With the .NET 9 SDK, build the Coordinator. In terminal 1, choose a new state
+directory and pipe; copy those values into terminal 2. Generate fresh UUIDs for
+each send:
+
+```bash
+dotnet build src/Coordinator/Coordinator.csproj
+STATE_DIR="$(mktemp -d)"
+PIPE="fh-offline-fixture-$RANDOM"
+printf 'Reuse STATE_DIR=%q and PIPE=%q in the second terminal.\n' "$STATE_DIR" "$PIPE"
+dotnet run --project src/Coordinator --no-build -- serve "$STATE_DIR" "$PIPE"
+# In a second terminal, reuse the printed STATE_DIR and PIPE values.
+GOAL_ID="$(python3 -c 'import uuid; print(uuid.uuid4())')"
+STATUS_ID="$(python3 -c 'import uuid; print(uuid.uuid4())')"
+dotnet run --project src/Coordinator --no-build -- send "$PIPE" "$GOAL_ID" "/goal README smoke"
+dotnet run --project src/Coordinator --no-build -- send "$PIPE" "$STATUS_ID" "/status"
 ```
 
-Then open the tray icon and use the dashboard:
+`/status` returns the run created by `/goal`. The 20-checkpoint CLI fixture uses
+no network or accounts.
 
-- `/goal <text>` — start or revise a fixture run
-- plain text — record direction in the active run
-- `/status`, `/help`
+### Windows package
 
-The fixture runs 20 checkpoints with no network and no accounts, so it is safe to
-try. Closing the M4 workspace hides it to the notification area; the separately
-started coordinator continues to the end of the run.
-
-Building the package needs the .NET 9 SDK pinned in `global.json` (9.0.300):
+Build the Windows archive with the .NET 9 SDK pinned in `global.json` (9.0.300):
 
 ```bash
 # any host, including Linux — produces the Windows archive
@@ -75,20 +87,14 @@ bash eng/package-linux.sh --evidence-dir ./artifacts/package
 bash eng/verify-package-contents.sh ./artifacts/package/FrankensteinHarness-0.1.0-preview.1-windows.zip
 ```
 
-The internal identity change is breaking for existing local instances. New
-launches use `FrankensteinHarness.Fixture.*` pipes and
-`%LOCALAPPDATA%\FrankensteinHarness\fixture`; old `CustomHarness` pipe clients
-and `%LOCALAPPDATA%\CustomHarness\fixture` state are not dual-read or migrated.
-Android's package ID also changed to `com.frankensteinharness.mobile`, so Android
-keeps the previous install and its private data separately. The existing
-`customharness://` notification scheme remains the M4/1 wire contract.
+Windows uses `FrankensteinHarness.Fixture.*` pipes and
+`%LOCALAPPDATA%\FrankensteinHarness\fixture`; old `CustomHarness` pipes and state
+are not dual-read or migrated. The Android package ID changed, so its previous
+install stays separate. `customharness://` notifications remain the M4/1 contract.
+See [`docs/PORTABLE.md`](docs/PORTABLE.md) for Windows launch and storage details.
 
-> WebView2, the tray shell and native keyboard/scaling behaviour are Windows-only
-> facts. Compiling on Linux proves nothing about them; every desktop visual and
-> runtime check is recorded as `PENDING-WINDOWS`.
-
-Environment setup is a script and a pinned SDK — no installer, and no cloud
-dependency for the fixture.
+Windows WebView2 runtime and native behaviour remain `PENDING-WINDOWS`; Linux
+compilation does not prove them.
 
 Deeper operations — verification scopes, providers, planning commands, dispatch
 and text edits — are in [`docs/OPERATIONS.md`](docs/OPERATIONS.md).
