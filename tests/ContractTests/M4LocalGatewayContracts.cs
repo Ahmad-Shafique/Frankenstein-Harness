@@ -844,23 +844,25 @@ public sealed class M4LocalGatewayBridgeTests
 
     private static string FindOrBuildBridgeAssembly()
     {
-        var testOutput = new DirectoryInfo(AppContext.BaseDirectory);
-        var configuration = testOutput.Parent?.Name ?? "Debug";
-        var buildRoot = Environment.GetEnvironmentVariable("FH_BUILD_ROOT") ??
-            testOutput.Parent?.Parent?.Parent?.Parent?.FullName;
-        var candidates = new List<string>
-        {
-            Path.Combine(AppContext.BaseDirectory, "M4Bridge.dll"),
-            Path.Combine(ContractTestRepositoryRoot.Find(), "src", "M4Bridge", "bin", configuration,
-                "net9.0", "M4Bridge.dll"),
-        };
-        if (!string.IsNullOrWhiteSpace(buildRoot))
-            candidates.Add(Path.Combine(buildRoot, "bin", "M4Bridge", configuration, "net9.0", "M4Bridge.dll"));
-
-        var existing = candidates.FirstOrDefault(File.Exists);
-        if (existing != null) return existing;
-
         var repositoryRoot = ContractTestRepositoryRoot.Find();
+        var bridgeSourceDirectory = Path.Combine(repositoryRoot, "src", "M4Bridge");
+        var overridePath = Environment.GetEnvironmentVariable("FH_M4BRIDGE_ASSEMBLY");
+        const string buildCommand = "dotnet build src/M4Bridge/M4Bridge.csproj";
+        if (!string.IsNullOrWhiteSpace(overridePath))
+        {
+            var explicitAssemblyPath = Path.GetFullPath(overridePath);
+            if (!File.Exists(explicitAssemblyPath))
+            {
+                throw new FileNotFoundException(
+                    $"FH_M4BRIDGE_ASSEMBLY points to a missing file: '{explicitAssemblyPath}'. " +
+                    $"Build M4Bridge with '{buildCommand}' and point FH_M4BRIDGE_ASSEMBLY to the produced DLL.",
+                    explicitAssemblyPath);
+            }
+
+            EnsureBridgeAssemblyIsFresh(explicitAssemblyPath, bridgeSourceDirectory, buildCommand);
+            return explicitAssemblyPath;
+        }
+
         var temporaryBuildRoot = Path.Combine(Path.GetTempPath(), "harness-m4-bridge-" + Guid.NewGuid().ToString("N"));
         var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
         {
@@ -871,7 +873,7 @@ public sealed class M4LocalGatewayBridgeTests
             CreateNoWindow = true,
         };
         start.ArgumentList.Add("build");
-        start.ArgumentList.Add(Path.Combine(repositoryRoot, "src", "M4Bridge", "M4Bridge.csproj"));
+        start.ArgumentList.Add(Path.Combine(bridgeSourceDirectory, "M4Bridge.csproj"));
         start.ArgumentList.Add("-v");
         start.ArgumentList.Add("q");
         start.ArgumentList.Add("-m:1");
@@ -879,7 +881,7 @@ public sealed class M4LocalGatewayBridgeTests
         start.ArgumentList.Add($"-p:FH_BUILD_ROOT={temporaryBuildRoot}");
 
         using var process = Process.Start(start)
-            ?? throw new IOException("Could not start dotnet to build M4Bridge for its bridge contract.");
+            ?? throw new IOException($"Could not start dotnet to build M4Bridge. Run '{buildCommand}'.");
         var output = process.StandardOutput.ReadToEndAsync();
         var error = process.StandardError.ReadToEndAsync();
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
@@ -892,19 +894,49 @@ public sealed class M4LocalGatewayBridgeTests
             try { process.Kill(entireProcessTree: true); }
             catch (InvalidOperationException) { }
             process.WaitForExit();
-            throw new TimeoutException("Building M4Bridge for its bridge contract timed out.");
+            throw new TimeoutException($"Building M4Bridge for its bridge contract timed out. Run '{buildCommand}'.");
         }
 
         var buildOutput = output.GetAwaiter().GetResult();
         var buildError = error.GetAwaiter().GetResult();
         if (process.ExitCode != 0)
+        {
             throw new InvalidOperationException(
-                $"M4Bridge build failed ({process.ExitCode}): {buildOutput}{buildError}");
+                $"M4Bridge build failed ({process.ExitCode}): {buildOutput}{buildError}Build it with '{buildCommand}'.");
+        }
 
+        var testOutput = new DirectoryInfo(AppContext.BaseDirectory);
+        var configuration = testOutput.Parent?.Name ?? "Debug";
         var bridgeAssemblyPath = Path.Combine(temporaryBuildRoot, "bin", "M4Bridge", configuration,
             "net9.0", "M4Bridge.dll");
         if (!File.Exists(bridgeAssemblyPath))
-            throw new FileNotFoundException("M4Bridge build produced no assembly.", bridgeAssemblyPath);
+        {
+            throw new FileNotFoundException(
+                $"M4Bridge build produced no assembly at '{bridgeAssemblyPath}'. Run '{buildCommand}'.",
+                bridgeAssemblyPath);
+        }
+
+        EnsureBridgeAssemblyIsFresh(bridgeAssemblyPath, bridgeSourceDirectory, buildCommand);
         return bridgeAssemblyPath;
+    }
+
+    private static void EnsureBridgeAssemblyIsFresh(string assemblyPath, string sourceDirectory, string buildCommand)
+    {
+        var assemblyTimestamp = File.GetLastWriteTimeUtc(assemblyPath);
+        var projectPath = Path.Combine(sourceDirectory, "M4Bridge.csproj");
+        var sourceFiles = Directory.EnumerateFiles(sourceDirectory, "*.cs", SearchOption.AllDirectories)
+            .Where(path => !path.Split(
+                    new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar },
+                    StringSplitOptions.RemoveEmptyEntries)
+                .Any(part => string.Equals(part, "bin", StringComparison.OrdinalIgnoreCase) ||
+                             string.Equals(part, "obj", StringComparison.OrdinalIgnoreCase)))
+            .Prepend(projectPath);
+        var staleSource = sourceFiles.FirstOrDefault(path => File.GetLastWriteTimeUtc(path) > assemblyTimestamp);
+        if (staleSource != null)
+        {
+            throw new InvalidOperationException(
+                $"M4Bridge.dll at '{assemblyPath}' is stale; source '{staleSource}' is newer. " +
+                $"Build the bridge with '{buildCommand}'.");
+        }
     }
 }
