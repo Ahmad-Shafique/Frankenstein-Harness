@@ -8,7 +8,7 @@ What that wave bought, with numbers and limits: [`demo/W2.md`](demo/W2.md). What
 
 The owner narrowed the shipped product to a **local Linux desktop alpha**; Windows follows the owner's
 acceptance of it, Android after Windows. The work is inventoried in
-[`audit/ALPHA-REGISTER.md`](audit/ALPHA-REGISTER.md) (`AA-01`–`AA-16`) against the joint cross-family audit
+[`audit/ALPHA-REGISTER.md`](audit/ALPHA-REGISTER.md) (`AA-01`–`AA-18`) against the joint cross-family audit
 [`audit/AUDIT-2026-12-12-JOINT.md`](audit/AUDIT-2026-12-12-JOINT.md) and its two-round debate in
 [`audit/debate-2026-12-12/`](audit/debate-2026-12-12/). `MILESTONE-4.md` rows `M4-12`–`M4-20` stay open and
 deferred; they are not the alpha gate.
