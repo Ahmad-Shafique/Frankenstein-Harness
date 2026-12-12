@@ -264,6 +264,88 @@ await check("interrupt: turn/interrupt records an M4 interruption and the thread
   });
 });
 
+await check("idempotency: dropped turn/start reply returns uncertain and retry reconciles with zero duplicate turn/start", async () => {
+  const stub = new CodexOfflineStub();
+  let turnStartWireCount = 0;
+  const origFeed = stub.feedClientLine.bind(stub);
+  stub.feedClientLine = (line) => {
+    try {
+      const msg = JSON.parse(line);
+      if (msg.method === "turn/start") turnStartWireCount += 1;
+    } catch { /* ignore */ }
+    return origFeed(line);
+  };
+  stub.dropNextTurnStartReply();
+
+  const driver = new CodexDriver({
+    codexExe: "offline",
+    environmentId: ENV,
+    harnessInstanceId: "inst-codex-d1",
+    offlineStub: stub,
+    now: NOW,
+    rpcTimeoutMs: 50,
+  });
+  await driver.start();
+  driver.enableEventMapping();
+  try {
+    const binding = await driver.startThread("thread-drop");
+    const first = await driver.submitTurn(binding.nativeThreadId, "cmd-drop-1", "once");
+    assert.equal(first.outcome, "uncertain", "lost reply must return uncertain outcome");
+    assert.equal(first.effectApplied, null, "lost reply must have effectApplied === null");
+
+    const retry = await driver.submitTurn(binding.nativeThreadId, "cmd-drop-1", "once");
+    assert.equal(retry.outcome, "replayed", "retry reconciles to replayed");
+    assert.equal(retry.deduplicated, true);
+    assert.ok(retry.nativeTurnId, "retry recovers nativeTurnId");
+
+    const completed = driver.streamEvents(binding.nativeThreadId, 0)
+      .filter((e) => e.eventKind === "turn_completed");
+    assert.equal(completed.length, 1, "exactly one turn_completed event");
+    assert.equal(completed[0].nativeTurnId, retry.nativeTurnId, "completed turn matches recovered nativeTurnId");
+    assert.equal(turnStartWireCount, 1, "zero second turn/start frames on the wire");
+  } finally {
+    await driver.stop();
+  }
+});
+
+await check("idempotency: new commandId with identical prompt text still dispatches a new turn", async () => {
+  const stub = new CodexOfflineStub();
+  let turnStartWireCount = 0;
+  const origFeed = stub.feedClientLine.bind(stub);
+  stub.feedClientLine = (line) => {
+    try {
+      const msg = JSON.parse(line);
+      if (msg.method === "turn/start") turnStartWireCount += 1;
+    } catch { /* ignore */ }
+    return origFeed(line);
+  };
+
+  const driver = new CodexDriver({
+    codexExe: "offline",
+    environmentId: ENV,
+    harnessInstanceId: "inst-codex-d1",
+    offlineStub: stub,
+    now: NOW,
+    rpcTimeoutMs: 50,
+  });
+  await driver.start();
+  driver.enableEventMapping();
+  try {
+    const binding = await driver.startThread("thread-same-prompt");
+    const first = await driver.submitTurn(binding.nativeThreadId, "cmd-same-1", "once");
+    const second = await driver.submitTurn(binding.nativeThreadId, "cmd-same-2", "once");
+    assert.equal(first.outcome, "applied");
+    assert.equal(second.outcome, "applied");
+    assert.notEqual(first.nativeTurnId, second.nativeTurnId, "distinct commandIds produce distinct native turns");
+    const completed = driver.streamEvents(binding.nativeThreadId, 0)
+      .filter((e) => e.eventKind === "turn_completed");
+    assert.equal(completed.length, 2, "two turn_completed events for two distinct commandIds");
+    assert.equal(turnStartWireCount, 2, "two turn/start frames on the wire");
+  } finally {
+    await driver.stop();
+  }
+});
+
 console.log("");
 if (failures.length > 0) {
   console.log(`RESULT: ${passed} passed, ${failures.length} failed`);

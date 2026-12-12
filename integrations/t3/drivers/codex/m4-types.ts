@@ -88,9 +88,9 @@ export interface M4TurnReceipt {
   receiptId: string;
   nativeThreadId: string;
   nativeTurnId: string | null;
-  outcome: "applied" | "replayed" | "rejected_stale" | "rejected_unavailable";
+  outcome: "applied" | "replayed" | "rejected_stale" | "rejected_unavailable" | "uncertain";
   deduplicated: boolean;
-  effectApplied: boolean;
+  effectApplied: boolean | null;
 }
 
 export interface M4CapabilityEntry {

@@ -156,13 +156,19 @@ export class M4LocalGatewayClient {
   complete(request, message) {
     clearTimeout(request.timer);
     this.pending.delete(request.id);
-    this.uncertain.delete(request.id);
     const result = message.type === "m4-event"
       ? { success: true, status: "ok", poll: message.page, projection: message.projection }
       : message.result;
+    const isUncertain = !READ_OPERATIONS.has(request.operation) &&
+      (result?.uncertain === true || result?.status === "uncertain");
+    if (isUncertain) {
+      this.uncertain.set(request.id, request);
+    } else {
+      this.uncertain.delete(request.id);
+    }
     if (!result?.success) {
       const error = new M4GatewayError(result?.reason ?? result?.reasonCode ?? "The local operation was refused.", {
-        requestId: request.id, result,
+        requestId: request.id, result, uncertain: isUncertain,
       });
       request.reject(error);
       return;

@@ -691,3 +691,119 @@ internal static class M4LocalGatewayContracts
         }
     }
 }
+
+public sealed class M4LocalGatewayBridgeTests
+{
+    [Xunit.Fact]
+    public async Task PostWritePipeCloseAnswersUncertain()
+    {
+        var pipeName = $"fh-m4-uncertain-{Guid.NewGuid():N}";
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var serverTask = Task.Run(async () =>
+        {
+            await using var server = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1,
+                PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+            await server.WaitForConnectionAsync(stop.Token);
+            using var reader = new StreamReader(server, leaveOpen: true);
+            await reader.ReadLineAsync(stop.Token);
+        }, stop.Token);
+
+        Exception? postWriteError = null;
+        try
+        {
+            await FixtureClient.SendAsync(pipeName,
+                new Command(Guid.NewGuid(), "", M4: new M4LocalRequest("turn.send",
+                    new M4ThreadKey("env-local", "thread-1"), Prompt: "uncertain")),
+                stop.Token);
+        }
+        catch (Exception error)
+        {
+            postWriteError = error;
+        }
+        await serverTask;
+        Xunit.Assert.Equal("FixturePostWriteUncertainException", postWriteError?.GetType().Name);
+
+        var bridgeAssemblyPath = new[]
+        {
+            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "M4Bridge", "Debug", "net9.0", "M4Bridge.dll")),
+            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "M4Bridge", "bin", "Debug", "net9.0", "M4Bridge.dll")),
+        }.FirstOrDefault(File.Exists);
+
+        Xunit.Assert.True(bridgeAssemblyPath != null, "M4Bridge.dll must be built to verify M4BridgeCore.");
+
+        var bridgeAssembly = System.Reflection.Assembly.LoadFrom(bridgeAssemblyPath!);
+        var bridgeType = bridgeAssembly.GetType("Harness.M4Bridge.M4BridgeCore", throwOnError: true)!;
+        var transportInterface = bridgeAssembly.GetType("Harness.M4Bridge.IM4WebViewTransport", throwOnError: true)!;
+        var postedTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var bridgePipe = $"fh-m4-bridge-uncertain-{Guid.NewGuid():N}";
+        using var bridgeStop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var bridgeServerTask = Task.Run(async () =>
+        {
+            await using var server = new NamedPipeServerStream(bridgePipe, PipeDirection.InOut, 1,
+                PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+            await server.WaitForConnectionAsync(bridgeStop.Token);
+            using var reader = new StreamReader(server, leaveOpen: true);
+            await reader.ReadLineAsync(bridgeStop.Token);
+        }, bridgeStop.Token);
+
+        var proxy = System.Reflection.DispatchProxy.Create(transportInterface, typeof(CapturingWebViewTransportProxy));
+        var proxyState = (CapturingWebViewTransportProxy)(object)proxy;
+        proxyState.Initialize(postedTcs);
+        var bridge = Activator.CreateInstance(bridgeType, bridgePipe, new[] { "http://127.0.0.1" },
+            new Action<string>(_ => { }), null)!;
+        try
+        {
+            bridgeType.GetMethod("Attach")!.Invoke(bridge, new[] { proxy });
+            var sessionId = (Guid)bridgeType.GetProperty("SessionId")!.GetValue(bridge)!;
+            var requestId = Guid.NewGuid();
+            var payload = JsonSerializer.Serialize(new
+            {
+                type = "m4.send",
+                requestId,
+                operation = "turn.send",
+                bridgeSession = sessionId,
+                threadKey = new { environmentId = "env-local", localThreadId = "thread-1" },
+                prompt = "uncertain bridge turn",
+            });
+            proxyState.RaiseMessage("http://127.0.0.1", payload);
+            var ackJson = await postedTcs.Task.WaitAsync(bridgeStop.Token);
+            await bridgeServerTask;
+
+            using var doc = JsonDocument.Parse(ackJson);
+            var root = doc.RootElement;
+            var ackType = root.TryGetProperty("type", out var t) ? t.GetString() : null;
+            JsonElement resultEl = default;
+            var hasResult = root.TryGetProperty("result", out resultEl);
+            var status = hasResult && resultEl.TryGetProperty("status", out var s) ? s.GetString() : null;
+            var reasonCode = hasResult && resultEl.TryGetProperty("reasonCode", out var rc) ? rc.GetString() : null;
+            var uncertain = hasResult && resultEl.TryGetProperty("uncertain", out var u) && u.ValueKind == JsonValueKind.True;
+
+            Xunit.Assert.Equal("m4-ack", ackType);
+            Xunit.Assert.Equal("uncertain", status);
+            Xunit.Assert.Equal("post_write_uncertain", reasonCode);
+            Xunit.Assert.True(uncertain);
+        }
+        finally
+        {
+            (bridge as IDisposable)?.Dispose();
+        }
+    }
+
+    private class CapturingWebViewTransportProxy : System.Reflection.DispatchProxy
+    {
+        private TaskCompletionSource<string>? _postedTcs;
+        private Action<string, string>? _messageReceived;
+        public void Initialize(TaskCompletionSource<string> postedTcs) => _postedTcs = postedTcs;
+        public void RaiseMessage(string origin, string json) => _messageReceived?.Invoke(origin, json);
+        protected override object? Invoke(System.Reflection.MethodInfo? targetMethod, object?[]? args)
+        {
+            if (targetMethod?.Name == "add_MessageReceived" && args is [Action<string, string> addHandler])
+                _messageReceived += addHandler;
+            else if (targetMethod?.Name == "remove_MessageReceived" && args is [Action<string, string> removeHandler])
+                _messageReceived -= removeHandler;
+            else if (targetMethod?.Name == "PostMessageAsJson" && args is [string json])
+                _postedTcs?.TrySetResult(json);
+            return null;
+        }
+    }
+}

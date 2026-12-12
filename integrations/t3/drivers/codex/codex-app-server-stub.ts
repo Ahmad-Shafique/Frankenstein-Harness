@@ -40,6 +40,12 @@ export class CodexOfflineStub {
   private turnCounter = 0;
   private readonly threads = new Map<string, StubThread>();
   private running = false;
+  private dropTurnStartReplies = 0;
+
+  /** Test hook: drops the next `count` JSON-RPC replies to `turn/start` while still executing the turn. */
+  dropNextTurnStartReply(count = 1): void {
+    this.dropTurnStartReplies += count;
+  }
 
   /** Thread id sequence for the driver's stub fallback path. */
   nextThreadId(): string {
@@ -145,7 +151,11 @@ export class CodexOfflineStub {
         const deltas = [`Stub reply to: ${prompt}`, " (deterministic offline response)."];
         thread.turns.push({ turnId, prompt, deltas, completed: false });
 
-        this.reply(id, { turnId, threadId: nativeThreadId });
+        if (this.dropTurnStartReplies > 0) {
+          this.dropTurnStartReplies -= 1;
+        } else {
+          this.reply(id, { turnId, threadId: nativeThreadId });
+        }
         this.notify("turn/started", { threadId: nativeThreadId, turnId });
         for (const delta of deltas) {
           this.notify("item/agentMessage/delta", { threadId: nativeThreadId, turnId, delta });

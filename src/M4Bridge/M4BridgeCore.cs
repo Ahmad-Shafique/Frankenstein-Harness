@@ -333,8 +333,52 @@ public sealed class M4BridgeCore : IDisposable
             return;
         }
 
-        var reply = await FixtureClient.SendAsync(_pipeName,
-            new Command(requestId.Value, "", M4: request), cancellationToken);
+        Reply reply;
+        try
+        {
+            reply = await FixtureClient.SendAsync(_pipeName,
+                new Command(requestId.Value, "", M4: request), cancellationToken);
+        }
+        catch (FixturePostWriteUncertainException) when (!IsReadOperation(operation))
+        {
+            if (!IsCurrent(session, cancellationToken)) return;
+            Ack(new
+            {
+                type = "m4-ack",
+                requestId,
+                operation,
+                bridgeSession = SessionId,
+                threadKey = request.ThreadKey,
+                nativeTurnId = request.NativeTurnId,
+                result = new
+                {
+                    success = false,
+                    status = "uncertain",
+                    reasonCode = "post_write_uncertain",
+                    reason = "The coordinator connection closed after the request was written.",
+                    uncertain = true,
+                },
+                sentAt = ReadSentAt(payload, sentAt),
+            }, session);
+            return;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or TimeoutException)
+        {
+            if (!IsCurrent(session, cancellationToken)) return;
+            Ack(new
+            {
+                type = "m4-ack",
+                requestId,
+                operation,
+                bridgeSession = SessionId,
+                threadKey = request.ThreadKey,
+                nativeTurnId = request.NativeTurnId,
+                result = new M4LocalReply(false, "unavailable", "coordinator_unavailable",
+                    "The Coordinator did not return this M4 result."),
+                sentAt = ReadSentAt(payload, sentAt),
+            }, session);
+            return;
+        }
         if (!IsCurrent(session, cancellationToken)) return;
         var result = reply.M4 ?? new M4LocalReply(false, "unavailable", "empty_coordinator_reply",
             "The coordinator returned no M4 result.");
@@ -356,6 +400,9 @@ public sealed class M4BridgeCore : IDisposable
             Ack(new { type = "m4-ack", envelope.requestId, envelope.operation, envelope.bridgeSession,
                 envelope.threadKey, envelope.nativeTurnId, result, sentAt = envelope.sentAt }, session);
     }
+
+    private static bool IsReadOperation(string operation) =>
+        operation is "thread.list" or "thread.get" or "turn.poll";
 
     private static bool IsValidBridgeShape(M4LocalRequest request)
     {
