@@ -55,6 +55,7 @@ internal static class FixtureServer
         var providers = new ProviderCommands(journal, Connect, providerFactories.Contains);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(serverToken);
         using var localGateway = enableM4LocalGateway ? new M4LocalGateway(directory, localTurnBackend) : null;
+        if (localGateway != null) await localGateway.StartAsync(stop.Token);
         await providers.RefreshConfiguredAsync(stop.Token);
         using var runStop = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
         var progress = csvRepository == null
@@ -172,7 +173,7 @@ internal static class FixtureServer
         var knownFields = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "Operation", "ThreadKey", "NativeTurnId", "Prompt", "AfterSequence", "PageSize",
-            "CompletionId", "DecisionId", "Approved", "SettlementId"
+            "CompletionId", "DecisionId", "Approved", "SettlementId", "ModelId", "WorkspacePath", "RouteId"
         };
         return request.EnumerateObject().Any(property => !knownFields.Contains(property.Name));
     }

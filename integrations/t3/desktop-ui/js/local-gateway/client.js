@@ -1,4 +1,6 @@
 const MESSAGE_TYPES = {
+  "routes.list": "m4.routes",
+  "workspace.select": "m4.workspace",
   "thread.list": "m4.list",
   "thread.get": "m4.get",
   "thread.create": "m4.create",
@@ -10,7 +12,7 @@ const MESSAGE_TYPES = {
   "review.undo": "m4.undo",
 };
 
-const READ_OPERATIONS = new Set(["thread.list", "thread.get", "turn.poll"]);
+const READ_OPERATIONS = new Set(["routes.list", "thread.list", "thread.get", "turn.poll"]);
 
 function newId() {
   if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();

@@ -402,7 +402,7 @@ public sealed class M4BridgeCore : IDisposable
     }
 
     private static bool IsReadOperation(string operation) =>
-        operation is "thread.list" or "thread.get" or "turn.poll";
+        operation is "routes.list" or "thread.list" or "thread.get" or "turn.poll";
 
     private static bool IsValidBridgeShape(M4LocalRequest request)
     {
@@ -412,7 +412,9 @@ public sealed class M4BridgeCore : IDisposable
             string.IsNullOrWhiteSpace(request.ThreadKey.LocalThreadId))) return false;
         return request.Operation switch
         {
-            "thread.list" or "thread.create" => request.ThreadKey == null,
+            "routes.list" or "thread.list" => request.ThreadKey == null,
+            "thread.create" => request.ThreadKey == null,
+            "workspace.select" => request.ThreadKey == null && !string.IsNullOrWhiteSpace(request.WorkspacePath),
             "thread.get" => request.ThreadKey != null,
             "turn.send" => request.ThreadKey != null && request.Prompt != null,
             "turn.poll" => request.ThreadKey != null && request.NativeTurnId != null && request.AfterSequence != null,
@@ -499,6 +501,8 @@ public sealed class M4BridgeCore : IDisposable
 
     private static string? TryGetOperation(string type) => type switch
     {
+        "m4.routes" => "routes.list",
+        "m4.workspace" => "workspace.select",
         "m4.list" => "thread.list",
         "m4.get" => "thread.get",
         "m4.create" => "thread.create",

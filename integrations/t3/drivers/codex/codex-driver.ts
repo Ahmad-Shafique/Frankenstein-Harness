@@ -38,6 +38,8 @@ export interface CodexDriverOptions {
   now?: () => Date;
   /** Optional stderr sink for app-server diagnostics. */
   onStderr?: (line: string) => void;
+  /** Receives each mapped event for the sidecar transport. */
+  onEvent?: (event: M4DriverEvent) => void;
   /** JSON-RPC request timeout in ms (defaults to 30_000). */
   rpcTimeoutMs?: number;
 }
@@ -348,6 +350,7 @@ export class CodexDriver {
     state.sequence += 1;
     const mapped: M4DriverEvent = { ...event, sequence: state.sequence };
     state.events.push(mapped);
+    this.options.onEvent?.(mapped);
     return mapped;
   }
 
@@ -495,7 +498,7 @@ export class CodexDriver {
    * command reconciles against observed notifications and `thread/read` before sending anything,
    * and replays the identical receipt with no second `turn/start` if the turn already landed.
    */
-  async submitTurn(nativeThreadId: string, commandId: string, prompt: string): Promise<M4TurnReceipt> {
+  async submitTurn(nativeThreadId: string, commandId: string, prompt: string, modelId?: string): Promise<M4TurnReceipt> {
     const state = this.threadState(nativeThreadId);
     const receiptId = `rcpt-${commandId}`;
     const binding = this.bindingFor(nativeThreadId);
@@ -574,6 +577,7 @@ export class CodexDriver {
     }
 
     const params: Record<string, unknown> = { threadId: nativeThreadId, input: [{ type: "text", text: prompt }] };
+    if (modelId) params.model = modelId;
     const { id: rpcId, promise } = this.requestWithId("turn/start", params);
     this.lateTurnStarts.set(rpcId, { nativeThreadId, commandId });
     try {
@@ -797,7 +801,7 @@ export class CodexDriver {
         nativeThreadId: id, nativeTurnId: turnIdOf(params),
         segmentId: this.segmentFor(id),
         eventKind: "agent_message_delta",
-        summary: delta.length > 120 ? delta.slice(0, 120) + "..." : delta,
+        summary: delta,
         recordedAt: this.options.now?.().toISOString() ?? new Date().toISOString(),
         completionId: null, decisionId: null,
       });

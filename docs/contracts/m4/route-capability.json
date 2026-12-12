@@ -18,10 +18,10 @@
   {
     "route": "deepseek",
     "proven_surface": "Live T3-bound ACP spawn, protocol initialization, model config options, streamed turn, and exact in-flight busy mapping; native runtime resume is separately proven.",
-    "status": "partial",
+    "status": "blocked",
     "evidence_path": "docs/evidence/milestone-4/D3/02/attempt-1.md",
-    "blocker": "The ACP wire session/resume handshake did not reply within 180 seconds across three shutdown methods; resolve the vendor resume method or handshake and verify wire-level continuity.",
-    "last_checked": "2026-12-05"
+    "blocker": "dsh_unavailable_on_linux_and_acp_resume_unqualified: DeepSeek is unavailable on Linux until the dsh route has qualified ACP resume and continuity on this platform.",
+    "last_checked": "2026-12-13"
   },
   {
     "route": "kimi",
