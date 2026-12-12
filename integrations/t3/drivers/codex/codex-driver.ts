@@ -38,6 +38,8 @@ export interface CodexDriverOptions {
   now?: () => Date;
   /** Optional stderr sink for app-server diagnostics. */
   onStderr?: (line: string) => void;
+  /** JSON-RPC request timeout in ms (defaults to 30_000). */
+  rpcTimeoutMs?: number;
 }
 
 interface PendingRequest {
@@ -55,6 +57,15 @@ export interface PendingApproval {
   decisionId: string;
 }
 
+interface CommandIntent {
+  commandId: string;
+  receiptId: string;
+  nativeTurnId: string | null;
+  status: "in_flight" | "uncertain" | "applied";
+  beforeTurnIds: Set<string>;
+  submittedEventRecorded: boolean;
+}
+
 const RPC_TIMEOUT_MS = 30_000;
 
 export class CodexDriver {
@@ -70,6 +81,7 @@ export class CodexDriver {
   private readonly driverNonce = Math.random().toString(36).slice(2, 10);
   private readonly notificationHandlers = new Map<string, Array<(params: unknown) => void>>();
   private readonly requestHandlers = new Map<string, Array<(rpcId: number | string, params: any) => void>>();
+  private readonly lateTurnStarts = new Map<number | string, { nativeThreadId: string; commandId: string }>();
   private stderrLines: string[] = [];
 
   /** nativeThreadId -> per-thread driver state (sequence cursor, buffered events, pending turns). */
@@ -81,6 +93,8 @@ export class CodexDriver {
       bindings: M4ThreadBinding[];
       pendingTurn: { commandId: string; receiptId: string; nativeTurnId: string | null } | null;
       settledCommandIds: Set<string>;
+      observedTurnIds: Set<string>;
+      commands: Map<string, CommandIntent>;
     }
   >();
 
@@ -227,9 +241,26 @@ export class CodexDriver {
       const pending = this.pending.get(message.id);
       if (pending) {
         this.pending.delete(message.id);
+        this.lateTurnStarts.delete(message.id);
         clearTimeout(pending.timer);
         if (message.error) pending.reject(new Error(`rpc ${message.id} failed: ${message.error.message}`));
         else pending.resolve(message.result);
+      } else {
+        const late = this.lateTurnStarts.get(message.id);
+        if (late) {
+          this.lateTurnStarts.delete(message.id);
+          const lateTurnId = message.result?.turnId ?? message.result?.turn?.id ?? message.result?.turn_id ?? null;
+          if (lateTurnId && !message.error) {
+            const thread = this.threadState(late.nativeThreadId);
+            const intent = thread.commands.get(late.commandId);
+            if (intent) {
+              intent.nativeTurnId = String(lateTurnId);
+              intent.status = "applied";
+              thread.settledCommandIds.add(late.commandId);
+              this.lastTurnIds.set(late.nativeThreadId, intent.nativeTurnId);
+            }
+          }
+        }
       }
       return;
     }
@@ -244,22 +275,34 @@ export class CodexDriver {
         }
         return;
       }
+      if (message.method === "turn/started" || message.method === "turn/completed") {
+        const threadId = String(message.params?.threadId ?? message.params?.thread?.id ?? "");
+        const turnId = message.params?.turnId ?? message.params?.turn?.id ?? null;
+        if (threadId && turnId) {
+          this.threadState(threadId).observedTurnIds.add(String(turnId));
+        }
+      }
       const handlers = this.notificationHandlers.get(message.method) ?? [];
       for (const handler of handlers) handler(message.params);
     }
   }
 
-  private request(method: string, params: unknown): Promise<any> {
+  private requestWithId(method: string, params: unknown): { id: number; promise: Promise<any> } {
     const id = this.nextRpcId++;
+    const timeoutMs = this.options.rpcTimeoutMs ?? RPC_TIMEOUT_MS;
     const promise = new Promise<any>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error(`rpc ${method} timed out after ${RPC_TIMEOUT_MS}ms`));
-      }, RPC_TIMEOUT_MS);
+        reject(new Error(`rpc ${method} timed out after ${timeoutMs}ms`));
+      }, timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
     });
     this.send({ jsonrpc: "2.0", id, method, params });
-    return promise;
+    return { id, promise };
+  }
+
+  private request(method: string, params: unknown): Promise<any> {
+    return this.requestWithId(method, params).promise;
   }
 
   private respond(rpcId: number | string, result: unknown): void {
@@ -286,7 +329,15 @@ export class CodexDriver {
   private threadState(nativeThreadId: string) {
     let state = this.threads.get(nativeThreadId);
     if (!state) {
-      state = { sequence: 0, events: [], bindings: [], pendingTurn: null, settledCommandIds: new Set<string>() };
+      state = {
+        sequence: 0,
+        events: [],
+        bindings: [],
+        pendingTurn: null,
+        settledCommandIds: new Set<string>(),
+        observedTurnIds: new Set<string>(),
+        commands: new Map<string, CommandIntent>(),
+      };
       this.threads.set(nativeThreadId, state);
     }
     return state;
@@ -440,57 +491,171 @@ export class CodexDriver {
   }
 
   /**
-   * Submits one turn. Idempotent by `commandId`: a retry of an in-flight or settled command
-   * replays the identical receipt with no second `turn/start` (M4/1 idempotency vectors).
+   * Submits one turn. Idempotent by `commandId`: a retry of an in-flight, settled, or uncertain
+   * command reconciles against observed notifications and `thread/read` before sending anything,
+   * and replays the identical receipt with no second `turn/start` if the turn already landed.
    */
   async submitTurn(nativeThreadId: string, commandId: string, prompt: string): Promise<M4TurnReceipt> {
     const state = this.threadState(nativeThreadId);
     const receiptId = `rcpt-${commandId}`;
     const binding = this.bindingFor(nativeThreadId);
 
-    if (state.pendingTurn?.commandId === commandId || state.settledCommandIds.has(commandId)) {
-      // M4/1 idempotency: retry replays the identical receipt with no second turn/start.
-      return {
-        commandId, receiptId, nativeThreadId, nativeTurnId: null,
-        outcome: "replayed" as const, deduplicated: true, effectApplied: false,
+    let intent = state.commands.get(commandId);
+    if (intent) {
+      if (intent.status === "applied" || intent.status === "in_flight") {
+        return {
+          commandId,
+          receiptId: intent.receiptId,
+          nativeThreadId,
+          nativeTurnId: intent.nativeTurnId,
+          outcome: "replayed",
+          deduplicated: true,
+          effectApplied: false,
+        };
+      }
+
+      // Uncertain previous attempt: reconcile against observed turn notifications and thread/read
+      // before sending any new turn/start.
+      const foundTurnId = await this.reconcileUncertainTurn(nativeThreadId, intent);
+      if (foundTurnId) {
+        intent.nativeTurnId = foundTurnId;
+        intent.status = "applied";
+        state.settledCommandIds.add(commandId);
+        this.lastTurnIds.set(nativeThreadId, foundTurnId);
+        return {
+          commandId,
+          receiptId: intent.receiptId,
+          nativeThreadId,
+          nativeTurnId: foundTurnId,
+          outcome: "replayed",
+          deduplicated: true,
+          effectApplied: false,
+        };
+      }
+      if (foundTurnId === undefined) {
+        // Reconciliation itself could not reach the server; remain uncertain without resending.
+        return {
+          commandId,
+          receiptId: intent.receiptId,
+          nativeThreadId,
+          nativeTurnId: null,
+          outcome: "uncertain",
+          deduplicated: false,
+          effectApplied: null,
+        };
+      }
+      // foundTurnId === null: thread/read confirmed no new turn landed; safe to dispatch below.
+      intent.status = "in_flight";
+    } else {
+      const beforeTurnIds = new Set<string>(state.observedTurnIds);
+      for (const event of state.events) {
+        if (event.nativeTurnId) beforeTurnIds.add(event.nativeTurnId);
+      }
+      intent = {
+        commandId,
+        receiptId,
+        nativeTurnId: null,
+        status: "in_flight",
+        beforeTurnIds,
+        submittedEventRecorded: false,
       };
+      state.commands.set(commandId, intent);
     }
 
-    state.pendingTurn = { commandId, receiptId, nativeTurnId: null };
-    const submitAt = this.options.now?.().toISOString() ?? new Date().toISOString();
-    this.appendEvent(nativeThreadId, {
-      nativeThreadId, nativeTurnId: null, segmentId: binding.segmentId,
-      eventKind: "turn_submitted", summary: prompt,
-      recordedAt: submitAt, completionId: null, decisionId: null,
-    });
-
-    try {
-      const params: Record<string, unknown> = { threadId: nativeThreadId, input: [{ type: "text", text: prompt }] };
-      const result = await this.request("turn/start", params);
-      // Live reply nests the turn: { threadId, turn: { id, ... } }; scripted reply is flat.
-      const nativeTurnId = result?.turnId ?? result?.turn?.id ?? result?.turn_id ?? null;
-      if (nativeTurnId) state.pendingTurn = { commandId, receiptId, nativeTurnId };
-      state.settledCommandIds.add(commandId);
-      state.pendingTurn = null;
-      this.lastTurnIds.set(nativeThreadId, nativeTurnId);
-      return {
-        commandId, receiptId, nativeThreadId, nativeTurnId,
-        outcome: "applied", deduplicated: false, effectApplied: true,
-      };
-    } catch (error) {
-      state.pendingTurn = null;
-      const unavailable: M4TurnReceipt = {
-        commandId, receiptId, nativeThreadId, nativeTurnId: null,
-        outcome: "rejected_unavailable", deduplicated: false, effectApplied: false,
-      };
+    state.pendingTurn = { commandId, receiptId: intent.receiptId, nativeTurnId: null };
+    if (!intent.submittedEventRecorded) {
+      intent.submittedEventRecorded = true;
+      const submitAt = this.options.now?.().toISOString() ?? new Date().toISOString();
       this.appendEvent(nativeThreadId, {
         nativeThreadId, nativeTurnId: null, segmentId: binding.segmentId,
-        eventKind: "turn_rejected",
-        summary: `turn/start failed: ${(error as Error).message}`,
-        recordedAt: this.options.now?.().toISOString() ?? new Date().toISOString(),
-        completionId: null, decisionId: null,
+        eventKind: "turn_submitted", summary: prompt,
+        recordedAt: submitAt, completionId: null, decisionId: null,
       });
-      return unavailable;
+    }
+
+    const params: Record<string, unknown> = { threadId: nativeThreadId, input: [{ type: "text", text: prompt }] };
+    const { id: rpcId, promise } = this.requestWithId("turn/start", params);
+    this.lateTurnStarts.set(rpcId, { nativeThreadId, commandId });
+    try {
+      const result = await promise;
+      this.lateTurnStarts.delete(rpcId);
+      // Live reply nests the turn: { threadId, turn: { id, ... } }; scripted reply is flat.
+      const nativeTurnId = result?.turnId ?? result?.turn?.id ?? result?.turn_id ?? null;
+      if (nativeTurnId) {
+        intent.nativeTurnId = String(nativeTurnId);
+        state.observedTurnIds.add(String(nativeTurnId));
+      }
+      intent.status = "applied";
+      state.settledCommandIds.add(commandId);
+      state.pendingTurn = null;
+      this.lastTurnIds.set(nativeThreadId, intent.nativeTurnId);
+      return {
+        commandId, receiptId: intent.receiptId, nativeThreadId, nativeTurnId: intent.nativeTurnId,
+        outcome: "applied", deduplicated: false, effectApplied: true,
+      };
+    } catch {
+      intent.status = "uncertain";
+      state.pendingTurn = null;
+      return {
+        commandId, receiptId: intent.receiptId, nativeThreadId, nativeTurnId: intent.nativeTurnId,
+        outcome: "uncertain", deduplicated: false, effectApplied: null,
+      };
+    }
+  }
+
+  /**
+   * Reconciles an uncertain command against observed turn notifications and `thread/read`.
+   * Returns:
+   * - `string`: the nativeTurnId that already started/completed for this command.
+   * - `null`: `thread/read` succeeded and confirmed no new turn exists for this command.
+   * - `undefined`: reconciliation failed (e.g. `thread/read` timed out), so state remains uncertain.
+   */
+  private async reconcileUncertainTurn(nativeThreadId: string, intent: CommandIntent): Promise<string | null | undefined> {
+    const state = this.threadState(nativeThreadId);
+    const claimedByOthers = new Set<string>();
+    for (const other of state.commands.values()) {
+      if (other.commandId !== intent.commandId && other.nativeTurnId) {
+        claimedByOthers.add(other.nativeTurnId);
+      }
+    }
+
+    const pickUnclaimed = (candidates: Iterable<string>): string | null => {
+      for (const id of candidates) {
+        if (id && !intent.beforeTurnIds.has(id) && !claimedByOthers.has(id)) {
+          return id;
+        }
+      }
+      return null;
+    };
+
+    const observedCandidates: string[] = [...state.observedTurnIds];
+    for (const event of state.events) {
+      if ((event.eventKind === "turn_started" || event.eventKind === "turn_completed") && event.nativeTurnId) {
+        observedCandidates.push(event.nativeTurnId);
+      }
+    }
+    const fromObserved = pickUnclaimed(observedCandidates);
+    if (fromObserved) return fromObserved;
+
+    try {
+      const readResult = await this.request("thread/read", { threadId: nativeThreadId });
+      const readCandidates: string[] = [];
+      const items = Array.isArray(readResult?.items) ? readResult.items : [];
+      for (const item of items) {
+        if (item?.turnId) readCandidates.push(String(item.turnId));
+      }
+      const turns = Array.isArray(readResult?.turns)
+        ? readResult.turns
+        : Array.isArray(readResult?.thread?.turns)
+          ? readResult.thread.turns
+          : [];
+      for (const turn of turns) {
+        const tid = turn?.id ?? turn?.turnId;
+        if (tid) readCandidates.push(String(tid));
+      }
+      return pickUnclaimed(readCandidates);
+    } catch {
+      return undefined;
     }
   }
 

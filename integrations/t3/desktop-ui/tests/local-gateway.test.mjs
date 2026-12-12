@@ -529,3 +529,59 @@ test("live-mode Stop button dispatches m4.interrupt and handles refusal and acce
     "accepted stop surfaces acknowledgement toast",
   );
 });
+
+test("M4LocalGatewayClient keeps requestId on uncertain mutation and retry reuses the same requestId", async () => {
+  const listeners = new Set();
+  const outbox = [];
+  const webview = {
+    postMessage(message) { outbox.push(message); },
+    addEventListener(type, listener) { if (type === "message") listeners.add(listener); },
+    removeEventListener(type, listener) { if (type === "message") listeners.delete(listener); },
+  };
+  const emit = (data) => { for (const listener of listeners) listener({ data }); };
+
+  const client = new M4LocalGatewayClient(webview, { timeoutMs: 250 });
+  emit({ type: "hello-ack", bridgeSession: "session-uncertain" });
+  await client.ready;
+
+  const sendPromise = client.request("turn.send", { threadKey, prompt: "Once only" });
+  const first = outbox.find((message) => message.operation === "turn.send");
+  assert.ok(first?.requestId, "initial turn.send carries a requestId");
+
+  emit({
+    type: "m4-ack",
+    requestId: first.requestId,
+    operation: "turn.send",
+    bridgeSession: "session-uncertain",
+    result: {
+      success: false,
+      status: "uncertain",
+      reasonCode: "post_write_uncertain",
+      reason: "The coordinator connection closed after the request was written.",
+      uncertain: true,
+    },
+  });
+
+  await assert.rejects(
+    sendPromise,
+    (error) => error instanceof M4GatewayError && error.requestId === first.requestId && error.uncertain === true,
+  );
+  assert.equal(client.uncertain.has(first.requestId), true, "uncertain requestId is retained for retry");
+
+  const retryPromise = client.retry(first.requestId);
+  const sends = outbox.filter((message) => message.operation === "turn.send");
+  assert.equal(sends.length, 2, "retry dispatches a second wire message");
+  assert.equal(sends[1].requestId, first.requestId, "retry reuses the exact same requestId");
+
+  emit({
+    type: "m4-ack",
+    requestId: first.requestId,
+    operation: "turn.send",
+    bridgeSession: "session-uncertain",
+    result: { success: true, status: "ok" },
+  });
+  const retried = await retryPromise;
+  assert.equal(retried.status, "ok");
+  assert.equal(client.uncertain.has(first.requestId), false, "resolved retry clears uncertain entry");
+  client.dispose();
+});
