@@ -1,0 +1,136 @@
+FROM debian:bookworm-slim
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+ARG HTTP_PROXY
+ARG HTTPS_PROXY
+ARG NO_PROXY
+ARG http_proxy
+ARG https_proxy
+ARG no_proxy
+
+COPY cleanroom-ca-bundle.crt /etc/ssl/certs/ca-certificates.crt
+
+RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends \
+       bash ca-certificates git python3 procps util-linux \
+       libgtk-3-0 libnss3 libatk1.0-0 libatk-bridge2.0-0 libatspi2.0-0 libcups2 \
+       libdrm2 libgbm1 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 \
+       libasound2 libpango-1.0-0 libcairo2 libicu72 \
+       xvfb xauth imagemagick \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY FrankensteinHarness.tar.gz /tmp/FrankensteinHarness.tar.gz
+COPY eng/test-linux-package.sh /opt/source/eng/test-linux-package.sh
+COPY eng/package/package.py /opt/source/eng/package/package.py
+COPY integrations/t3/desktop-ui /opt/source/integrations/t3/desktop-ui
+
+RUN mkdir -p /opt/frankenstein-harness \
+    && tar -xzf /tmp/FrankensteinHarness.tar.gz -C /opt/frankenstein-harness
+
+RUN cat > /usr/local/bin/cleanroom-smoke <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+
+if command -v node >/dev/null 2>&1; then
+  echo "FAIL clean-room image unexpectedly contains Node.js: $(command -v node)" >&2
+  exit 1
+fi
+if command -v dotnet >/dev/null 2>&1; then
+  echo "FAIL clean-room image unexpectedly contains the .NET SDK/runtime: $(command -v dotnet)" >&2
+  exit 1
+fi
+echo "CLEANROOM tools node=absent dotnet=absent"
+
+ARCHIVE=/tmp/FrankensteinHarness.tar.gz
+bash /opt/source/eng/test-linux-package.sh --archive "$ARCHIVE"
+
+if ! command -v Xvfb >/dev/null 2>&1 || ! command -v xvfb-run >/dev/null 2>&1 || ! command -v import >/dev/null 2>&1; then
+  echo "PENDING-DESKTOP-SESSION: Xvfb screenshot tools are unavailable in the container."
+  exit 0
+fi
+if [[ -z "${FH_XVFB_CAPTURE_PATH:-}" ]]; then
+  echo "PENDING-DESKTOP-SESSION: no capture output path was supplied."
+  exit 0
+fi
+
+PACKAGE_DIR=/opt/frankenstein-harness
+STATE_DIR=/tmp/fh-cleanroom-xvfb-state
+mkdir -p "$STATE_DIR"
+cleanup_coordinator() {
+  local pids
+  pids=$(pgrep -f "$PACKAGE_DIR/coordinator/Coordinator serve $STATE_DIR" || true)
+  if [[ -n "$pids" ]]; then
+    kill $pids 2>/dev/null || true
+    for _ in $(seq 1 20); do
+      if ! pgrep -f "$PACKAGE_DIR/coordinator/Coordinator serve $STATE_DIR" >/dev/null 2>&1; then
+        break
+      fi
+      sleep 0.1
+    done
+    pids=$(pgrep -f "$PACKAGE_DIR/coordinator/Coordinator serve $STATE_DIR" || true)
+    [[ -z "$pids" ]] || kill -9 $pids 2>/dev/null || true
+  fi
+}
+trap cleanup_coordinator EXIT
+"$PACKAGE_DIR/start-harness.sh" --state-dir "$STATE_DIR" --coordinator-only
+PIPE_NAME=$(ELECTRON_RUN_AS_NODE=1 "$PACKAGE_DIR/desktop/frankenstein-harness" --input-type=module -e '
+  import { pathToFileURL } from "node:url";
+  const { computeLinuxSafePipeName } = await import(pathToFileURL(process.argv[1]).href);
+  console.log(computeLinuxSafePipeName(process.argv[2]));
+' "$PACKAGE_DIR/desktop/pipe-naming.mjs" "$STATE_DIR")
+mkdir -p "$(dirname "$FH_XVFB_CAPTURE_PATH")"
+export FH_XVFB_CAPTURE_PATH PACKAGE_DIR PIPE_NAME
+
+ELECTRON_DISABLE_SANDBOX=1 xvfb-run -a -s "-screen 0 1280x800x24" bash -c '
+  set -euo pipefail
+  setsid bash -c '\''
+    set -euo pipefail
+    "$@" >/tmp/fh-cleanroom-electron.log 2>&1 &
+    child_pid=$!
+    terminate_electron() {
+      trap - TERM INT
+      kill -TERM "$child_pid" 2>/dev/null || true
+      for _ in $(seq 1 25); do
+        if ! kill -0 "$child_pid" 2>/dev/null; then
+          break
+        fi
+        sleep 0.2
+      done
+      kill -KILL "$child_pid" 2>/dev/null || true
+      wait "$child_pid" 2>/dev/null || true
+    }
+    trap terminate_electron TERM INT
+    wait "$child_pid" 2>/dev/null || true
+  '\'' cleanroom-electron "$PACKAGE_DIR/desktop/frankenstein-harness" \
+    "$PACKAGE_DIR/desktop/main.mjs" --m4-desktop "$PIPE_NAME" &
+  electron_pid=$!
+  cleanup() {
+    kill -TERM "$electron_pid" 2>/dev/null || true
+    for _ in $(seq 1 25); do
+      if ! kill -0 "$electron_pid" 2>/dev/null; then
+        break
+      fi
+      sleep 0.2
+    done
+    kill -KILL "$electron_pid" 2>/dev/null || true
+    wait "$electron_pid" 2>/dev/null || true
+  }
+  trap cleanup EXIT
+  sleep 5
+  if ! kill -0 "$electron_pid" 2>/dev/null; then
+    cat /tmp/fh-cleanroom-electron.log >&2
+    echo "FAIL Electron shell exited before the Xvfb capture." >&2
+    exit 1
+  fi
+  import -window root "$FH_XVFB_CAPTURE_PATH"
+  test -s "$FH_XVFB_CAPTURE_PATH"
+  identify -format "XVFB_CAPTURE %f %wx%h %b\n" "$FH_XVFB_CAPTURE_PATH"
+'
+echo "PENDING-DESKTOP-SESSION: Xvfb capture does not establish real display, tray, Wayland, HiDPI, Orca, OS high-contrast, or human walkthrough behavior."
+SH
+
+RUN chmod 0755 /usr/local/bin/cleanroom-smoke
+
+CMD ["/usr/local/bin/cleanroom-smoke"]
