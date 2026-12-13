@@ -17,4 +17,12 @@
   <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and Exists('$(MSBuildProjectDirectory)/packages.win-x64.lock.json')">
     <NuGetLockFilePath>$(MSBuildProjectDirectory)/packages.win-x64.lock.json</NuGetLockFilePath>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'linux-x64' and Exists('$(MSBuildProjectDirectory)/packages.linux-x64.lock.json')">
+    <NuGetLockFilePath>$(MSBuildProjectDirectory)/packages.linux-x64.lock.json</NuGetLockFilePath>
+  </PropertyGroup>
+  <!-- Linux application entry projects own RID lockfiles. Shared library projects
+       have no NuGet PackageReferences and retain their framework-only lockfiles. -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'linux-x64' and '$(MSBuildProjectName)' != 'Coordinator' and '$(MSBuildProjectName)' != 'LinuxHost'">
+    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
+  </PropertyGroup>
 </Project>

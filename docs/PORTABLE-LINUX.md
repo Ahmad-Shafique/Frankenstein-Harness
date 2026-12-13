@@ -1,6 +1,8 @@
 # Frankenstein Harness for Linux
 
-Install the .NET 9 Runtime for `linux-x64` (unless using a `--self-contained` build or `.deb` / `.AppImage` built with `--self-contained`). Extract the entire `FrankensteinHarness-<version>-linux-x64.tar.gz` archive to a folder and run `./start-harness.sh` from the extracted folder.
+The Linux tarball is published self-contained by default. The installed machine needs no Node.js, .NET SDK, or .NET runtime. Extract the entire `FrankensteinHarness-<version>-linux-x64.tar.gz` archive to a folder and run `./start-harness.sh` from the extracted folder. `--framework-dependent` is an explicit build-time opt-out for environments that already provide the .NET 9 Runtime.
+
+The package uses the system `git`, `ca-certificates`, `util-linux` (`flock`), and the Electron shared libraries declared in the `.deb` `Depends` field. The portable launcher checks `git` and the Electron shared libraries before starting and reports missing prerequisites in one readable error. It contains the Codex driver as type-stripped `.mjs` files and uses Electron's `ELECTRON_RUN_AS_NODE` mode for its JavaScript helpers.
 
 The launcher starts `coordinator/Coordinator` independently over a Linux-safe Unix domain socket (`fh-<16hex>`) and opens the M4 desktop view in the bundled Electron shell (`desktop/frankenstein-harness`). Its bundled UI is at `desktop/integrations/t3/desktop-ui/` and its bridge host is at `linux-host/LinuxHost`.
 
@@ -25,4 +27,4 @@ In a portable `.tar.gz` extraction, `desktop/chrome-sandbox` is not owned by `ro
 2. Set `chown root:root desktop/chrome-sandbox && chmod 4755 desktop/chrome-sandbox`, or
 3. Run with `ELECTRON_DISABLE_SANDBOX=1 ./start-harness.sh` in environments without a setuid sandbox helper.
 
-The portable build defaults to the offline fixture. The `package.json` manifest identifies the source commit and records SHA-256 hashes for every packaged file.
+The portable build defaults to the offline fixture. The `package.json` manifest identifies the source revision and records SHA-256 hashes for every packaged file. A local development candidate built from a dirty tree is marked dirty in its manifest and is not a release artifact.

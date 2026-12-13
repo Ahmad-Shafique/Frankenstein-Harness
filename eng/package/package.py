@@ -10,6 +10,7 @@ import hashlib
 import io
 import json
 import os
+import posixpath
 from pathlib import Path, PurePosixPath
 import re
 import shutil
@@ -26,6 +27,9 @@ ZIP_TIME = (2020, 1, 1, 0, 0, 0)
 ZIP_MODE = 0o100644
 LINUX_MTIME = 1577836800
 UI_PREFIX = "desktop/integrations/t3/desktop-ui/"
+RELATIVE_ES_IMPORT = re.compile(
+    rb"(?:\bfrom\s*|\bimport\s*(?:\(\s*)?)[\"']((?:\.\.?/)[^\"']+)[\"']"
+)
 
 
 def sha256(data: bytes) -> str:
@@ -229,30 +233,7 @@ def verify_archive(archive: Path, source_ui: Path | None = None) -> list[str]:
         except (OSError, ValueError) as error:
             failures.append(str(error))
 
-    index = data.get(UI_PREFIX + "index.html")
-    if index is None:
-        failures.append("missing packaged desktop UI index.html")
-    else:
-        queue = [value.decode("utf-8") for value in re.findall(rb'(?:src|href)=["\']([^"\']+)["\']', index)
-                 if not re.match(rb"(?:https?:|#|data:|//)", value)]
-        seen: set[str] = set()
-        while queue:
-            reference = queue.pop(0).lstrip("./")
-            if reference in seen:
-                continue
-            seen.add(reference)
-            body = data.get(UI_PREFIX + reference)
-            if body is None:
-                failures.append(f"packaged UI loads {reference} but the archive does not contain it")
-                continue
-            if reference.endswith(".js"):
-                directory = reference.rsplit("/", 1)[0] + "/" if "/" in reference else ""
-                imports = re.findall(rb"from\s+[\"']\./([^\"']+)[\"']", body)
-                for imported in imports:
-                    queue.append(directory + imported.decode("utf-8"))
-        notes.append(f"PASS packaged UI HTML/ES import closure ({len(seen)} referenced files)")
-        if UI_PREFIX + "js/announce.js" not in data:
-            failures.append("packaged UI is missing js/announce.js")
+    _check_ui_closure(data, failures, notes)
 
     launcher = data.get("Start-Harness.ps1")
     if launcher is None:
@@ -270,28 +251,58 @@ def verify_archive(archive: Path, source_ui: Path | None = None) -> list[str]:
     return failures
 
 
+def _resolve_ui_reference(parent: str, reference: str) -> tuple[str | None, str | None]:
+    if "\\" in reference or posixpath.isabs(reference):
+        return None, f"UI reference is not relative to desktop-ui/: {reference} from {parent}"
+    normalized = posixpath.normpath(posixpath.join(posixpath.dirname(parent), reference))
+    if normalized == ".." or normalized.startswith("../") or posixpath.isabs(normalized):
+        return None, f"UI reference escapes desktop-ui/: {reference} from {parent}"
+    return normalized, None
+
+
+def _html_ui_references(body: bytes) -> list[str]:
+    return [value.decode("utf-8") for value in re.findall(rb'(?:src|href)=["\']([^"\']+)["\']', body)
+            if not re.match(rb"(?:https?:|#|data:|//)", value)]
+
+
+def _relative_es_imports(body: bytes) -> list[str]:
+    return [value.decode("utf-8") for value in RELATIVE_ES_IMPORT.findall(body)]
+
+
 def ui_import_closure(source_ui: Path) -> tuple[set[str], list[str]]:
     failures: list[str] = []
-    index = source_ui / "index.html"
+    source_root = source_ui.resolve(strict=True)
+    index = source_root / "index.html"
     if not index.is_file():
         return set(), ["source desktop UI is missing index.html"]
-    queue = [value.decode("utf-8") for value in re.findall(rb'(?:src|href)=["\']([^"\']+)["\']', index.read_bytes())
-             if not re.match(rb"(?:https?:|#|data:|//)", value)]
+    queue: list[str] = []
+    for reference in _html_ui_references(index.read_bytes()):
+        normalized, error = _resolve_ui_reference("index.html", reference)
+        if error:
+            failures.append(error)
+        elif normalized is not None:
+            queue.append(normalized)
     seen: set[str] = set()
     while queue:
-        reference = queue.pop(0).lstrip("./")
+        reference = queue.pop(0)
         if reference in seen:
             continue
         seen.add(reference)
-        path = source_ui / reference
-        if not path.is_file() or path.stat().st_size == 0:
+        path = source_root.joinpath(*reference.split("/"))
+        resolved_path = path.resolve(strict=False)
+        if not resolved_path.is_relative_to(source_root):
+            failures.append(f"UI reference escapes desktop-ui/: {reference}")
+            continue
+        if not resolved_path.is_file() or resolved_path.stat().st_size == 0:
             failures.append(f"UI loads {reference} but the source has no non-empty file")
             continue
-        if reference.endswith(".js"):
-            directory = reference.rsplit("/", 1)[0] + "/" if "/" in reference else ""
-            imports = re.findall(rb"from\s+[\"']\./([^\"']+)[\"']", path.read_bytes())
-            for imported in imports:
-                queue.append(directory + imported.decode("utf-8"))
+        if reference.endswith((".js", ".mjs")):
+            for imported in _relative_es_imports(resolved_path.read_bytes()):
+                normalized, error = _resolve_ui_reference(reference, imported)
+                if error:
+                    failures.append(error)
+                elif normalized is not None:
+                    queue.append(normalized)
     return seen, failures
 
 
@@ -531,11 +542,16 @@ def _check_ui_closure(data: dict[str, bytes], failures: list[str], notes: list[s
     if index is None:
         failures.append("missing packaged desktop UI index.html")
         return
-    queue = [value.decode("utf-8") for value in re.findall(rb'(?:src|href)=["\']([^"\']+)["\']', index)
-             if not re.match(rb"(?:https?:|#|data:|//)", value)]
+    queue: list[str] = []
+    for reference in _html_ui_references(index):
+        normalized, error = _resolve_ui_reference("index.html", reference)
+        if error:
+            failures.append(error)
+        elif normalized is not None:
+            queue.append(normalized)
     seen: set[str] = set()
     while queue:
-        reference = queue.pop(0).lstrip("./")
+        reference = queue.pop(0)
         if reference in seen:
             continue
         seen.add(reference)
@@ -543,11 +559,13 @@ def _check_ui_closure(data: dict[str, bytes], failures: list[str], notes: list[s
         if body is None:
             failures.append(f"packaged UI loads {reference} but the archive does not contain it")
             continue
-        if reference.endswith(".js"):
-            directory = reference.rsplit("/", 1)[0] + "/" if "/" in reference else ""
-            imports = re.findall(rb"from\s+[\"']\./([^\"']+)[\"']", body)
-            for imported in imports:
-                queue.append(directory + imported.decode("utf-8"))
+        if reference.endswith((".js", ".mjs")):
+            for imported in _relative_es_imports(body):
+                normalized, error = _resolve_ui_reference(reference, imported)
+                if error:
+                    failures.append(error)
+                elif normalized is not None:
+                    queue.append(normalized)
     notes.append(f"PASS packaged UI HTML/ES import closure ({len(seen)} referenced files)")
     if UI_PREFIX + "js/announce.js" not in data:
         failures.append("packaged UI is missing js/announce.js")

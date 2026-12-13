@@ -75,6 +75,31 @@ class DeterministicPackageTests(unittest.TestCase):
         self.assertNotEqual((stage_a / "package.json").read_bytes(), (stage_b / "package.json").read_bytes())
         self.assertNotEqual(hashlib.sha256(archive_a.read_bytes()).digest(), hashlib.sha256(archive_b.read_bytes()).digest())
 
+    def test_ui_import_closure_normalizes_parent_imports_and_rejects_escape(self) -> None:
+        source_ui = self.root / "desktop-ui"
+        main = source_ui / "js/accessibility/web/main.js"
+        main.parent.mkdir(parents=True, exist_ok=True)
+        main.write_text(
+            'import { value } from "../core/strings.js";\n'
+            'import { outside } from "../../../../outside.js";\n'
+            'import "./missing.js";\n',
+            encoding="utf-8",
+        )
+        (source_ui / "index.html").write_text(
+            '<script type="module" src="js/accessibility/web/main.js"></script>', encoding="utf-8",
+        )
+        (source_ui / "js/accessibility/core").mkdir(parents=True, exist_ok=True)
+        (source_ui / "js/accessibility/core/strings.js").write_text("export const value = 1;", encoding="utf-8")
+        # A resolvable file outside the source root must still be rejected.
+        (self.root / "outside.js").write_text("export const outside = 1;", encoding="utf-8")
+
+        closure, failures = package.ui_import_closure(source_ui)
+
+        self.assertIn("js/accessibility/core/strings.js", closure)
+        self.assertNotIn("js/accessibility/web/../core/strings.js", closure)
+        self.assertTrue(any("escapes desktop-ui/" in failure for failure in failures), failures)
+        self.assertTrue(any("missing.js" in failure for failure in failures), failures)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

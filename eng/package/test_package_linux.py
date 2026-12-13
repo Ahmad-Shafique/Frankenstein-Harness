@@ -157,6 +157,47 @@ class DeterministicLinuxPackageTests(unittest.TestCase):
             failures = package.verify_linux_archive(archive_noexec, source_ui=source_ui_noexec)
         self.assertTrue(failures)
 
+    def test_linux_closure_normalizes_parent_imports_and_rejects_escape(self) -> None:
+        paths = [
+            "README.md",
+            "coordinator/Coordinator",
+            "linux-host/LinuxHost",
+            "desktop/frankenstein-harness",
+            "start-harness.sh",
+            "desktop/integrations/t3/desktop-ui/index.html",
+            "desktop/integrations/t3/desktop-ui/styles/app.css",
+            "desktop/integrations/t3/desktop-ui/js/main.js",
+            "desktop/integrations/t3/desktop-ui/js/announce.js",
+            "desktop/integrations/t3/desktop-ui/fixtures/review/active.json",
+        ]
+        stage, archive, source_ui = self.build_fixture("parent-import", paths, 1_600_000_000)
+        (source_ui / "styles/shared.js").write_text("export const shared = true;", encoding="utf-8")
+        (stage / "desktop/integrations/t3/desktop-ui/styles/shared.js").write_text(
+            "export const shared = true;", encoding="utf-8",
+        )
+        (source_ui / "js/main.js").write_text('import { shared } from "../styles/shared.js";', encoding="utf-8")
+        (stage / "desktop/integrations/t3/desktop-ui/js/main.js").write_text(
+            'import { shared } from "../styles/shared.js";', encoding="utf-8",
+        )
+        package.write_linux_package(stage, archive, "0.1.0-test", "a" * 40, dirty=True)
+        with redirect_stdout(io.StringIO()):
+            failures = package.verify_linux_archive(archive, source_ui=source_ui)
+        self.assertEqual(failures, [])
+
+        (source_ui / "js/main.js").write_text('import { outside } from "../../outside.js";', encoding="utf-8")
+        (self.root / "outside.js").write_text("export const outside = true;", encoding="utf-8")
+        (stage / "desktop/integrations/t3/desktop-ui/js/main.js").write_text(
+            'import { outside } from "../../outside.js";', encoding="utf-8",
+        )
+        (stage / "desktop/integrations/t3/outside.js").parent.mkdir(parents=True, exist_ok=True)
+        (stage / "desktop/integrations/t3/outside.js").write_text(
+            "export const outside = true;", encoding="utf-8",
+        )
+        package.write_linux_package(stage, archive, "0.1.0-test", "a" * 40, dirty=True)
+        with redirect_stdout(io.StringIO()):
+            failures = package.verify_linux_archive(archive, source_ui=source_ui)
+        self.assertTrue(any("escapes desktop-ui/" in failure for failure in failures), failures)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

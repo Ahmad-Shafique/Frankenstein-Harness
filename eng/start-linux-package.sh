@@ -58,8 +58,8 @@ while (($#)); do
       cat <<'EOF'
 Usage: start-linux-package.sh [options]
   --state-dir <dir>            Coordinator state directory (default: $XDG_DATA_HOME/frankenstein-harness/fixture)
-  --coordinator-only           Start Coordinator without launching Desktop.Linux
-  --window-smoke               Run Desktop.Linux --m4-desktop --smoke-handshake
+  --coordinator-only           Start Coordinator without launching the desktop shell
+  --window-smoke               Run frankenstein-harness --m4-desktop --smoke-handshake
   --sign-in enable|disable|status  Manage XDG autostart .desktop entry
   --start-coordinator <dir>    Start Coordinator for sign-in autostart and wait for readiness
 EOF
@@ -93,8 +93,8 @@ if [[ -n "$SIGN_IN" ]]; then
       ;;
   esac
 
-  if [[ -x "$SCRIPT_DIR/desktop/Desktop.Linux" ]]; then
-    TARGET_EXEC="$SCRIPT_DIR/desktop/Desktop.Linux"
+  if [[ -x "$SCRIPT_DIR/desktop/frankenstein-harness" ]]; then
+    TARGET_EXEC="$SCRIPT_DIR/start-linux-package.sh"
   else
     TARGET_EXEC="$SCRIPT_DIR/start-linux-package.sh"
   fi
@@ -149,8 +149,8 @@ if (( WINDOW_SMOKE )); then
 fi
 DESKTOP_ARGS+=("$PIPE_NAME")
 
-if [[ -x "$SCRIPT_DIR/desktop/Desktop.Linux" ]]; then
-  DESKTOP_CMD=("$SCRIPT_DIR/desktop/Desktop.Linux")
+if [[ -x "$SCRIPT_DIR/desktop/frankenstein-harness" ]]; then
+  DESKTOP_CMD=("$SCRIPT_DIR/desktop/frankenstein-harness" "$SCRIPT_DIR/desktop/main.mjs")
 elif [[ -x "$DESKTOP_LINUX_DIR/node_modules/.bin/electron" ]]; then
   ELECTRON_BIN="$DESKTOP_LINUX_DIR/node_modules/.bin/electron"
   SANDBOX_HELPER="$DESKTOP_LINUX_DIR/node_modules/electron/dist/chrome-sandbox"
