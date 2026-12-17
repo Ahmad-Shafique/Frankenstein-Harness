@@ -1,3 +1,14 @@
+
+
+# ---------------------------------------------------------------------Discontinued # ------------------------------------------------------
+
+
+
+
+
+
+
+
 # Frankenstein Harness
 
 A Windows-first desktop harness that runs several AI coding agents side by side
